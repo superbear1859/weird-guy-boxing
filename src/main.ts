@@ -3,7 +3,15 @@ import { sound } from './audio';
 import { createMatch, MatchEngine } from './engine';
 import { CANVAS_H, CANVAS_W, drawBotPreview, renderMatch } from './renderer';
 import { ALL_ARENA_IDS, ALL_BOT_IDS, ARENAS, BOT_ROSTER, getCircuitBouts } from './roster';
-import { loadStats, recordCircuitWin, saveStats, unlockBot } from './storage';
+import {
+  loadStats,
+  recordBoutCleared,
+  recordCircuitWin,
+  resetCircuitSave,
+  saveStats,
+  setActiveBout,
+  unlockBot,
+} from './storage';
 import type {
   ArenaId,
   BotId,
@@ -247,13 +255,26 @@ class WeirdGuyBoxingApp {
   private openSelect(mode: GameMode): void {
     sound.playUiConfirm();
     sound.startMusic('menu');
+    const cameFromArcadeWin =
+      mode === 'arcade' &&
+      this.screen === 'match-over' &&
+      this.engine.state.result?.winnerSide === 0;
     this.mode = mode;
     this.screen = 'select';
-    if (mode === 'arcade' && !this.stats.unlockedBots.includes(this.p1Chassis)) {
-      this.p1Chassis = 'robo-boxer';
-      this.p1Head = 'robo-boxer';
+    if (mode === 'arcade') {
+      if (this.circuit && cameFromArcadeWin) {
+        this.circuit.currentBoutIndex = this.stats.activeBoutIndex;
+      }
+      if (!this.stats.unlockedBots.includes(this.p1Chassis)) {
+        this.p1Chassis = 'robo-boxer';
+        this.p1Head = 'robo-boxer';
+      }
+      if (this.circuit) {
+        this.engine.state.arenaId = this.circuit.bouts[this.circuit.currentBoutIndex].arenaId;
+      }
+    } else {
+      this.engine.state.arenaId = this.selectedArena;
     }
-    this.engine.state.arenaId = this.selectedArena;
     this.renderOverlay();
   }
 
@@ -261,14 +282,24 @@ class WeirdGuyBoxingApp {
     sound.playUiConfirm();
     if (this.mode === 'arcade') {
       const bouts = getCircuitBouts(this.p1Chassis);
+      const preservedIdx = Math.max(
+        0,
+        Math.min(bouts.length - 1, this.circuit?.currentBoutIndex ?? this.stats.activeBoutIndex),
+      );
+      const preservedDone = this.circuit
+        ? [...this.circuit.completedBouts]
+        : [...this.stats.defeatedBouts];
+      const preservedTime = this.circuit?.totalTimeSec ?? 0;
+
       this.circuit = {
         starterId: this.p1Chassis,
         headId: this.p1Head,
         bouts,
-        currentBoutIndex: 0,
-        totalTimeSec: 0,
+        currentBoutIndex: preservedIdx,
+        completedBouts: preservedDone,
+        totalTimeSec: preservedTime,
       };
-      this.engine.state.arenaId = bouts[0].arenaId;
+      this.engine.state.arenaId = bouts[preservedIdx].arenaId;
       this.screen = 'ladder';
       this.renderOverlay();
     } else {
@@ -344,18 +375,23 @@ class WeirdGuyBoxingApp {
         this.stats.versusMatches += 1;
         saveStats(this.stats);
       } else if (this.circuit && res.winnerSide === 0) {
+        const boutIdx = this.circuit.currentBoutIndex;
         this.circuit.totalTimeSec += res.elapsedSec;
-        const defeated = this.circuit.bouts[this.circuit.currentBoutIndex].opponentId;
+        if (!this.circuit.completedBouts.includes(boutIdx)) {
+          this.circuit.completedBouts = [...this.circuit.completedBouts, boutIdx].sort(
+            (a, b) => a - b,
+          );
+        }
+        const defeated = this.circuit.bouts[boutIdx].opponentId;
         this.stats = unlockBot(this.stats, defeated);
+        this.stats = recordBoutCleared(this.stats, boutIdx, this.circuit.bouts.length);
 
-        if (this.circuit.currentBoutIndex >= this.circuit.bouts.length - 1) {
+        if (boutIdx >= this.circuit.bouts.length - 1) {
           this.stats = recordCircuitWin(
             this.stats,
             this.circuit.starterId,
             this.circuit.totalTimeSec,
           );
-        } else {
-          saveStats(this.stats);
         }
       } else {
         saveStats(this.stats);
@@ -369,8 +405,10 @@ class WeirdGuyBoxingApp {
   private advanceCircuitAfterWin(): void {
     if (!this.circuit) return;
     sound.playUiConfirm();
-    this.circuit.currentBoutIndex += 1;
-    this.engine.state.arenaId = this.circuit.bouts[this.circuit.currentBoutIndex].arenaId;
+    const nextIdx = Math.min(this.circuit.bouts.length - 1, this.circuit.currentBoutIndex + 1);
+    this.circuit.currentBoutIndex = nextIdx;
+    this.stats = setActiveBout(this.stats, nextIdx);
+    this.engine.state.arenaId = this.circuit.bouts[nextIdx].arenaId;
     this.screen = 'ladder';
     this.renderOverlay();
   }
@@ -512,6 +550,13 @@ class WeirdGuyBoxingApp {
       ? '2P VERSUS — 9 BOTS, HEAD SWAPPER & ARENA'
       : '1P ARCADE — PICK BOT & SWAP HEAD';
 
+    const savedBoutIdx = this.circuit?.currentBoutIndex ?? this.stats.activeBoutIndex;
+    const clearedCount = this.circuit?.completedBouts.length ?? this.stats.defeatedBouts.length;
+    const arcadeCtaLabel =
+      clearedCount > 0 || savedBoutIdx > 0
+        ? `CONTINUE CIRCUIT (BOUT ${savedBoutIdx + 1}/8) →`
+        : 'VIEW 3-LEVEL CIRCUIT LADDER →';
+
     const arenaPickerHtml = isVersus
       ? `
         <div class="arena-picker">
@@ -528,7 +573,7 @@ class WeirdGuyBoxingApp {
       <div class="panel select-panel">
         <div class="panel-header">
           <h2 class="panel-title">${title}</h2>
-          <button id="btn-back-title" class="btn btn-sm">Back</button>
+          <button id="btn-back-title" class="btn btn-sm">${!isVersus && this.circuit ? 'Back to Ladder' : 'Back'}</button>
         </div>
 
         <div class="select-grid ${isVersus ? 'two-col' : ''}">
@@ -540,7 +585,7 @@ class WeirdGuyBoxingApp {
 
         <div class="cta-row">
           <button id="btn-confirm-select" class="btn ${isVersus ? 'btn-orange' : 'btn-primary'}">
-            ${isVersus ? 'RING THE BELL! (START 2P MATCH)' : 'VIEW 3-LEVEL CIRCUIT LADDER →'}
+            ${isVersus ? 'RING THE BELL! (START 2P MATCH)' : arcadeCtaLabel}
           </button>
         </div>
       </div>
@@ -548,7 +593,12 @@ class WeirdGuyBoxingApp {
 
     document.getElementById('btn-back-title')!.addEventListener('click', () => {
       sound.playUiClick();
-      this.goToTitle();
+      if (!isVersus && this.circuit) {
+        this.screen = 'ladder';
+        this.renderOverlay();
+      } else {
+        this.goToTitle();
+      }
     });
     document.getElementById('btn-confirm-select')!.addEventListener('click', () => {
       this.startSelectedMode();
@@ -693,11 +743,12 @@ class WeirdGuyBoxingApp {
     const nodesHtml = c.bouts
       .map((bout, idx) => {
         const bot = BOT_ROSTER[bout.opponentId];
-        const status =
-          idx < c.currentBoutIndex ? 'done' : idx === c.currentBoutIndex ? 'current' : '';
+        const isDone = c.completedBouts.includes(idx);
+        const isCurrent = idx === c.currentBoutIndex;
+        const status = `${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''}`.trim();
         return `
-          <div class="ladder-node ${status}" data-bout-idx="${idx}" title="Click to jump to Bout ${idx + 1}">
-            <span class="ladder-bout-num">${idx < c.currentBoutIndex ? '✓ ' : ''}${bout.label}</span>
+          <div class="ladder-node ${status}" data-bout-idx="${idx}" title="Click to select Bout ${idx + 1}">
+            <span class="ladder-bout-num">${isDone ? '✓ ' : ''}${bout.label}</span>
             <span class="ladder-bout-name">${bot.name}</span>
             <span class="ladder-bout-sub">🛡 ${bot.trait.strongAgainst}</span>
           </div>
@@ -727,17 +778,25 @@ class WeirdGuyBoxingApp {
           <button id="btn-ladder-fight" class="btn btn-primary">
             FIGHT BOUT ${c.currentBoutIndex + 1}/8: ${currentOpp.name.toUpperCase()} →
           </button>
+          <button id="btn-ladder-switch" class="btn btn-amber">
+            Switch Fighter (${BOT_ROSTER[c.starterId].name})
+          </button>
+          ${
+            c.completedBouts.length > 0
+              ? `<button id="btn-ladder-reset" class="btn btn-sm" title="Reset circuit progress back to Bout 1">Reset Run</button>`
+              : ''
+          }
         </div>
       </div>
     `;
 
-    // Allow clicking any bout card on the ladder to preview/jump to any level or opponent!
     document.querySelectorAll<HTMLElement>('.ladder-node').forEach((node) => {
       node.addEventListener('click', () => {
         const idx = Number(node.dataset.boutIdx);
         if (!Number.isNaN(idx) && this.circuit) {
           sound.playUiClick();
           this.circuit.currentBoutIndex = idx;
+          this.stats = setActiveBout(this.stats, idx);
           this.engine.state.arenaId = this.circuit.bouts[idx].arenaId;
           this.renderOverlay();
         }
@@ -746,6 +805,22 @@ class WeirdGuyBoxingApp {
 
     document.getElementById('btn-ladder-fight')!.addEventListener('click', () => {
       this.launchCurrentCircuitBout();
+    });
+
+    document.getElementById('btn-ladder-switch')!.addEventListener('click', () => {
+      this.openSelect('arcade');
+    });
+
+    document.getElementById('btn-ladder-reset')?.addEventListener('click', () => {
+      sound.playUiClick();
+      this.stats = resetCircuitSave(this.stats);
+      if (this.circuit) {
+        this.circuit.completedBouts = [];
+        this.circuit.currentBoutIndex = 0;
+        this.circuit.totalTimeSec = 0;
+        this.engine.state.arenaId = this.circuit.bouts[0].arenaId;
+      }
+      this.renderOverlay();
     });
   }
 
@@ -806,6 +881,7 @@ class WeirdGuyBoxingApp {
 
         <div class="cta-row">
           <button id="btn-ring-bell" class="btn btn-orange">DING! DING! FIGHT! (SPACE)</button>
+          <button id="btn-intro-switch" class="btn btn-amber">Switch Fighter</button>
         </div>
       </div>
     `;
@@ -819,6 +895,9 @@ class WeirdGuyBoxingApp {
 
     document.getElementById('btn-ring-bell')!.addEventListener('click', () => {
       this.beginFightFromIntro();
+    });
+    document.getElementById('btn-intro-switch')!.addEventListener('click', () => {
+      this.openSelect(this.mode);
     });
   }
 

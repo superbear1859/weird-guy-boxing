@@ -256,6 +256,7 @@ export interface CircuitProgress {
   headId: BotId;
   bouts: CircuitBout[];
   currentBoutIndex: number;
+  completedBouts: number[];
   totalTimeSec: number;
 }
 
@@ -267,4 +268,6 @@ export interface SavedStats {
   bestCircuitSec: number | null;
   totalHeadPops: number;
   versusMatches: number;
+  defeatedBouts: number[];
+  activeBoutIndex: number;
 }

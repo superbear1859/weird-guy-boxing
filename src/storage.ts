@@ -10,26 +10,57 @@ const DEFAULT_SAVE: SavedStats = {
   bestCircuitSec: null,
   totalHeadPops: 0,
   versusMatches: 0,
+  defeatedBouts: [],
+  activeBoutIndex: 0,
 };
 
 export function loadStats(): SavedStats {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SAVE, unlockedBots: [...DEFAULT_SAVE.unlockedBots], championshipBelts: [] };
+    if (!raw) {
+      return {
+        ...DEFAULT_SAVE,
+        unlockedBots: [...DEFAULT_SAVE.unlockedBots],
+        championshipBelts: [],
+        defeatedBouts: [],
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<SavedStats>;
+    const defeatedBouts = Array.isArray(parsed.defeatedBouts)
+      ? Array.from(
+          new Set(
+            parsed.defeatedBouts.filter(
+              (n): n is number => typeof n === 'number' && n >= 0 && n <= 7,
+            ),
+          ),
+        ).sort((a, b) => a - b)
+      : [];
+    const activeBoutIndex =
+      typeof parsed.activeBoutIndex === 'number'
+        ? Math.max(0, Math.min(7, parsed.activeBoutIndex))
+        : 0;
     return {
       muted: Boolean(parsed.muted),
       arcadeClears: typeof parsed.arcadeClears === 'number' ? parsed.arcadeClears : 0,
       unlockedBots: Array.isArray(parsed.unlockedBots)
-        ? Array.from(new Set(['robo-boxer', 'kangaroo-bot', ...parsed.unlockedBots])) as BotId[]
+        ? (Array.from(new Set(['robo-boxer', 'kangaroo-bot', ...parsed.unlockedBots])) as BotId[])
         : ['robo-boxer', 'kangaroo-bot'],
-      championshipBelts: Array.isArray(parsed.championshipBelts) ? (parsed.championshipBelts as BotId[]) : [],
+      championshipBelts: Array.isArray(parsed.championshipBelts)
+        ? (parsed.championshipBelts as BotId[])
+        : [],
       bestCircuitSec: typeof parsed.bestCircuitSec === 'number' ? parsed.bestCircuitSec : null,
       totalHeadPops: typeof parsed.totalHeadPops === 'number' ? parsed.totalHeadPops : 0,
       versusMatches: typeof parsed.versusMatches === 'number' ? parsed.versusMatches : 0,
+      defeatedBouts,
+      activeBoutIndex,
     };
   } catch {
-    return { ...DEFAULT_SAVE, unlockedBots: [...DEFAULT_SAVE.unlockedBots], championshipBelts: [] };
+    return {
+      ...DEFAULT_SAVE,
+      unlockedBots: [...DEFAULT_SAVE.unlockedBots],
+      championshipBelts: [],
+      defeatedBouts: [],
+    };
   }
 }
 
@@ -46,6 +77,45 @@ export function unlockBot(stats: SavedStats, id: BotId): SavedStats {
   const next: SavedStats = {
     ...stats,
     unlockedBots: [...stats.unlockedBots, id],
+  };
+  saveStats(next);
+  return next;
+}
+
+export function recordBoutCleared(
+  stats: SavedStats,
+  boutIndex: number,
+  totalBouts: number,
+): SavedStats {
+  const defeated = stats.defeatedBouts.includes(boutIndex)
+    ? stats.defeatedBouts
+    : [...stats.defeatedBouts, boutIndex].sort((a, b) => a - b);
+  const nextBout = Math.min(totalBouts - 1, boutIndex + 1);
+  const next: SavedStats = {
+    ...stats,
+    defeatedBouts: defeated,
+    activeBoutIndex: nextBout,
+  };
+  saveStats(next);
+  return next;
+}
+
+export function setActiveBout(stats: SavedStats, boutIndex: number): SavedStats {
+  const clamped = Math.max(0, Math.min(7, boutIndex));
+  if (stats.activeBoutIndex === clamped) return stats;
+  const next: SavedStats = {
+    ...stats,
+    activeBoutIndex: clamped,
+  };
+  saveStats(next);
+  return next;
+}
+
+export function resetCircuitSave(stats: SavedStats): SavedStats {
+  const next: SavedStats = {
+    ...stats,
+    defeatedBouts: [],
+    activeBoutIndex: 0,
   };
   saveStats(next);
   return next;
