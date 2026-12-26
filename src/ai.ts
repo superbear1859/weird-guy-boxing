@@ -97,8 +97,10 @@ export class PunchOutAI {
         }
         if (
           opp.action !== 'hammer_windup' &&
-          (me.chassisId === 'claw-cruncher' || me.chassisId === 'pressure-king') &&
-          Math.random() < 0.3
+          (me.chassisId === 'claw-cruncher' ||
+            me.chassisId === 'pressure-king' ||
+            me.chassisId === 'weird-guy-mech') &&
+          Math.random() < 0.34
         ) {
           input.blockHeld = true;
           return input;
@@ -180,12 +182,12 @@ export class PunchOutAI {
       'magnet-head': 0.45,
       'espresso-bot': 0.54,
       'gumball-bot': 0.38,
-      'weird-guy-mech': 0.52,
+      'weird-guy-mech': 0.58,
       'robo-boxer': 0.48,
       'kangaroo-bot': 0.56,
       'pressure-king': 0.54,
     };
-    return Math.min(0.68, map[id] + (isHeavy ? 0.06 : 0) + (diff - 1) * 0.02);
+    return Math.min(0.72, map[id] + (isHeavy ? 0.06 : 0) + (diff - 1) * 0.02);
   }
 
   private getBlockChance(id: BotId, diff: number): number {
@@ -199,12 +201,12 @@ export class PunchOutAI {
       'magnet-head': 0.44,
       'espresso-bot': 0.36,
       'gumball-bot': 0.56,
-      'weird-guy-mech': 0.56,
+      'weird-guy-mech': 0.62,
       'robo-boxer': 0.52,
       'kangaroo-bot': 0.38,
       'pressure-king': 0.58,
     };
-    return Math.min(0.74, map[id] + diff * 0.015);
+    return Math.min(0.76, map[id] + diff * 0.015);
   }
 
   private buildNextPattern(id: BotId, intensity: number, opp: FighterState): AiStep[] {

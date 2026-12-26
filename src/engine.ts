@@ -290,18 +290,18 @@ function evaluateBotTrait(
       }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'mech-overdrive': // Weird Guy Mech: Strong vs Raw Jabs & Uppercuts; Weak vs Body Hooks, Hammer Slams & Counters
+    case 'mech-overdrive': // Weird Guy Mech: Strong vs Raw Jabs & Uppercuts (-48%); Weak vs Body Hooks, Hammer Slams & Counters
       if ((kind === 'jab' || kind === 'uppercut') && !isCounter && !wasGuarding) {
-        return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
+        return { multiplier: 0.52, outcome: 'resist', callout: trait.resistCallout };
       }
       if (kind === 'hammer') {
-        return { multiplier: 1.28, outcome: 'weak', callout: trait.weakCallout, pierced: true };
+        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout, pierced: true };
       }
       if (kind === 'hook') {
-        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout };
+        return { multiplier: 1.22, outcome: 'weak', callout: trait.weakCallout };
       }
       if (isCounter) {
-        return { multiplier: 1.35, outcome: 'weak', callout: trait.weakCallout };
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
       }
       return { multiplier: 1, outcome: 'normal' };
 
