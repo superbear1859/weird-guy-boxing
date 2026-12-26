@@ -4,6 +4,7 @@ import { BOT_ROSTER } from './roster';
 import type {
   ArenaId,
   BotId,
+  FighterBoutStats,
   FighterInput,
   FighterState,
   GameMode,
@@ -14,6 +15,33 @@ import type {
 export const ROUND_DURATION_MS = 60_000;
 export const MAX_ROUNDS = 3;
 export const HEAD_POPS_FOR_TKO = 3;
+
+function createEmptyBoutStats(): FighterBoutStats {
+  return {
+    punchesThrown: 0,
+    punchesLanded: 0,
+    landedByKind: {
+      jab: 0,
+      hook: 0,
+      uppercut: 0,
+      hammer: 0,
+      flurry: 0,
+      super: 0,
+    },
+    damageDealt: 0,
+    countersLanded: 0,
+    weaknessHits: 0,
+    resistedHits: 0,
+    guardBreaks: 0,
+    guardBypasses: 0,
+    blocks: 0,
+    dodges: 0,
+    perfectDodges: 0,
+    maxCombo: 0,
+    psiDrained: 0,
+    supersLanded: 0,
+  };
+}
 
 function createFighter(
   side: 0 | 1,
@@ -95,6 +123,7 @@ export function createMatch(
     totalElapsedMs: 0,
     perfectDodges: [0, 0],
     supersLanded: [0, 0],
+    boutStats: [createEmptyBoutStats(), createEmptyBoutStats()],
     result: null,
   };
 }
@@ -166,6 +195,18 @@ function evaluateBotTrait(
       }
       return { multiplier: 1, outcome: 'normal' };
 
+    case 'torque-clutch': // Drill-Bit: Strong vs Raw Jabs & Body Hooks; Weak vs Uppercuts & Dodge Counters
+      if ((kind === 'jab' || kind === 'hook') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'uppercut') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
+      }
+      if (isCounter) {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
     case 'whirl-blades': // Blender-Bruiser: Strong vs Raw Jabs & Raw Body Hooks; Weak vs Dodge Counters, Flurries & Hammer Slams
       if ((kind === 'jab' || kind === 'hook') && !isCounter && !wasGuarding) {
         return { multiplier: 0.58, outcome: 'resist', callout: trait.resistCallout };
@@ -221,6 +262,49 @@ function evaluateBotTrait(
       }
       return { multiplier: 1, outcome: 'normal' };
 
+    case 'caffeine-rush': // Espresso-Bot: Strong vs Raw Uppercuts & Raw Body Hooks; Weak vs Fast Jabs, Flurries & Hammer Slams
+      if ((kind === 'uppercut' || kind === 'hook') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'hammer') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout, pierced: true };
+      }
+      if (kind === 'jab' || kind === 'flurry') {
+        return {
+          multiplier: 1.25,
+          outcome: 'weak',
+          callout: isCounter || attacker.comboCount >= 2 ? trait.weakCallout : undefined,
+        };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'sugar-shell': // Gumball-Bot: Strong vs Raw Jabs & Raw Hammer Slams; Weak vs Body Hooks & Dodge Counters
+      if ((kind === 'jab' || kind === 'hammer') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'hook') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
+      }
+      if (isCounter) {
+        return { multiplier: 1.35, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'mech-overdrive': // Weird Guy Mech: Strong vs Raw Jabs & Uppercuts; Weak vs Body Hooks, Hammer Slams & Counters
+      if ((kind === 'jab' || kind === 'uppercut') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'hammer') {
+        return { multiplier: 1.28, outcome: 'weak', callout: trait.weakCallout, pierced: true };
+      }
+      if (kind === 'hook') {
+        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout };
+      }
+      if (isCounter) {
+        return { multiplier: 1.35, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
     case 'precision-brace': // Robo-Boxer: Strong vs 3+ Jab Combos & Raw Body Hooks; Weak vs Dodge Counters, Flurries & Hammer Slams
       if (kind === 'hammer') {
         return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout, pierced: true };
@@ -272,6 +356,7 @@ function evaluateBotTrait(
 export class MatchEngine {
   public state: MatchState;
   private ai = new PunchOutAI();
+  private lastCountdownSec = 11;
   public onRoundBreak?: (state: MatchState) => void;
   public onMatchEnd?: (state: MatchState) => void;
 
@@ -280,8 +365,17 @@ export class MatchEngine {
     this.ai.reset();
   }
 
+  private addPressure(f: FighterState, amount: number): void {
+    const prev = f.pressure;
+    f.pressure = Math.min(100, f.pressure + amount);
+    if (prev < 100 && f.pressure >= 100 && !f.isAi) {
+      sound.playSuperReady();
+    }
+  }
+
   public startNextRound(): void {
     const s = this.state;
+    this.lastCountdownSec = 11;
     const isTiedAfter3 =
       s.round >= s.maxRounds && s.fighters[0].headPopsScored === s.fighters[1].headPopsScored;
 
@@ -358,6 +452,7 @@ export class MatchEngine {
         s.bannerText = 'FIGHT!';
         s.bannerSubtext = '';
         sound.playBell(2);
+        sound.playFightHorn();
       }
       if (s.phaseTimerMs <= 0) {
         s.phase = 'fighting';
@@ -383,6 +478,12 @@ export class MatchEngine {
 
     s.totalElapsedMs += dt;
     s.roundTimeMs = Math.max(0, s.roundTimeMs - dt);
+
+    const secsLeft = Math.ceil(s.roundTimeMs / 1000);
+    if (secsLeft <= 10 && secsLeft > 0 && secsLeft < this.lastCountdownSec) {
+      this.lastCountdownSec = secsLeft;
+      sound.playCountdownTick(secsLeft);
+    }
 
     const inputs: [FighterInput, FighterInput] = [
       p1Input,
@@ -753,6 +854,10 @@ export class MatchEngine {
     const atkStats = BOT_ROSTER[attacker.chassisId].stats;
     const defStats = BOT_ROSTER[defender.chassisId].stats;
     const defTrait = BOT_ROSTER[defender.chassisId].trait;
+    const atkBout = s.boutStats[attacker.side];
+    const defBout = s.boutStats[defender.side];
+    atkBout.punchesThrown += 1;
+
     const impactX = defender.side === 0 ? 395 : 565;
     const impactY =
       kind === 'hook'
@@ -771,6 +876,7 @@ export class MatchEngine {
 
     // 1. Check DODGE!
     if (defender.action === 'dodge') {
+      defBout.dodges += 1;
       const isPerfect = defender.actionTimerMs <= defStats.perfectWindowMs;
       attacker.counterWindowMs =
         kind === 'hammer'
@@ -792,8 +898,9 @@ export class MatchEngine {
               : kind === 'hook'
                 ? 26
                 : 22;
-        defender.pressure = Math.min(100, defender.pressure + dodgePsi);
+        this.addPressure(defender, dodgePsi);
         s.perfectDodges[defender.side] += 1;
+        defBout.perfectDodges += 1;
         s.slowMoMs = 175;
         s.hitStopMs = 45;
         sound.playPerfectDodge();
@@ -808,7 +915,8 @@ export class MatchEngine {
           1.1,
         );
       } else {
-        defender.pressure = Math.min(100, defender.pressure + 10);
+        this.addPressure(defender, 10);
+        sound.playWhiff();
         if (kind !== 'flurry' || flurryHitIndex === 1) {
           this.spawnCallout('WHIFF!', undefined, impactX, 225, '#E2E8F0', '#334155', 0.85);
         }
@@ -823,17 +931,20 @@ export class MatchEngine {
         // Low Body Hook BYPASSES high Block completely!
         bypassedBlock = true;
       } else if (kind === 'jab' || kind === 'flurry') {
+        defBout.blocks += 1;
         const chip =
           defStats.guardMitigation === 0
             ? 0
             : Math.max(1, Math.round(atkStats.jabDamage * defStats.guardMitigation));
         if (chip > 0) {
           defender.hp = Math.max(1, defender.hp - chip);
+          atkBout.damageDealt += chip;
         } else {
           defender.resistFlashMs = 200;
+          defBout.resistedHits += 1;
         }
-        defender.pressure = Math.min(100, defender.pressure + (kind === 'flurry' ? 3 : 6));
-        attacker.pressure = Math.min(100, attacker.pressure + (chip === 0 ? 2 : 4));
+        this.addPressure(defender, kind === 'flurry' ? 3 : 6);
+        this.addPressure(attacker, chip === 0 ? 2 : 4);
         s.hitStopMs = kind === 'flurry' ? 24 : 36;
         s.shakeMs = 65;
         s.shakeIntensity = 3;
@@ -870,6 +981,13 @@ export class MatchEngine {
               : atkStats.uppercutDamage * 0.55;
         const dmg = Math.max(4, Math.round(rawGuardDmg * traitEval.multiplier));
 
+        atkBout.punchesLanded += 1;
+        atkBout.landedByKind[kind] += 1;
+        atkBout.damageDealt += dmg;
+        atkBout.guardBreaks += 1;
+        if (traitEval.outcome === 'weak') atkBout.weaknessHits += 1;
+        if (kind === 'super') atkBout.supersLanded += 1;
+
         defender.hp = Math.max(0, defender.hp - dmg);
         defender.action = 'guard_break';
         defender.actionTimerMs = 0;
@@ -878,12 +996,13 @@ export class MatchEngine {
           (traitEval.outcome === 'weak' ? 140 : 0);
         defender.counterWindowMs = kind === 'hammer' ? 600 : 540;
         defender.hurtFlashMs = 240;
-        attacker.pressure = Math.min(100, attacker.pressure + (kind === 'super' ? 0 : 14));
+        if (kind !== 'super') this.addPressure(attacker, 14);
         s.hitStopMs = kind === 'hammer' ? 105 : 95;
         s.shakeMs = kind === 'hammer' ? 220 : 190;
         s.shakeIntensity = kind === 'hammer' ? 11 : 9;
         sound.playGuardBreak();
         if (kind === 'hammer') sound.playHammerHit(true);
+        if (traitEval.outcome === 'weak') sound.playWeaknessCrit();
         this.spawnBurst(
           impactX,
           impactY,
@@ -982,6 +1101,20 @@ export class MatchEngine {
       defender.pressure = Math.max(0, defender.pressure - drainAmt);
     }
 
+    // Record clean-hit bout stats
+    atkBout.punchesLanded += 1;
+    atkBout.landedByKind[kind] += 1;
+    atkBout.damageDealt += finalDmg;
+    if (attacker.comboCount > atkBout.maxCombo) {
+      atkBout.maxCombo = attacker.comboCount;
+    }
+    if (isCounter) atkBout.countersLanded += 1;
+    if (traitEval.outcome === 'weak') atkBout.weaknessHits += 1;
+    if (traitEval.outcome === 'resist') defBout.resistedHits += 1;
+    if (bypassedBlock) atkBout.guardBypasses += 1;
+    if (pressureDrained > 0) atkBout.psiDrained += pressureDrained;
+    if (kind === 'super') atkBout.supersLanded += 1;
+
     // Hydraulic pressure gains (resisted hits build less pressure; weakness hits build extra!)
     if (kind !== 'super') {
       const baseGain =
@@ -997,16 +1130,13 @@ export class MatchEngine {
       const counterBonus = kind === 'flurry' ? 0 : isCounter ? 11 : 0;
       const gainMod =
         traitEval.outcome === 'resist' ? 0.55 : traitEval.outcome === 'weak' ? 1.25 : 1;
-      attacker.pressure = Math.min(
-        100,
-        attacker.pressure + Math.round((baseGain + counterBonus) * gainMod),
-      );
+      this.addPressure(attacker, Math.round((baseGain + counterBonus) * gainMod));
     } else {
       s.supersLanded[attacker.side] += 1;
     }
 
     if (kind !== 'hook') {
-      defender.pressure = Math.min(100, defender.pressure + (kind === 'flurry' ? 4 : 7));
+      this.addPressure(defender, kind === 'flurry' ? 4 : 7);
     }
 
     // Visual impact & head-specific bonus particles
@@ -1033,17 +1163,30 @@ export class MatchEngine {
       kind === 'flurry' && flurryHitIndex === 3 ? 'star' : 'spark',
     );
 
+    const defHeadX = defender.side === 0 ? 355 : 605;
     if (defender.headId === 'toast-o-tron' && (kind !== 'jab' || isCounter)) {
-      this.spawnToastSlices(defender.side === 0 ? 355 : 605, 225, 1);
+      this.spawnToastSlices(defHeadX, 225, 1);
     } else if (
       defender.headId === 'sponge-slinger' &&
       (kind !== 'jab' || traitEval.outcome !== 'normal')
     ) {
-      this.spawnBubbles(defender.side === 0 ? 355 : 605, 225, 8);
+      this.spawnBubbles(defHeadX, 225, 8);
+    } else if (defender.headId === 'drill-bit' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnBurst(defHeadX, 225, '#F97316', 10, 'spark');
     } else if (defender.headId === 'magnet-head' && traitEval.outcome !== 'normal') {
-      this.spawnBolts(defender.side === 0 ? 355 : 605, 225, 6);
+      this.spawnBolts(defHeadX, 225, 6);
+    } else if (defender.headId === 'espresso-bot' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnPuff(defHeadX, 210, '#F8FAFC');
+    } else if (defender.headId === 'gumball-bot' && (kind !== 'jab' || traitEval.outcome === 'weak')) {
+      this.spawnGumballs(defHeadX, 225, traitEval.outcome === 'weak' ? 6 : 3);
+    } else if (
+      defender.headId === 'weird-guy-mech' &&
+      (traitEval.outcome === 'weak' || kind === 'hook' || kind === 'hammer')
+    ) {
+      this.spawnBurst(defHeadX, 215, '#F97316', 7, 'droplet');
+      this.spawnBurst(defHeadX, 215, '#22D3EE', 7, 'droplet');
     } else if (defender.chassisId === 'pressure-king' && (traitEval.outcome === 'weak' || kind === 'hammer')) {
-      this.spawnPuff(defender.side === 0 ? 355 : 605, 215, '#F8FAFC');
+      this.spawnPuff(defHeadX, 215, '#F8FAFC');
     }
 
     // Check for HEAD-POP! (Unblocked Hydro-Super unless Sponge-Slinger absorbs it, OR HP depleted)
@@ -1128,6 +1271,16 @@ export class MatchEngine {
         0.96,
       );
       return;
+    }
+
+    // Layered specialty audio accents (weakness crit, counter ping, combo milestone chime!)
+    if (traitEval.outcome === 'weak') {
+      sound.playWeaknessCrit();
+    } else if (isCounter && (kind !== 'flurry' || flurryHitIndex === 3)) {
+      sound.playCounterPing();
+    }
+    if (attacker.comboCount >= 3 && kind !== 'flurry') {
+      sound.playComboChime(attacker.comboCount);
     }
 
     if (kind === 'hammer') {
@@ -1278,10 +1431,24 @@ export class MatchEngine {
       this.spawnToastSlices(popX, 200, 2);
     } else if (defender.headId === 'sponge-slinger') {
       this.spawnBubbles(popX, 195, 18);
+    } else if (defender.headId === 'drill-bit') {
+      this.spawnBurst(popX, 195, '#F97316', 22, 'spark');
+      this.spawnBolts(popX, 205, 8);
     } else if (defender.headId === 'blender-bruiser') {
       this.spawnBurst(popX, 195, '#EC4899', 24, 'droplet');
     } else if (defender.headId === 'magnet-head') {
       this.spawnBolts(popX, 200, 12);
+    } else if (defender.headId === 'espresso-bot') {
+      this.spawnPuff(popX, 185, '#F8FAFC');
+      this.spawnPuff(popX, 165, '#FDE68A');
+      this.spawnBurst(popX, 205, '#78350F', 18, 'droplet');
+    } else if (defender.headId === 'gumball-bot') {
+      this.spawnGumballs(popX, 195, 18);
+    } else if (defender.headId === 'weird-guy-mech') {
+      this.spawnBurst(popX, 195, '#F97316', 16, 'droplet');
+      this.spawnBurst(popX, 195, '#22D3EE', 16, 'droplet');
+      this.spawnBurst(popX, 185, '#DC2626', 12, 'star');
+      this.spawnPuff(popX, 185, '#FFFFFF');
     } else if (defender.headId === 'pressure-king') {
       this.spawnPuff(popX, 180, '#F8FAFC');
       this.spawnPuff(popX, 165, '#FEF08A');
@@ -1383,6 +1550,10 @@ export class MatchEngine {
       elapsedSec: Math.max(1, Math.round(s.totalElapsedMs / 1000)),
       perfectDodges: [...s.perfectDodges] as [number, number],
       supersLanded: [...s.supersLanded] as [number, number],
+      boutStats: [
+        { ...s.boutStats[0], landedByKind: { ...s.boutStats[0].landedByKind } },
+        { ...s.boutStats[1], landedByKind: { ...s.boutStats[1].landedByKind } },
+      ],
     };
     sound.stopMusic();
     if (winnerSide === 0 || s.mode === 'versus') {
@@ -1631,6 +1802,27 @@ export class MatchEngine {
     }
   }
 
+  private spawnGumballs(x: number, y: number, count: number): void {
+    const colors = ['#EF4444', '#3B82F6', '#FACC15', '#22C55E', '#EC4899', '#A855F7', '#F97316'];
+    for (let i = 0; i < count; i++) {
+      const maxLife = 1050 + Math.random() * 450;
+      this.state.particles.push({
+        x: x + (Math.random() - 0.5) * 28,
+        y: y + (Math.random() - 0.5) * 20,
+        vx: (Math.random() - 0.5) * 0.42,
+        vy: -0.22 - Math.random() * 0.3,
+        size: 7.5 + Math.random() * 3.5,
+        color: colors[i % colors.length],
+        alpha: 1,
+        lifeMs: maxLife,
+        maxLifeMs: maxLife,
+        kind: 'gumball',
+        rotation: 0,
+        vRot: 0,
+      });
+    }
+  }
+
   private spawnCallout(
     text: string,
     subtext: string | undefined,
@@ -1666,6 +1858,13 @@ export class MatchEngine {
       p.y += p.vy * dt;
       if (p.kind === 'droplet' || p.kind === 'toast') {
         p.vy += 0.00095 * dt;
+      } else if (p.kind === 'gumball') {
+        p.vy += 0.0011 * dt;
+        if (p.y > 404) {
+          p.y = 404;
+          p.vy = -Math.abs(p.vy) * 0.62;
+          p.vx *= 0.86;
+        }
       } else if (p.kind === 'bubble') {
         p.vx += Math.sin(p.lifeMs * 0.02) * 0.0004 * dt;
       } else if (p.kind === 'puff') {

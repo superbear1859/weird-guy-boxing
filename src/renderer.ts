@@ -1167,7 +1167,11 @@ function drawTorsoChassis(
   plateGrad.addColorStop(1, pal.primaryDark);
   ctx.fillStyle = plateGrad;
 
-  if (f.chassisId === 'claw-cruncher' || f.chassisId === 'pressure-king') {
+  if (
+    f.chassisId === 'claw-cruncher' ||
+    f.chassisId === 'pressure-king' ||
+    f.chassisId === 'weird-guy-mech'
+  ) {
     ctx.beginPath();
     ctx.moveTo(-36, -82);
     ctx.lineTo(36, -82);
@@ -1234,6 +1238,86 @@ function drawTorsoChassis(
       ctx.lineTo(24, cy);
       ctx.stroke();
     }
+  } else if (f.chassisId === 'drill-bit') {
+    // Yellow-black hazard caution stripe band
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(-26, -26, 52, 9);
+    ctx.fillStyle = '#FACC15';
+    for (let hx = -24; hx < 24; hx += 12) {
+      ctx.beginPath();
+      ctx.moveTo(hx, -17);
+      ctx.lineTo(hx + 5, -26);
+      ctx.lineTo(hx + 10, -26);
+      ctx.lineTo(hx + 5, -17);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (f.chassisId === 'espresso-bot') {
+    // Stainless steel café drip-tray grille
+    ctx.fillStyle = '#CBD5E1';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    roundRect(ctx, -22, -26, 44, 10, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.6;
+    for (let gx = -16; gx <= 16; gx += 6) {
+      ctx.beginPath();
+      ctx.moveTo(gx, -25);
+      ctx.lineTo(gx, -17);
+      ctx.stroke();
+    }
+  } else if (f.chassisId === 'gumball-bot') {
+    // Shiny chrome coin-turn crank & chute plate
+    ctx.fillStyle = '#E2E8F0';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(4, -22, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#94A3B8';
+    roundRect(ctx, -5, -24.5, 18, 5, 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (f.chassisId === 'weird-guy-mech') {
+    // Vol. #11 Ultra-Future Mech tribute: dual Lava (orange) & Water (cyan) shoulder pods + blinking LED panel!
+    // Back Lava tank pod
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    roundRect(ctx, -44, -88, 16, 26, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F97316';
+    roundRect(ctx, -41, -83, 10, 16, 2);
+    ctx.fill();
+
+    // Front Water tank pod
+    ctx.fillStyle = '#1E293B';
+    roundRect(ctx, 28, -88, 16, 26, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#22D3EE';
+    roundRect(ctx, 31, -83, 10, 16, 2);
+    ctx.fill();
+
+    // White chest diagnostic panel with red/cyan/green blinking LEDs
+    ctx.fillStyle = '#F8FAFC';
+    roundRect(ctx, -22, -28, 44, 12, 3);
+    ctx.fill();
+    ctx.stroke();
+    const blink = Math.floor(timeMs / 240) % 3;
+    const leds = ['#EF4444', '#22D3EE', '#22C55E'];
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = leds[i];
+      ctx.globalAlpha = blink === i ? 1 : 0.45;
+      ctx.beginPath();
+      ctx.arc(-12 + i * 12, -22, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   } else if (f.chassisId === 'pressure-king') {
     // Royal crimson sash stripe
     ctx.fillStyle = '#DC2626';
@@ -2035,6 +2119,453 @@ function drawInterchangeableHead(
       ctx.stroke();
       break;
     }
+
+    case 'drill-bit': {
+      // Cordless yellow-and-charcoal power drill head with a spinning spiral drill-bit nose!
+      const spinningFast =
+        isPopped || f.action.endsWith('_windup') || f.action.endsWith('_active');
+      const spinSpeed = spinningFast ? 0.04 : 0.012;
+      const fluteOffset = (timeMs * spinSpeed) % 7;
+
+      // Tapered silver spiral drill bit sticking out front
+      ctx.fillStyle = '#CBD5E1';
+      ctx.beginPath();
+      ctx.moveTo(28, -32);
+      ctx.lineTo(54, -26);
+      ctx.lineTo(28, -20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Animated spiral grooves along bit
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2;
+      for (let bx = 30 + (fluteOffset % 6); bx < 50; bx += 6) {
+        ctx.beginPath();
+        ctx.moveTo(bx, -31 + (bx - 28) * 0.16);
+        ctx.lineTo(bx + 3, -21 - (bx - 28) * 0.16);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+
+      // Dark-steel keyless 3-jaw chuck collar
+      ctx.fillStyle = '#334155';
+      roundRect(ctx, 18, -36, 13, 20, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#64748B';
+      ctx.fillRect(21, -33, 6, 4);
+      ctx.fillRect(21, -24, 6, 4);
+
+      // Main yellow drill motor barrel
+      const dGrad = ctx.createLinearGradient(-26, -46, 20, 0);
+      dGrad.addColorStop(0, '#FEF08A');
+      dGrad.addColorStop(0.5, '#EAB308');
+      dGrad.addColorStop(1, '#A16207');
+      ctx.fillStyle = dGrad;
+      roundRect(ctx, -26, -44, 48, 38, 11);
+      ctx.fill();
+      ctx.stroke();
+
+      // Charcoal rubber overmold back cap + red speed switch
+      ctx.fillStyle = '#1E293B';
+      roundRect(ctx, -28, -42, 16, 34, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#EF4444';
+      roundRect(ctx, -10, -49, 16, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Ventilation slots
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 2.4;
+      for (const vy of [-36, -30, -24]) {
+        ctx.beginPath();
+        ctx.moveTo(-22, vy);
+        ctx.lineTo(-15, vy);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+
+      // Glowing cyan LED worklight eyes!
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, -6, -34, 22, 14, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPopped ? '#EF4444' : isHurt ? '#FEF08A' : '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(1, -27, 4, 0, Math.PI * 2);
+      ctx.arc(11, -27, 4, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'espresso-bot': {
+      // Retro crimson-and-chrome espresso boiler head with steaming side wand & brass portafilter!
+      const steamSway = Math.sin(timeMs * 0.01) * 4;
+      const steamBoost = isPopped ? 14 : 0;
+
+      // Rising white steam wisps above top rail
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.82)';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-12, -52);
+      ctx.quadraticCurveTo(-16 + steamSway, -64 - steamBoost, -10, -74 - steamBoost);
+      ctx.moveTo(8, -52);
+      ctx.quadraticCurveTo(12 - steamSway, -66 - steamBoost, 6, -76 - steamBoost);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+
+      // Brass cup-warmer rail on top
+      ctx.fillStyle = '#F59E0B';
+      roundRect(ctx, -22, -54, 44, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Retro crimson espresso machine dome body
+      const eGrad = ctx.createLinearGradient(-26, -48, 26, 0);
+      eGrad.addColorStop(0, '#F87171');
+      eGrad.addColorStop(0.5, '#B91C1C');
+      eGrad.addColorStop(1, '#7F1D1D');
+      ctx.fillStyle = eGrad;
+      roundRect(ctx, -25, -48, 50, 44, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Chrome side steam wand
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-24, -28);
+      ctx.lineTo(-33, -18);
+      ctx.lineTo(-29, -8);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+
+      // Brass portafilter handle sticking out the chin
+      ctx.fillStyle = '#92400E';
+      roundRect(ctx, 4, -13, 30, 9, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      roundRect(ctx, -2, -16, 16, 12, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Dark café glass visor + glowing amber brew eyes
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, -6, -38, 28, 16, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPopped ? '#EF4444' : '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(3, -30, 4.2, 0, Math.PI * 2);
+      ctx.arc(15, -30, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny 15-bar brew gauge on side
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.arc(-15, -26, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#DC2626';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-15, -26);
+      ctx.lineTo(-12, -30);
+      ctx.stroke();
+      break;
+    }
+
+    case 'gumball-bot': {
+      // Clear glass gumball-machine globe filled with bouncing rainbow gumballs!
+      const rattle = isPopped || isHurt ? Math.sin(timeMs * 0.05) * 4.5 : Math.sin(f.bobPhase) * 1.4;
+
+      // Glass globe outline & interior tint
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
+      ctx.beginPath();
+      ctx.arc(2, -34, 27, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Colorful jostling gumballs inside the globe!
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(2, -34, 24.5, 0, Math.PI * 2);
+      ctx.clip();
+      const balls: Array<[number, number, string]> = [
+        [-12, -20, '#EF4444'],
+        [-1, -18, '#3B82F6'],
+        [12, -19, '#FACC15'],
+        [-15, -31, '#22C55E'],
+        [-3, -30, '#EC4899'],
+        [10, -31, '#A855F7'],
+        [-9, -43, '#F97316'],
+        [4, -43, '#38BDF8'],
+        [16, -41, '#EF4444'],
+        [-2, -52, '#FACC15'],
+      ];
+      for (let i = 0; i < balls.length; i++) {
+        const [bx, by, col] = balls[i];
+        const jx = (i % 2 === 0 ? 1 : -1) * rattle * 0.55;
+        const jy = (i % 3 === 0 ? -1 : 1) * Math.abs(rattle) * 0.6;
+        ctx.fillStyle = col;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(bx + jx, by + jy, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        ctx.beginPath();
+        ctx.arc(bx + jx - 2, by + jy - 2, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Crisp globe rim + specular glass highlight
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(2, -34, 27, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(2, -34, 21, -Math.PI * 0.85, -Math.PI * 0.45);
+      ctx.stroke();
+
+      // Cherry-red cast-iron top lid + chrome finial knob
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      ctx.fillStyle = '#E11D48';
+      roundRect(ctx, -16, -65, 36, 9, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.arc(2, -68, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cherry-red collar base + 25c coin slot jaw
+      ctx.fillStyle = '#E11D48';
+      roundRect(ctx, -20, -12, 44, 12, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#E2E8F0';
+      roundRect(ctx, 2, -10, 16, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.fillRect(9, -8.5, 2.5, 5);
+
+      // Expressive arcade visor eyes across front of globe!
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, -2, -38, 26, 13, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPopped ? '#EF4444' : '#FACC15';
+      ctx.beginPath();
+      ctx.arc(6, -31.5, 3.8, 0, Math.PI * 2);
+      ctx.arc(17, -31.5, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'weird-guy-mech': {
+      // The Weird Guy (from weird-guy-comics) piloting inside a clear glass hydraulic mech cockpit!
+      const isRaging =
+        isPopped ||
+        f.action === 'taunt' ||
+        f.action === 'uppercut_windup' ||
+        f.action === 'hammer_windup' ||
+        f.action === 'super_windup' ||
+        f.action === 'super_active';
+      const stickPull =
+        Math.max(
+          Math.abs(f.armJabExt),
+          Math.abs(f.armHookExt),
+          Math.abs(f.armUpperExt),
+          Math.abs(f.armHammerExt),
+        ) * 5.5;
+      const pilotBob = isPopped
+        ? -12 + Math.sin(timeMs * 0.04) * 2.5
+        : isHurt
+          ? Math.sin(timeMs * 0.05) * 3
+          : Math.sin(f.bobPhase * 1.4) * 1.5;
+
+      // Cockpit interior dark steel seat backplate
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(1, -34, 30, Math.PI * 0.65, Math.PI * 1.55);
+      ctx.lineTo(1, -10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Translucent pale-blue glass dome backdrop
+      if (!isPopped) {
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.56)';
+        ctx.beginPath();
+        ctx.arc(1, -34, 30, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Armored steel cockpit base tub & instrument lip
+      ctx.fillStyle = '#475569';
+      roundRect(ctx, -27, -15, 56, 15, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F97316';
+      roundRect(ctx, -20, -11, 14, 5, 2);
+      ctx.fill();
+      ctx.fillStyle = '#22D3EE';
+      roundRect(ctx, 8, -11, 14, 5, 2);
+      ctx.fill();
+
+      // Dual miniature hydraulic control joysticks inside cockpit
+      const joy1X = 11 + stickPull * 0.8;
+      const joy2X = 19 - stickPull * 0.4;
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(9, -14);
+      ctx.lineTo(joy1X, -24);
+      ctx.moveTo(17, -14);
+      ctx.lineTo(joy2X, -23);
+      ctx.stroke();
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.arc(joy1X, -25, 2.7, 0, Math.PI * 2);
+      ctx.arc(joy2X, -24, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+
+      // === THE WEIRD GUY PILOT (faithful to weird-guy-comics!) ===
+      ctx.save();
+      ctx.translate(0, pilotBob);
+
+      // Narrow vertical white oval stick-torso
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#1E1B24';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(-3, -20, 4.5, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Stick arms gripping the dual hydraulic joysticks!
+      ctx.strokeStyle = '#1E1B24';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-1, -22);
+      ctx.lineTo(joy1X - 1, -24 - pilotBob * 0.4);
+      ctx.moveTo(1, -20);
+      ctx.lineTo(joy2X - 1, -23 - pilotBob * 0.4);
+      ctx.stroke();
+
+      // Oversized hand-drawn pure white round head (swells in Vol. #14 giant-head rage!)
+      const headR = isRaging ? 18 : 15.5;
+      const headCx = 0;
+      const headCy = -39;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#1E1B24';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(headCx, headCy, headR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Two vertical ink-dash eyes (| |) shifted slightly forward toward opponent
+      ctx.strokeStyle = '#1E1B24';
+      ctx.lineWidth = 2.3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(headCx - 0.5, headCy - 7.5);
+      ctx.lineTo(headCx - 0.5, headCy - 2.5);
+      ctx.moveTo(headCx + 8.5, headCy - 7.5);
+      ctx.lineTo(headCx + 8.5, headCy - 2.5);
+      ctx.stroke();
+
+      // Signature GIANT protruding V-shaped unibrow (\/) poking ABOVE the top of his head!
+      ctx.strokeStyle = '#1E1B24';
+      ctx.lineWidth = 2.7;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(headCx - 6.5, headCy - headR - 6.5);
+      ctx.lineTo(headCx + 4, headCy - 9);
+      ctx.lineTo(headCx + 14.5, headCy - headR - 6.5);
+      ctx.stroke();
+
+      // Iconic large vertical-oval open shouting mouth with red tongue!
+      const mouthRx = isRaging ? 5.6 : 4.2;
+      const mouthRy = isRaging ? 7.8 : 5.6;
+      const mouthCx = headCx + 4;
+      const mouthCy = headCy + 6.5;
+      ctx.fillStyle = '#1E1B24';
+      ctx.beginPath();
+      ctx.ellipse(mouthCx, mouthCy, mouthRx, mouthRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Red comic tongue inside open mouth
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.ellipse(mouthCx, mouthCy + mouthRy * 0.42, mouthRx * 0.65, mouthRy * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Comic rage/shock lines when popped!
+      if (isPopped) {
+        ctx.strokeStyle = '#DC2626';
+        ctx.lineWidth = 2.2;
+        for (const a of [-2.4, -1.8, -0.9, -0.3]) {
+          ctx.beginPath();
+          ctx.moveTo(headCx + Math.cos(a) * (headR + 4), headCy + Math.sin(a) * (headR + 4));
+          ctx.lineTo(headCx + Math.cos(a) * (headR + 11), headCy + Math.sin(a) * (headR + 11));
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // Glass cockpit canopy rim + specular reflection (hinges open backward when Head-Popped!)
+      ctx.save();
+      if (isPopped) {
+        ctx.translate(-26, -24);
+        ctx.rotate(-0.92);
+        ctx.translate(26, 24);
+      }
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(1, -34, 30, Math.PI * 0.92, Math.PI * 2.08);
+      ctx.stroke();
+
+      // Curved glass sheen over front of dome
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(1, -34, 24, -Math.PI * 0.72, -Math.PI * 0.32);
+      ctx.stroke();
+
+      // Small red warning beacon on top of canopy rim
+      ctx.fillStyle = isRaging && Math.sin(timeMs * 0.03) > 0 ? '#FEF08A' : '#EF4444';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(1, -65, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
   }
 
   ctx.restore();
@@ -2088,6 +2619,18 @@ function drawParticles(ctx: CanvasRenderingContext2D, state: MatchState): void {
       ctx.fill();
       ctx.fillStyle = '#FACC15';
       ctx.fillRect(-4, -4, 8, 8);
+    } else if (p.kind === 'gumball') {
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath();
+      ctx.arc(-p.size * 0.3, -p.size * 0.3, p.size * 0.28, 0, Math.PI * 2);
+      ctx.fill();
     } else if (p.kind === 'bubble') {
       ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
       ctx.strokeStyle = '#38BDF8';

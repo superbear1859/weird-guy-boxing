@@ -100,7 +100,7 @@ class WeirdGuyBoxingApp {
         <header class="topbar">
           <div class="brand-mini">
             <span class="brand-mini-title">WEIRD GUY BOXING</span>
-            <span class="brand-mini-tag">6 Attacks • 9 Hydraulic Bots • 3 Arena Levels</span>
+            <span class="brand-mini-tag">6 Attacks • 12 Bots + Weird Guy Mech • 3 Arena Levels</span>
           </div>
           <div class="topbar-actions">
             <button id="btn-touch-toggle" class="btn btn-sm" title="Toggle On-Screen Touch Controls">Touch Pad</button>
@@ -447,7 +447,11 @@ class WeirdGuyBoxingApp {
           );
         }
         const defeated = this.circuit.bouts[boutIdx].opponentId;
+        const wasAlreadyUnlocked = this.stats.unlockedBots.includes(defeated);
         this.stats = unlockBot(this.stats, defeated);
+        if (!wasAlreadyUnlocked && this.stats.unlockedBots.includes(defeated)) {
+          setTimeout(() => sound.playUnlockChime(), 520);
+        }
         this.stats = recordBoutCleared(this.stats, boutIdx, this.circuit.bouts.length);
 
         if (boutIdx >= this.circuit.bouts.length - 1) {
@@ -527,14 +531,14 @@ class WeirdGuyBoxingApp {
 
     this.overlay.innerHTML = `
       <div class="panel title-panel">
-        <div class="title-kicker">6 Attacks • 9 Hydraulic Bots • 3 Arena Levels</div>
+        <div class="title-kicker">6 Attacks • 12 Bots + Weird Guy Mech • 3 Arena Levels</div>
         <h1 class="hero-title">WEIRD GUY BOXING</h1>
         <p class="hero-sub">
           Master <strong>6 distinct attacks</strong>—Jab, guard-bypassing <strong>Body Hook</strong>, Uppercut, armor-piercing <strong>Hammer Slam</strong>, Perfect-Dodge <strong>3-Hit Piston Flurry</strong>, and <strong>Hydro-Super</strong>—to <strong>POP their head back!</strong>
         </p>
         <div class="cta-stack">
-          <button id="btn-start-arcade" class="btn btn-primary">1P Arcade Circuit (3 Levels • 8 Bouts)</button>
-          <button id="btn-start-versus" class="btn btn-orange">2P Local Versus (All 9 Bots &amp; 3 Arenas)</button>
+          <button id="btn-start-arcade" class="btn btn-primary">1P Arcade Circuit (3 Levels • ${ALL_BOT_IDS.length - 1} Bouts)</button>
+          <button id="btn-start-versus" class="btn btn-orange">2P Local Versus (All ${ALL_BOT_IDS.length} Fighters &amp; 3 Arenas)</button>
           <div class="cta-row">
             <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; 6-Attack Guide</button>
             ${
@@ -547,7 +551,7 @@ class WeirdGuyBoxingApp {
         <div class="stats-strip">
           <span>${beltsText}</span>
           <span>💥 Head-Pops: ${this.stats.totalHeadPops}</span>
-          <span>🤖 Unlocked: ${this.stats.unlockedBots.length}/9</span>
+          <span>🤖 Unlocked: ${this.stats.unlockedBots.length}/${ALL_BOT_IDS.length}</span>
           ${bestText ? `<span>${bestText}</span>` : ''}
         </div>
       </div>
@@ -596,11 +600,11 @@ class WeirdGuyBoxingApp {
           </div>
           <div class="help-box">
             <h3>⚡ Special Tactical Counters</h3>
-            <div><strong>Body Hook</strong> bypasses high Block &amp; drains PSI (crushes Plunger-Pal, Sponge-Slinger, Claw-Cruncher &amp; Magnet-Head!). <strong>Hammer Slam</strong> shatters heavy armor (Toast-O-Tron, Blender, Claw, Pressure-King), while bouncy/magnetic bots resist raw Hammers. <strong>Perfect Dodge + Jab</strong> = automatic <strong>3-Hit Piston Flurry</strong>!</div>
+            <div><strong>Body Hook</strong> bypasses high Block &amp; drains PSI (crushes Plunger-Pal, Sponge-Slinger, Claw-Cruncher, Magnet-Head, Gumball-Bot &amp; Weird Guy Mech!). <strong>Hammer Slam</strong> shatters heavy armor (Toast-O-Tron, Blender, Claw, Espresso-Bot, Weird Guy Mech &amp; Pressure-King), while bouncy/magnetic/glass-dome bots resist raw Hammers. <strong>Perfect Dodge + Jab</strong> = automatic <strong>3-Hit Piston Flurry</strong>!</div>
           </div>
           <div class="help-box">
             <h3>🏆 3 Arena Levels &amp; Head-Pop TKO</h3>
-            <div>Watch each bot's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> HUD badges across <strong>Garage Workbench</strong>, <strong>Breakroom Counter</strong>, and <strong>High-PSI Lab</strong>. First to <strong>3 Head-Pops (TKO)</strong> wins!</div>
+            <div>Watch each fighter's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> HUD badges across <strong>Garage Workbench</strong>, <strong>Breakroom Counter</strong>, and <strong>High-PSI Lab</strong>. First to <strong>3 Head-Pops (TKO)</strong> wins!</div>
           </div>
         </div>
         <div class="cta-row">
@@ -621,14 +625,14 @@ class WeirdGuyBoxingApp {
   private renderSelectOverlay(): void {
     const isVersus = this.mode === 'versus';
     const title = isVersus
-      ? '2P VERSUS — 9 BOTS, HEAD SWAPPER & ARENA'
-      : '1P ARCADE — PICK BOT & SWAP HEAD';
+      ? `2P VERSUS — ${ALL_BOT_IDS.length} FIGHTERS, HEAD SWAPPER & ARENA`
+      : '1P ARCADE — PICK FIGHTER & SWAP HEAD';
 
     const savedBoutIdx = this.circuit?.currentBoutIndex ?? this.stats.activeBoutIndex;
     const clearedCount = this.circuit?.completedBouts.length ?? this.stats.defeatedBouts.length;
     const arcadeCtaLabel =
       clearedCount > 0 || savedBoutIdx > 0
-        ? `CONTINUE CIRCUIT (BOUT ${savedBoutIdx + 1}/8) →`
+        ? `CONTINUE CIRCUIT (BOUT ${savedBoutIdx + 1}/${ALL_BOT_IDS.length - 1}) →`
         : 'VIEW 3-LEVEL CIRCUIT LADDER →';
 
     const arenaPickerHtml = isVersus
@@ -718,17 +722,25 @@ class WeirdGuyBoxingApp {
       const bot = BOT_ROSTER[id];
       const unlocked = allUnlocked || this.stats.unlockedBots.includes(id);
       const selected = id === chassisId;
+      const isMechBoss = id === 'weird-guy-mech';
       return `
         <button
-          class="chassis-btn ${selected ? 'selected' : ''} ${!unlocked ? 'locked' : ''}"
+          class="chassis-btn ${selected ? 'selected' : ''} ${!unlocked ? 'locked' : ''} ${isMechBoss ? 'boss-btn' : ''}"
           data-side="${side}"
           data-chassis="${id}"
           ${!unlocked ? 'disabled title="Defeat in Arcade Circuit to unlock!"' : ''}
         >
-          ${unlocked ? bot.name : `🔒 ${bot.name}`}
+          ${unlocked ? (isMechBoss ? `⚡ ${bot.name} (Piloted Boss)` : bot.name) : `🔒 ${bot.name}`}
         </button>
       `;
     }).join('');
+
+    const fighterBadge =
+      chassisId === 'weird-guy-mech'
+        ? 'Mech Boss'
+        : chassis.kitOfficial
+          ? 'Kit Bot'
+          : 'Weird Bot';
 
     return `
       <div class="picker-box">
@@ -739,7 +751,7 @@ class WeirdGuyBoxingApp {
           <div class="bot-meta">
             <div class="bot-name-row">
               <span class="bot-name">${side === 0 ? 'P1' : 'P2'}: ${chassis.name}</span>
-              <span class="kit-tag">${chassis.kitOfficial ? 'Kit Bot' : 'Weird Bot'}</span>
+              <span class="kit-tag">${fighterBadge}</span>
             </div>
             <p class="bot-bio">${chassis.trait.description}</p>
             <div class="trait-pills">
@@ -759,7 +771,7 @@ class WeirdGuyBoxingApp {
         <div class="head-swapper">
           <button class="btn btn-sm" id="head-prev-${side}" aria-label="Previous Head">◀</button>
           <div class="head-swap-info">
-            <span class="head-swap-label">Interchangeable Head (9 Heads)</span>
+            <span class="head-swap-label">Interchangeable Head (${ALL_BOT_IDS.length} Heads)</span>
             <span class="head-swap-name">${head.name} Head ${headId !== chassisId ? '(SWAPPED!)' : '(Stock)'}</span>
             <span class="head-swap-gag">Pop Gag: ${head.headGagLabel}</span>
           </div>
@@ -863,7 +875,7 @@ class WeirdGuyBoxingApp {
         <div class="ladder-track">${nodesHtml}</div>
 
         <div class="quote-box">
-          <strong>BOUT ${c.currentBoutIndex + 1}/8 — ${currentOpp.name.toUpperCase()} (${currentArena.name}):</strong>
+          <strong>BOUT ${c.currentBoutIndex + 1}/${c.bouts.length} — ${currentOpp.name.toUpperCase()} (${currentArena.name}):</strong>
           "${currentOpp.introQuote}"
         </div>
         <div class="tip-box">
@@ -873,7 +885,7 @@ class WeirdGuyBoxingApp {
 
         <div class="cta-row">
           <button id="btn-ladder-fight" class="btn btn-primary">
-            FIGHT BOUT ${c.currentBoutIndex + 1}/8: ${currentOpp.name.toUpperCase()} →
+            FIGHT BOUT ${c.currentBoutIndex + 1}/${c.bouts.length}: ${currentOpp.name.toUpperCase()} →
           </button>
           <button id="btn-ladder-switch" class="btn btn-amber">
             Switch Fighter (${BOT_ROSTER[c.starterId].name})
@@ -1075,27 +1087,118 @@ class WeirdGuyBoxingApp {
         ? this.circuit.bouts[this.circuit.currentBoutIndex + 1]
         : null;
 
+    const st0 = res.boutStats[0];
+    const st1 = res.boutStats[1];
+    const acc = (landed: number, thrown: number): number =>
+      thrown > 0 ? Math.round((landed / thrown) * 100) : 0;
+
+    const statRow = (label: string, v0: string, v1: string, n0: number, n1: number): string => `
+      <div class="bout-stat-row">
+        <span class="bout-stat-val left ${n0 > n1 ? 'lead' : ''}">${v0}</span>
+        <span class="bout-stat-label">${label}</span>
+        <span class="bout-stat-val right ${n1 > n0 ? 'lead' : ''}">${v1}</span>
+      </div>
+    `;
+
+    const attackStrip = (st: typeof st0): string => {
+      const items: Array<[string, number]> = [
+        ['JAB', st.landedByKind.jab],
+        ['HOOK', st.landedByKind.hook],
+        ['UPP', st.landedByKind.uppercut],
+        ['HAM', st.landedByKind.hammer],
+        ['FLR', st.landedByKind.flurry],
+        ['SUP', st.landedByKind.super],
+      ];
+      return items
+        .map(
+          ([tag, count]) =>
+            `<span class="atk-mini-chip ${count > 0 ? 'hit' : ''}">${tag} <strong>${count}</strong></span>`,
+        )
+        .join('');
+    };
+
+    const metaBadge = `⏱ ${res.elapsedSec}s • R${res.roundsFought} • ${res.method}`;
+
     this.overlay.innerHTML = `
-      <div class="panel modal-panel">
-        <h2 class="panel-title">${headline}</h2>
-        <div class="score-summary">
+      <div class="panel modal-panel match-over-panel">
+        <div class="panel-header">
+          <h2 class="panel-title">${headline}</h2>
+          <span class="kit-tag">${metaBadge}</span>
+        </div>
+
+        <div class="score-summary match-over-scores">
+          <span class="score-fighter-name left">P1: ${p1.name}</span>
           <span class="score-pill" style="background:${p1.palette.primary};">${res.scores[0]}</span>
-          <span>–</span>
+          <span class="score-dash">–</span>
           <span class="score-pill" style="background:${p2.palette.primary};">${res.scores[1]}</span>
+          <span class="score-fighter-name right">${isArcade ? 'CPU' : 'P2'}: ${p2.name}</span>
         </div>
-        <div class="quote-box"><strong>${winner.name}:</strong> "${winner.victoryQuote}"</div>
-        <div class="stats-strip">
-          <span>⏱ ${res.elapsedSec}s</span>
-          <span>✨ P1 Perfect Dodges: ${res.perfectDodges[0]}</span>
-          <span>⚡ Hydro-Supers: ${res.supersLanded[0] + res.supersLanded[1]}</span>
+
+        <div class="quote-box match-over-quote"><strong>${winner.name}:</strong> "${winner.victoryQuote}"</div>
+
+        <div class="bout-stats-card">
+          <div class="bout-stats-head">
+            <span class="bout-head-name" style="color:${p1.palette.primaryDark};">${p1.name}</span>
+            <span class="bout-head-title">OFFICIAL BOUT STATS</span>
+            <span class="bout-head-name right" style="color:${p2.palette.primaryDark};">${p2.name}</span>
+          </div>
+          ${statRow(
+            'Landed / Thrown',
+            `${st0.punchesLanded}/${st0.punchesThrown} (${acc(st0.punchesLanded, st0.punchesThrown)}%)`,
+            `${st1.punchesLanded}/${st1.punchesThrown} (${acc(st1.punchesLanded, st1.punchesThrown)}%)`,
+            st0.punchesLanded,
+            st1.punchesLanded,
+          )}
+          ${statRow(
+            'Damage Dealt',
+            `${st0.damageDealt} HP`,
+            `${st1.damageDealt} HP`,
+            st0.damageDealt,
+            st1.damageDealt,
+          )}
+          ${statRow(
+            'Counters / Weakness',
+            `${st0.countersLanded} / ${st0.weaknessHits}`,
+            `${st1.countersLanded} / ${st1.weaknessHits}`,
+            st0.countersLanded + st0.weaknessHits,
+            st1.countersLanded + st1.weaknessHits,
+          )}
+          ${statRow(
+            'Best Combo',
+            `${st0.maxCombo}x`,
+            `${st1.maxCombo}x`,
+            st0.maxCombo,
+            st1.maxCombo,
+          )}
+          ${statRow(
+            'Perf. Dodges / Blocks',
+            `${st0.perfectDodges} / ${st0.blocks}`,
+            `${st1.perfectDodges} / ${st1.blocks}`,
+            st0.perfectDodges * 2 + st0.blocks,
+            st1.perfectDodges * 2 + st1.blocks,
+          )}
+          ${statRow(
+            'PSI Drained / Cracks',
+            `${st0.psiDrained}% / ${st0.guardBreaks + st0.guardBypasses}`,
+            `${st1.psiDrained}% / ${st1.guardBreaks + st1.guardBypasses}`,
+            st0.psiDrained + (st0.guardBreaks + st0.guardBypasses) * 10,
+            st1.psiDrained + (st1.guardBreaks + st1.guardBypasses) * 10,
+          )}
+          <div class="bout-attack-breakdown">
+            <div class="atk-breakdown-col left">${attackStrip(st0)}</div>
+            <span class="bout-stat-label">Hits By Move</span>
+            <div class="atk-breakdown-col right">${attackStrip(st1)}</div>
+          </div>
         </div>
+
         ${
           isArcade && p1Won && !isCircuitComplete && nextBoutInfo
-            ? `<div class="tip-box">🔓 <strong>${p2.name}</strong> unlocked! Next up: <strong>${BOT_ROSTER[nextBoutInfo.opponentId].name}</strong> at <strong>${ARENAS[nextBoutInfo.arenaId].name}</strong>!</div>`
+            ? `<div class="tip-box match-over-tip">🔓 <strong>${p2.name}</strong> unlocked! Next up: <strong>${BOT_ROSTER[nextBoutInfo.opponentId].name}</strong> at <strong>${ARENAS[nextBoutInfo.arenaId].name}</strong>!</div>`
             : isCircuitComplete
-              ? `<div class="tip-box">🎉 You conquered all 3 Arena Levels and 8 Challengers in <strong>${this.circuit?.totalTimeSec}s</strong> and claimed the World Championship Belt for <strong>${p1.name}</strong>!</div>`
+              ? `<div class="tip-box match-over-tip">🎉 You conquered all 3 Arena Levels and ${this.circuit?.bouts.length ?? ALL_BOT_IDS.length - 1} Challengers in <strong>${this.circuit?.totalTimeSec}s</strong> and claimed the World Championship Belt for <strong>${p1.name}</strong>!</div>`
               : ''
         }
+
         <div class="cta-row">
           ${
             isArcade && p1Won && !isCircuitComplete

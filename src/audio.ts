@@ -291,12 +291,116 @@ class SoundEngine {
     this.playTone(1318.51, 1567.98, 0.16, 'sine', 0.28, 0.1);
   }
 
+  public playWhiff(): void {
+    // Crisp pneumatic glove whoosh past a dodging bot
+    this.playNoise(0.11, 2200, 520, 1.4, 0.22);
+    this.playTone(320, 140, 0.075, 'sine', 0.12);
+  }
+
+  public playCounterPing(): void {
+    // Punchy arcade counter-hit SHING!
+    this.playTone(987.77, 1479.98, 0.09, 'triangle', 0.24, 0);
+    this.playTone(1479.98, 1975.53, 0.11, 'sine', 0.2, 0.03);
+  }
+
+  public playWeaknessCrit(): void {
+    // Distinct glassy/electric weakness-exploit crunch!
+    this.playTone(1174.66, 880, 0.06, 'square', 0.18, 0);
+    this.playTone(1567.98, 2093, 0.12, 'triangle', 0.22, 0.045);
+    this.playNoise(0.08, 4200, 1800, 2.2, 0.18, 0.02);
+  }
+
+  public playComboChime(comboCount: number): void {
+    // Ascending pitch arcade combo chime (3x, 4x, 5x+)
+    const step = Math.min(8, Math.max(0, comboCount - 3));
+    const base = midiToFreq(72 + step * 2);
+    this.playTone(base, base * 1.25, 0.09, 'triangle', 0.22, 0);
+    this.playTone(base * 1.5, base * 1.5, 0.11, 'sine', 0.16, 0.05);
+  }
+
+  public playSuperReady(): void {
+    // Pressurized turbine charge-up chime when Hydraulic Pressure hits 100%!
+    this.playNoise(0.16, 1400, 4400, 2.4, 0.2, 0);
+    this.playTone(440, 880, 0.12, 'sawtooth', 0.16, 0);
+    this.playTone(659.25, 1318.51, 0.14, 'triangle', 0.24, 0.07);
+    this.playTone(1046.5, 1567.98, 0.18, 'sine', 0.22, 0.14);
+  }
+
+  public playScoreboardFlip(): void {
+    // Tactile mechanical split-flap scoreboard card CLACK!
+    this.playNoise(0.045, 2400, 900, 2.0, 0.26, 0);
+    this.playTone(420, 220, 0.04, 'square', 0.14, 0.01);
+    this.playNoise(0.04, 1800, 750, 2.4, 0.28, 0.14);
+    this.playTone(540, 280, 0.045, 'triangle', 0.18, 0.15);
+  }
+
+  public playCountdownTick(secsLeft: number): void {
+    // Urgent boxing clock tick in final 10 seconds
+    const urgent = secsLeft <= 3;
+    this.playTone(urgent ? 1120 : 820, urgent ? 960 : 700, 0.055, 'square', urgent ? 0.18 : 0.12);
+    this.playNoise(0.025, 3200, 1600, 2.8, 0.1, 0);
+  }
+
+  public playFightHorn(): void {
+    // Energetic arena brass horn stab when FIGHT! flashes
+    this.playTone(392, 392, 0.24, 'sawtooth', 0.16, 0);
+    this.playTone(493.88, 493.88, 0.24, 'sawtooth', 0.14, 0);
+    this.playTone(587.33, 587.33, 0.28, 'square', 0.15, 0.02);
+  }
+
+  public playUnlockChime(): void {
+    // Celebratory character-unlocked arcade arpeggio!
+    const notes = [64, 68, 71, 76, 80];
+    notes.forEach((n, i) => {
+      const f = midiToFreq(n);
+      this.playTone(f, f, i === notes.length - 1 ? 0.28 : 0.09, 'triangle', 0.22, i * 0.065);
+      this.playTone(f * 2, f * 2, 0.08, 'sine', 0.1, i * 0.065);
+    });
+  }
+
+  public playTaunt(botId: BotId): void {
+    // Signature hydraulic taunt sound right before an AI Hydro-Super or taunt!
+    switch (botId) {
+      case 'drill-bit':
+        this.playTone(220, 680, 0.14, 'sawtooth', 0.2, 0);
+        this.playTone(680, 320, 0.1, 'sawtooth', 0.16, 0.14);
+        break;
+      case 'espresso-bot':
+        this.playNoise(0.24, 4800, 1800, 2.2, 0.28, 0);
+        this.playTone(1320, 1560, 0.08, 'sine', 0.16, 0.06);
+        break;
+      case 'gumball-bot':
+        // Coin-op KA-CHING!
+        this.playTone(1568, 2093, 0.07, 'sine', 0.24, 0);
+        this.playTone(2637, 2637, 0.18, 'sine', 0.22, 0.07);
+        break;
+      case 'toast-o-tron':
+        this.playTone(2093, 2093, 0.22, 'sine', 0.22, 0);
+        break;
+      case 'pressure-king':
+        this.playTone(1380, 1680, 0.2, 'sine', 0.22, 0);
+        this.playNoise(0.2, 4200, 1400, 1.8, 0.22, 0.02);
+        break;
+      case 'weird-guy-mech':
+        // Angry comic gibberish squawk + cartoon "ZOING!" + mech hydraulic rev!
+        this.playTone(340, 720, 0.08, 'sawtooth', 0.22, 0);
+        this.playTone(680, 420, 0.07, 'square', 0.18, 0.08);
+        this.playTone(460, 940, 0.12, 'sawtooth', 0.22, 0.15);
+        this.playNoise(0.14, 2400, 800, 1.8, 0.22, 0.04);
+        break;
+      default:
+        this.playNoise(0.14, 3400, 1200, 2.2, 0.2, 0);
+        this.playTone(360, 580, 0.12, 'triangle', 0.18, 0.02);
+        break;
+    }
+  }
+
   public playHeadPop(headId: BotId): void {
     // Big springy mechanical BOING + flip-card flap
     this.playTone(170, 520, 0.18, 'sawtooth', 0.28, 0);
     this.playTone(520, 260, 0.14, 'triangle', 0.26, 0.16);
     this.playTone(260, 460, 0.16, 'triangle', 0.22, 0.28);
-    this.playNoise(0.07, 1500, 700, 1.5, 0.36, 0.36);
+    this.playScoreboardFlip();
 
     switch (headId) {
       case 'toast-o-tron':
@@ -313,6 +417,12 @@ class SoundEngine {
         this.playTone(440, 960, 0.07, 'sine', 0.28, 0.14);
         this.playTone(560, 1200, 0.08, 'sine', 0.28, 0.22);
         break;
+      case 'drill-bit':
+        // High-RPM cordless power-drill runaway spin + metallic chuck rattle!
+        this.playTone(240, 920, 0.16, 'sawtooth', 0.24, 0.05);
+        this.playTone(920, 190, 0.24, 'sawtooth', 0.22, 0.2);
+        this.playNoise(0.22, 3400, 1100, 2.2, 0.28, 0.08);
+        break;
       case 'blender-bruiser':
         // High-RPM blender whir down + splash
         this.playTone(760, 180, 0.28, 'sawtooth', 0.22, 0.06);
@@ -327,6 +437,28 @@ class SoundEngine {
         // Electric coil zap!
         this.playTone(1320, 260, 0.12, 'sawtooth', 0.24, 0.06);
         this.playTone(980, 1680, 0.14, 'square', 0.2, 0.16);
+        break;
+      case 'espresso-bot':
+        // Loud café milk-frother steam wand PSSSHHH + ceramic espresso cup clink!
+        this.playNoise(0.38, 5200, 1600, 1.9, 0.36, 0.04);
+        this.playTone(1860, 1840, 0.12, 'sine', 0.26, 0.12);
+        this.playTone(2480, 2450, 0.16, 'sine', 0.22, 0.22);
+        break;
+      case 'gumball-bot':
+        // Coin-op KA-CHING! + bouncing cascade of colorful gumballs!
+        this.playTone(1568, 2093, 0.08, 'sine', 0.28, 0.05);
+        this.playTone(2637, 2637, 0.22, 'sine', 0.26, 0.12);
+        this.playTone(420, 680, 0.055, 'triangle', 0.24, 0.18);
+        this.playTone(520, 840, 0.055, 'triangle', 0.24, 0.24);
+        this.playTone(360, 620, 0.055, 'triangle', 0.22, 0.3);
+        this.playTone(600, 960, 0.06, 'triangle', 0.22, 0.36);
+        break;
+      case 'weird-guy-mech':
+        // Glass canopy latch POP + comical cartoon "ZOING!" + angry comic "WHAAAT?!" pitch-slide!
+        this.playNoise(0.12, 4200, 1400, 2.4, 0.3, 0.04);
+        this.playTone(220, 880, 0.16, 'sine', 0.32, 0.08);
+        this.playTone(880, 320, 0.14, 'sawtooth', 0.24, 0.22);
+        this.playTone(440, 1180, 0.18, 'square', 0.2, 0.34);
         break;
       case 'pressure-king':
         // Loud brass pressure-cooker steam whistle!

@@ -1,3 +1,4 @@
+import { sound } from './audio';
 import { BOT_ROSTER } from './roster';
 import type { BotId, FighterInput, FighterState, MatchState } from './types';
 
@@ -151,6 +152,7 @@ export class PunchOutAI {
       else if (this.currentStep.kind === 'uppercut') input.uppercutPressed = true;
       else if (this.currentStep.kind === 'hammer') input.hammerPressed = true;
       else if (this.currentStep.kind === 'dodge') input.dodgePressed = true;
+      else if (this.currentStep.kind === 'taunt') sound.playTaunt(me.chassisId);
     }
 
     this.stepTimerMs += dtMs;
@@ -172,9 +174,13 @@ export class PunchOutAI {
       'toast-o-tron': 0.12,
       'plunger-pal': 0.3,
       'sponge-slinger': 0.24,
+      'drill-bit': 0.28,
       'blender-bruiser': 0.42,
       'claw-cruncher': 0.22,
       'magnet-head': 0.45,
+      'espresso-bot': 0.54,
+      'gumball-bot': 0.38,
+      'weird-guy-mech': 0.52,
       'robo-boxer': 0.48,
       'kangaroo-bot': 0.56,
       'pressure-king': 0.54,
@@ -187,9 +193,13 @@ export class PunchOutAI {
       'toast-o-tron': 0.18,
       'plunger-pal': 0.3,
       'sponge-slinger': 0.42,
+      'drill-bit': 0.48,
       'blender-bruiser': 0.34,
       'claw-cruncher': 0.68,
       'magnet-head': 0.44,
+      'espresso-bot': 0.36,
+      'gumball-bot': 0.56,
+      'weird-guy-mech': 0.56,
       'robo-boxer': 0.52,
       'kangaroo-bot': 0.38,
       'pressure-king': 0.58,
@@ -529,6 +539,186 @@ export class PunchOutAI {
           { kind: 'wait', durationMs: s(160) },
           { kind: 'uppercut', durationMs: 110 },
           { kind: 'wait', durationMs: s(500) },
+        ];
+      }
+
+      case 'drill-bit': {
+        // Garage torque grinder: blocks, drills in with jabs, then drops heavy Uppercuts & Hammer Slams!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'block', durationMs: s(420) },
+            { kind: 'jab', durationMs: 120 },
+            { kind: 'wait', durationMs: s(220) },
+            { kind: 'hammer', durationMs: 120 },
+            { kind: 'wait', durationMs: s(580) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'wait', durationMs: s(380) },
+            { kind: 'jab', durationMs: 120 },
+            { kind: 'wait', durationMs: s(190) },
+            { kind: 'jab', durationMs: 120 },
+            { kind: 'wait', durationMs: s(240) },
+            { kind: 'uppercut', durationMs: 120 },
+            { kind: 'wait', durationMs: s(560) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'wait', durationMs: s(360) },
+            { kind: 'hook', durationMs: 120 },
+            { kind: 'wait', durationMs: s(240) },
+            { kind: 'uppercut', durationMs: 120 },
+            { kind: 'wait', durationMs: s(580) },
+          ];
+        }
+        return [
+          { kind: 'dodge', durationMs: 260 },
+          { kind: 'wait', durationMs: s(160) },
+          { kind: 'uppercut', durationMs: 120 },
+          { kind: 'wait', durationMs: s(540) },
+        ];
+      }
+
+      case 'espresso-bot': {
+        // Hyper-caffeinated Breakroom speedster: rapid jab-hook blitzes & dodge-counter baits!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'wait', durationMs: s(250) },
+            { kind: 'jab', durationMs: 105 },
+            { kind: 'wait', durationMs: s(145) },
+            { kind: 'jab', durationMs: 105 },
+            { kind: 'wait', durationMs: s(155) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(460) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'dodge', durationMs: 250 },
+            { kind: 'wait', durationMs: s(130) },
+            { kind: 'jab', durationMs: 105 },
+            { kind: 'wait', durationMs: s(170) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(480) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'wait', durationMs: s(280) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(175) },
+            { kind: 'jab', durationMs: 105 },
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(500) },
+          ];
+        }
+        return [
+          { kind: 'block', durationMs: s(300) },
+          { kind: 'jab', durationMs: 105 },
+          { kind: 'wait', durationMs: s(165) },
+          { kind: 'hammer', durationMs: 110 },
+          { kind: 'wait', durationMs: s(520) },
+        ];
+      }
+
+      case 'gumball-bot': {
+        // World Circuit coin-op juggernaut: blocks high, drops heavy Hammer Slams & sneaky Body Hooks!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'block', durationMs: s(440) },
+            { kind: 'wait', durationMs: s(160) },
+            { kind: 'hammer', durationMs: 120 },
+            { kind: 'wait', durationMs: s(560) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'wait', durationMs: s(300) },
+            { kind: 'jab', durationMs: 110 },
+            { kind: 'wait', durationMs: s(180) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(220) },
+            { kind: 'hammer', durationMs: 120 },
+            { kind: 'wait', durationMs: s(560) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'dodge', durationMs: 260 },
+            { kind: 'wait', durationMs: s(140) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(210) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(500) },
+          ];
+        }
+        return [
+          { kind: 'wait', durationMs: s(310) },
+          { kind: 'uppercut', durationMs: 110 },
+          { kind: 'wait', durationMs: s(230) },
+          { kind: 'uppercut', durationMs: 110 },
+          { kind: 'wait', durationMs: s(540) },
+        ];
+      }
+
+      case 'weird-guy-mech': {
+        // Piloted World Mech Boss: chaotic comic tantrums, rapid combos, Lava/Water heavy mix-ups & dodge counters!
+        const pick = p % 5;
+        if (pick === 0) {
+          return [
+            { kind: 'wait', durationMs: s(240) },
+            { kind: 'jab', durationMs: 105 },
+            { kind: 'wait', durationMs: s(150) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(190) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(480) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'block', durationMs: s(340) },
+            { kind: 'wait', durationMs: s(130) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(170) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(440) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'taunt', durationMs: 220 },
+            { kind: 'wait', durationMs: s(120) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(190) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(500) },
+          ];
+        }
+        if (pick === 3) {
+          return [
+            { kind: 'dodge', durationMs: 250 },
+            { kind: 'wait', durationMs: s(120) },
+            { kind: 'jab', durationMs: 100 },
+            { kind: 'wait', durationMs: s(130) },
+            { kind: 'jab', durationMs: 100 },
+            { kind: 'wait', durationMs: s(170) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(460) },
+          ];
+        }
+        return [
+          { kind: 'wait', durationMs: s(220) },
+          { kind: 'hook', durationMs: 110 },
+          { kind: 'wait', durationMs: s(170) },
+          { kind: 'hammer', durationMs: 115 },
+          { kind: 'wait', durationMs: s(480) },
         ];
       }
 

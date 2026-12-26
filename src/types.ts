@@ -4,9 +4,13 @@ export type BotId =
   | 'toast-o-tron'
   | 'plunger-pal'
   | 'sponge-slinger'
+  | 'drill-bit'
   | 'blender-bruiser'
   | 'claw-cruncher'
   | 'magnet-head'
+  | 'espresso-bot'
+  | 'gumball-bot'
+  | 'weird-guy-mech'
   | 'pressure-king';
 
 export type ArenaId = 'workbench' | 'breakroom' | 'hydro-lab';
@@ -54,15 +58,19 @@ export type FighterAction =
 export type PunchKind = 'jab' | 'hook' | 'uppercut' | 'hammer' | 'flurry' | 'super';
 
 export type BotTraitId =
-  | 'precision-brace' // Robo-Boxer: resists 3rd+ consecutive jab combo hits; weak to Perfect Dodge Counters
-  | 'spring-tail' // Kangaroo-Bot: resists raw Uppercuts; weak to fast Jabs
-  | 'chrome-shell' // Toast-O-Tron: resists raw Jabs; weak to Uppercuts
-  | 'rubber-bounce' // Plunger-Pal: resists raw Uppercuts; weak to quick Jabs
-  | 'hydro-sponge' // Sponge-Slinger: absorbs Hydro-Supers (survives above 45% HP); weak to regular Uppercuts
-  | 'whirl-blades' // Blender-Bruiser: resists raw Jab spam; weak to Dodge Counters
-  | 'iron-carapace' // Claw-Cruncher: 0 chip on Block & resists Jabs; weak to Guard-Cracking Uppercuts
-  | 'polarity-repel' // Magnet-Head: repels non-counter Uppercuts; weak to fast Jabs & Hydro-Supers
-  | 'titan-pressure'; // Pressure-King: resists ALL non-counter punches; weak to Counters & Hydro-Supers
+  | 'precision-brace' // Robo-Boxer: resists 3rd+ consecutive jab combo hits & raw Body Hooks; weak to Counters & Hammers
+  | 'spring-tail' // Kangaroo-Bot: resists raw Uppercuts & Hooks; weak to Jabs & Hammer Slams
+  | 'chrome-shell' // Toast-O-Tron: resists raw Jabs; weak to Uppercuts & Hammer Slams
+  | 'rubber-bounce' // Plunger-Pal: resists raw Uppercuts & Hammers; weak to Jabs & Body Hooks
+  | 'hydro-sponge' // Sponge-Slinger: absorbs Hydro-Supers & raw Hammers; weak to Body Hooks & Uppercuts
+  | 'torque-clutch' // Drill-Bit: resists raw Jabs & Body Hooks; weak to Uppercuts & Counters
+  | 'whirl-blades' // Blender-Bruiser: resists raw Jabs & Body Hooks; weak to Counters & Hammer Slams
+  | 'iron-carapace' // Claw-Cruncher: 0 chip on Block & resists Jabs; weak to Body Hooks & Hammer Slams
+  | 'polarity-repel' // Magnet-Head: repels raw Uppercuts & Hammers; weak to Jabs & Body Hooks
+  | 'caffeine-rush' // Espresso-Bot: resists raw Uppercuts & Hooks; weak to fast Jabs & Hammer Slams
+  | 'sugar-shell' // Gumball-Bot: resists raw Jabs & raw Hammers; weak to Body Hooks & Counters
+  | 'mech-overdrive' // Weird Guy Mech: resists raw Jabs & Uppercuts; weak to Body Hooks, Hammer Slams & Counters
+  | 'titan-pressure'; // Pressure-King: resists raw Jabs/Uppercuts/Hooks; weak to Counters, Hammers & Supers
 
 export interface BotTrait {
   id: BotTraitId;
@@ -204,7 +212,7 @@ export interface Particle {
   alpha: number;
   lifeMs: number;
   maxLifeMs: number;
-  kind: 'spark' | 'droplet' | 'toast' | 'ring' | 'star' | 'puff' | 'bubble' | 'bolt';
+  kind: 'spark' | 'droplet' | 'toast' | 'ring' | 'star' | 'puff' | 'bubble' | 'bolt' | 'gumball';
   rotation: number;
   vRot: number;
 }
@@ -228,6 +236,24 @@ export type MatchPhase =
   | 'round_end'
   | 'match_end';
 
+export interface FighterBoutStats {
+  punchesThrown: number;
+  punchesLanded: number;
+  landedByKind: Record<PunchKind, number>;
+  damageDealt: number;
+  countersLanded: number;
+  weaknessHits: number;
+  resistedHits: number;
+  guardBreaks: number;
+  guardBypasses: number;
+  blocks: number;
+  dodges: number;
+  perfectDodges: number;
+  maxCombo: number;
+  psiDrained: number;
+  supersLanded: number;
+}
+
 export interface MatchResult {
   winnerSide: 0 | 1;
   method: 'TKO' | 'DECISION' | 'SUDDEN DEATH';
@@ -236,6 +262,7 @@ export interface MatchResult {
   elapsedSec: number;
   perfectDodges: [number, number];
   supersLanded: [number, number];
+  boutStats: [FighterBoutStats, FighterBoutStats];
 }
 
 export interface MatchState {
@@ -265,6 +292,7 @@ export interface MatchState {
   totalElapsedMs: number;
   perfectDodges: [number, number];
   supersLanded: [number, number];
+  boutStats: [FighterBoutStats, FighterBoutStats];
   result: MatchResult | null;
 }
 
