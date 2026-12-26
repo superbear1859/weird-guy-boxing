@@ -2,6 +2,7 @@ import { PunchOutAI } from './ai';
 import { sound } from './audio';
 import { BOT_ROSTER } from './roster';
 import type {
+  ArenaId,
   BotId,
   FighterInput,
   FighterState,
@@ -28,7 +29,7 @@ function createFighter(
     isAi,
     hp: stats.maxHp,
     maxHp: stats.maxHp,
-    pressure: 20, // Start with a little hydraulic prime
+    pressure: 20,
     headPopsScored: 0,
     action: 'idle',
     actionTimerMs: 0,
@@ -40,6 +41,7 @@ function createFighter(
     comboCount: 0,
     comboDecayMs: 0,
     hurtFlashMs: 0,
+    resistFlashMs: 0,
     telegraphFlashMs: 0,
     telegraphKind: 'none',
     waistLean: 0,
@@ -60,9 +62,11 @@ export function createMatch(
   p1Head: BotId,
   p2Chassis: BotId,
   p2Head: BotId,
+  arenaId: ArenaId = 'workbench',
 ): MatchState {
   return {
     mode,
+    arenaId,
     round: 1,
     maxRounds: MAX_ROUNDS,
     roundTimeMs: ROUND_DURATION_MS,
@@ -91,6 +95,130 @@ export function createMatch(
   };
 }
 
+interface TraitEvaluation {
+  multiplier: number;
+  outcome: 'normal' | 'resist' | 'weak';
+  callout?: string;
+  blockInstantSuperPop?: boolean;
+}
+
+function evaluateBotTrait(
+  defender: FighterState,
+  attacker: FighterState,
+  kind: PunchKind,
+  isCounter: boolean,
+  wasGuarding: boolean,
+): TraitEvaluation {
+  const trait = BOT_ROSTER[defender.chassisId].trait;
+
+  switch (trait.id) {
+    case 'chrome-shell': // Toast-O-Tron: Strong vs Raw Jabs, Weak vs Uppercuts
+      if (kind === 'jab' && !isCounter) {
+        return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'uppercut') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'rubber-bounce': // Plunger-Pal: Strong vs Raw Uppercuts, Weak vs Jabs
+      if (kind === 'uppercut' && !isCounter) {
+        return { multiplier: 0.55, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'jab') {
+        return {
+          multiplier: 1.25,
+          outcome: 'weak',
+          callout: isCounter || attacker.comboCount >= 2 ? trait.weakCallout : undefined,
+        };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'hydro-sponge': // Sponge-Slinger: Absorbs Hydro-Supers (survives above 45% HP!), Weak vs Regular Uppercuts
+      if (kind === 'super') {
+        const survivesInstantPop = defender.hp > defender.maxHp * 0.45;
+        return {
+          multiplier: 0.5,
+          outcome: 'resist',
+          callout: trait.resistCallout,
+          blockInstantSuperPop: survivesInstantPop,
+        };
+      }
+      if (kind === 'uppercut') {
+        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'whirl-blades': // Blender-Bruiser: Strong vs Raw Jabs, Weak vs Dodge Counters
+      if (kind === 'jab' && !isCounter) {
+        return { multiplier: 0.55, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (isCounter) {
+        return { multiplier: 1.35, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'iron-carapace': // Claw-Cruncher: 0 chip on Block & Strong vs Raw Jabs, Weak vs Guard-Cracking Uppercuts
+      if (wasGuarding && (kind === 'uppercut' || kind === 'super')) {
+        return { multiplier: 1.35, outcome: 'weak', callout: trait.weakCallout };
+      }
+      if (kind === 'jab' && !isCounter) {
+        return { multiplier: 0.65, outcome: 'resist', callout: trait.resistCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'polarity-repel': // Magnet-Head: Strong vs Regular Uppercuts, Weak vs Fast Jabs & Supers
+      if (kind === 'uppercut' && !isCounter) {
+        return { multiplier: 0.55, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'jab') {
+        return {
+          multiplier: 1.25,
+          outcome: 'weak',
+          callout: isCounter || attacker.comboCount >= 2 ? trait.weakCallout : undefined,
+        };
+      }
+      if (kind === 'super') {
+        return { multiplier: 1.15, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'precision-brace': // Robo-Boxer: Strong vs 3+ Jab Combos, Weak vs Perfect Dodge Counters
+      if (kind === 'jab' && !isCounter && attacker.comboCount >= 2) {
+        return { multiplier: 0.55, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (isCounter) {
+        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'spring-tail': // Kangaroo-Bot: Strong vs Raw Uppercuts, Weak vs Fast Jabs
+      if (kind === 'uppercut' && !isCounter) {
+        return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'jab') {
+        return {
+          multiplier: 1.25,
+          outcome: 'weak',
+          callout: isCounter || attacker.comboCount >= 2 ? trait.weakCallout : undefined,
+        };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'titan-pressure': // Pressure-King: Strong vs ALL non-counter Jabs & Uppercuts, Weak vs Counters & Supers
+      if (!isCounter && kind !== 'super') {
+        return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (isCounter) {
+        return { multiplier: 1.4, outcome: 'weak', callout: trait.weakCallout };
+      }
+      if (kind === 'super') {
+        return { multiplier: 1.1, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+  }
+}
+
 export class MatchEngine {
   public state: MatchState;
   private ai = new PunchOutAI();
@@ -104,7 +232,8 @@ export class MatchEngine {
 
   public startNextRound(): void {
     const s = this.state;
-    const isTiedAfter3 = s.round >= s.maxRounds && s.fighters[0].headPopsScored === s.fighters[1].headPopsScored;
+    const isTiedAfter3 =
+      s.round >= s.maxRounds && s.fighters[0].headPopsScored === s.fighters[1].headPopsScored;
 
     if (isTiedAfter3) {
       s.suddenDeath = true;
@@ -116,7 +245,8 @@ export class MatchEngine {
       s.round += 1;
       s.roundTimeMs = ROUND_DURATION_MS;
       s.bannerText = `ROUND ${s.round}`;
-      s.bannerSubtext = s.round === s.maxRounds ? 'FINAL ROUND — FULL PRESSURE!' : 'HANDS UP, PISTONS READY!';
+      s.bannerSubtext =
+        s.round === s.maxRounds ? 'FINAL ROUND — FULL PRESSURE!' : 'HANDS UP, PISTONS READY!';
     }
 
     for (const f of s.fighters) {
@@ -146,7 +276,6 @@ export class MatchEngine {
     const s = this.state;
     const clampedDt = Math.min(rawDtMs, 40);
 
-    // Visual-only timers always tick cleanly
     s.flashAlpha = Math.max(0, s.flashAlpha - clampedDt * 0.0028);
     if (s.shakeMs > 0) s.shakeMs = Math.max(0, s.shakeMs - clampedDt);
     for (let i = 0; i < 2; i++) {
@@ -158,7 +287,6 @@ export class MatchEngine {
     this.updateParticles(clampedDt);
     this.updateCallouts(clampedDt);
 
-    // Hit-stop freeze frames for crisp Punch-Out!! impact punchiness
     if (s.hitStopMs > 0) {
       s.hitStopMs = Math.max(0, s.hitStopMs - clampedDt);
       return;
@@ -170,7 +298,6 @@ export class MatchEngine {
       dt = clampedDt * 0.34;
     }
 
-    // Phase state machine
     if (s.phase === 'ready_banner') {
       s.phaseTimerMs -= clampedDt;
       this.updateFighterVisuals(s.fighters[0], clampedDt);
@@ -202,7 +329,6 @@ export class MatchEngine {
       return;
     }
 
-    // Active fighting phase
     s.totalElapsedMs += dt;
     s.roundTimeMs = Math.max(0, s.roundTimeMs - dt);
 
@@ -219,7 +345,6 @@ export class MatchEngine {
     this.updateFighterVisuals(s.fighters[0], dt);
     this.updateFighterVisuals(s.fighters[1], dt);
 
-    // Check round timer expiry
     if (s.phase === 'fighting' && s.roundTimeMs <= 0) {
       this.handleRoundTimeUp();
     }
@@ -237,6 +362,7 @@ export class MatchEngine {
     f.perfectDodgeTimerMs = Math.max(0, f.perfectDodgeTimerMs - dt);
     f.counterWindowMs = Math.max(0, f.counterWindowMs - dt);
     f.hurtFlashMs = Math.max(0, f.hurtFlashMs - dt);
+    f.resistFlashMs = Math.max(0, f.resistFlashMs - dt);
     f.telegraphFlashMs = Math.max(0, f.telegraphFlashMs - dt);
     f.gagTimerMs = Math.max(0, f.gagTimerMs - dt);
 
@@ -245,16 +371,13 @@ export class MatchEngine {
       if (f.comboDecayMs === 0) f.comboCount = 0;
     }
 
-    // Passive slight hydraulic pressure trickle during Sudden Death
     if (this.state.suddenDeath) {
       f.pressure = Math.min(100, f.pressure + dt * 0.008);
     }
 
-    // Advance current action timer
     if (f.action !== 'idle' && f.action !== 'block') {
       f.actionTimerMs += dt;
 
-      // Active hit check
       if (
         (f.action === 'jab_active' ||
           f.action === 'uppercut_active' ||
@@ -273,17 +396,17 @@ export class MatchEngine {
         if (this.state.phase !== 'fighting') return;
       }
 
-      // Action transitions
       if (f.actionTimerMs >= f.actionDurationMs) {
         this.finishAction(f);
       }
     }
 
-    // Can accept new commands if idle or block (or canceling dodge right after perfect dodge!)
     const canAct =
       f.action === 'idle' ||
       f.action === 'block' ||
-      (f.action === 'dodge' && f.perfectDodgeTimerMs > 0 && (input.jabPressed || input.uppercutPressed));
+      (f.action === 'dodge' &&
+        f.perfectDodgeTimerMs > 0 &&
+        (input.jabPressed || input.uppercutPressed));
 
     if (!canAct) return;
 
@@ -437,6 +560,7 @@ export class MatchEngine {
     const s = this.state;
     const atkStats = BOT_ROSTER[attacker.chassisId].stats;
     const defStats = BOT_ROSTER[defender.chassisId].stats;
+    const defTrait = BOT_ROSTER[defender.chassisId].trait;
     const impactX = defender.side === 0 ? 395 : 565;
     const impactY = kind === 'jab' ? 280 : 255;
 
@@ -465,15 +589,7 @@ export class MatchEngine {
         );
       } else {
         defender.pressure = Math.min(100, defender.pressure + 10);
-        this.spawnCallout(
-          'WHIFF!',
-          undefined,
-          impactX,
-          225,
-          '#E2E8F0',
-          '#334155',
-          0.85,
-        );
+        this.spawnCallout('WHIFF!', undefined, impactX, 225, '#E2E8F0', '#334155', 0.85);
       }
       return;
     }
@@ -481,29 +597,46 @@ export class MatchEngine {
     // 2. Check BLOCK!
     if (defender.action === 'block') {
       if (kind === 'jab') {
-        const chip = Math.max(1, Math.round(atkStats.jabDamage * defStats.guardMitigation));
-        defender.hp = Math.max(1, defender.hp - chip); // Blocked jab cannot pop head
+        const chip =
+          defStats.guardMitigation === 0
+            ? 0
+            : Math.max(1, Math.round(atkStats.jabDamage * defStats.guardMitigation));
+        if (chip > 0) {
+          defender.hp = Math.max(1, defender.hp - chip);
+        } else {
+          defender.resistFlashMs = 200;
+        }
         defender.pressure = Math.min(100, defender.pressure + 6);
-        attacker.pressure = Math.min(100, attacker.pressure + 4);
+        attacker.pressure = Math.min(100, attacker.pressure + (chip === 0 ? 2 : 4));
         s.hitStopMs = 36;
         s.shakeMs = 75;
         s.shakeIntensity = 3;
-        sound.playBlockClank();
-        this.spawnBurst(impactX, impactY, '#FDE047', 8, 'spark');
-        this.spawnCallout('CLANK!', undefined, impactX, 235, '#CBD5E1', '#1E293B', 0.85);
+        if (chip === 0) {
+          sound.playResistDeflect();
+          this.spawnBurst(impactX, impactY, '#E2E8F0', 10, 'spark');
+          this.spawnCallout(defTrait.resistCallout, '0 CHIP!', impactX, 230, '#E2E8F0', '#1E293B', 0.9);
+        } else {
+          sound.playBlockClank();
+          this.spawnBurst(impactX, impactY, '#FDE047', 8, 'spark');
+          this.spawnCallout('CLANK!', undefined, impactX, 235, '#CBD5E1', '#1E293B', 0.85);
+        }
         return;
       }
 
       // Uppercut or Hydro-Super CRACKS guard!
-      const dmg =
+      const traitEval = evaluateBotTrait(defender, attacker, kind, false, true);
+      const rawGuardDmg =
         kind === 'super'
-          ? Math.round(atkStats.superDamage * 0.48)
-          : Math.round(atkStats.uppercutDamage * 0.55);
+          ? atkStats.superDamage * 0.48
+          : atkStats.uppercutDamage * 0.55;
+      const dmg = Math.max(4, Math.round(rawGuardDmg * traitEval.multiplier));
+
       defender.hp = Math.max(0, defender.hp - dmg);
       defender.action = 'guard_break';
       defender.actionTimerMs = 0;
-      defender.actionDurationMs = kind === 'super' ? 560 : 410;
-      defender.counterWindowMs = 520;
+      defender.actionDurationMs =
+        (kind === 'super' ? 560 : 410) + (traitEval.outcome === 'weak' ? 140 : 0);
+      defender.counterWindowMs = 540;
       defender.hurtFlashMs = 240;
       attacker.pressure = Math.min(100, attacker.pressure + (kind === 'super' ? 0 : 14));
       s.hitStopMs = 95;
@@ -512,13 +645,13 @@ export class MatchEngine {
       sound.playGuardBreak();
       this.spawnBurst(impactX, impactY, '#FB923C', 16, 'spark');
       this.spawnCallout(
-        'GUARD CRACK!',
+        traitEval.outcome === 'weak' && traitEval.callout ? traitEval.callout : 'GUARD CRACK!',
         `-${dmg} HP`,
         impactX,
         215,
-        '#FDBA74',
+        traitEval.outcome === 'weak' ? '#FEF08A' : '#FDBA74',
         '#7C2D12',
-        1.08,
+        1.1,
       );
       if (defender.hp <= 0) {
         this.triggerHeadPop(attacker, defender, kind === 'super');
@@ -526,7 +659,7 @@ export class MatchEngine {
       return;
     }
 
-    // 3. Clean Hit! Check if it's a Punch-Out!! COUNTER HIT
+    // 3. Clean Hit! Check Punch-Out!! COUNTER HIT + Bot Special Strength/Weakness Trait!
     const isCounter =
       attacker.perfectDodgeTimerMs > 0 ||
       defender.counterWindowMs > 0 ||
@@ -537,6 +670,8 @@ export class MatchEngine {
     attacker.perfectDodgeTimerMs = 0;
     defender.counterWindowMs = 0;
 
+    const traitEval = evaluateBotTrait(defender, attacker, kind, isCounter, false);
+
     let baseDmg =
       kind === 'super'
         ? atkStats.superDamage
@@ -545,76 +680,159 @@ export class MatchEngine {
           : atkStats.jabDamage;
 
     if (isCounter) {
-      baseDmg = Math.round(baseDmg * 1.45);
+      baseDmg *= 1.45;
     }
+    baseDmg *= traitEval.multiplier;
 
-    // Small combo scaling
     attacker.comboCount += 1;
     attacker.comboDecayMs = 1350;
-    if (attacker.comboCount >= 3 && kind === 'jab') {
-      baseDmg = Math.round(baseDmg * 1.15);
+    if (attacker.comboCount >= 3 && kind === 'jab' && traitEval.outcome !== 'resist') {
+      baseDmg *= 1.15;
     }
 
-    defender.hp = Math.max(0, defender.hp - baseDmg);
+    const finalDmg = Math.max(2, Math.round(baseDmg));
+
+    defender.hp = Math.max(0, defender.hp - finalDmg);
     defender.hurtFlashMs = kind === 'jab' ? 160 : 280;
     defender.gagTimerMs = kind === 'jab' ? 280 : 520;
+    if (traitEval.outcome === 'resist') {
+      defender.resistFlashMs = 260;
+    }
 
-    // Hydraulic pressure gains
+    // Hydraulic pressure gains (resisted hits build less pressure; weakness hits build extra!)
     if (kind !== 'super') {
-      const atkGain = (kind === 'uppercut' ? 18 : 11) + (isCounter ? 12 : 0);
-      attacker.pressure = Math.min(100, attacker.pressure + atkGain);
+      const baseGain = (kind === 'uppercut' ? 18 : 11) + (isCounter ? 12 : 0);
+      const gainMod = traitEval.outcome === 'resist' ? 0.55 : traitEval.outcome === 'weak' ? 1.25 : 1;
+      attacker.pressure = Math.min(100, attacker.pressure + Math.round(baseGain * gainMod));
     } else {
       s.supersLanded[attacker.side] += 1;
     }
-    // Defender gets a modest comeback hydraulic surge when hit
     defender.pressure = Math.min(100, defender.pressure + 7);
 
-    // Visual impact & sound
+    // Visual impact & head-specific bonus particles
     const fluidColor = BOT_ROSTER[attacker.chassisId].palette.fluid;
     this.spawnBurst(impactX, impactY, fluidColor, kind === 'jab' ? 10 : 18, 'droplet');
-    this.spawnBurst(impactX, impactY, '#FEF08A', kind === 'jab' ? 8 : 16, 'spark');
+    this.spawnBurst(
+      impactX,
+      impactY,
+      traitEval.outcome === 'resist' ? '#94A3B8' : '#FEF08A',
+      kind === 'jab' ? 8 : 16,
+      'spark',
+    );
 
     if (defender.headId === 'toast-o-tron' && (kind !== 'jab' || isCounter)) {
       this.spawnToastSlices(defender.side === 0 ? 355 : 605, 225, 1);
+    } else if (defender.headId === 'sponge-slinger' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnBubbles(defender.side === 0 ? 355 : 605, 225, 8);
+    } else if (defender.headId === 'magnet-head' && traitEval.outcome !== 'normal') {
+      this.spawnBolts(defender.side === 0 ? 355 : 605, 225, 6);
+    } else if (defender.chassisId === 'pressure-king' && traitEval.outcome === 'weak') {
+      this.spawnPuff(defender.side === 0 ? 355 : 605, 215, '#F8FAFC');
     }
 
-    // Check for HEAD-POP! (Unblocked Hydro-Super OR HP depleted)
-    if (kind === 'super' || defender.hp <= 0) {
+    // Check for HEAD-POP! (Unblocked Hydro-Super unless Sponge-Slinger absorbs it, OR HP depleted)
+    const superTriggersInstantPop = kind === 'super' && !traitEval.blockInstantSuperPop;
+    if (superTriggersInstantPop || defender.hp <= 0) {
       sound.playSuperHit();
       this.triggerHeadPop(attacker, defender, kind === 'super');
       return;
     }
 
-    // Standard hitstun & feedback
+    // Sponge-Slinger absorbed an unblocked Hydro-Super!
+    if (kind === 'super' && traitEval.blockInstantSuperPop) {
+      defender.action = 'hitstun';
+      defender.actionTimerMs = 0;
+      defender.actionDurationMs = 380;
+      defender.telegraphKind = 'none';
+      s.hitStopMs = 110;
+      s.shakeMs = 220;
+      s.shakeIntensity = 9;
+      sound.playResistDeflect();
+      this.spawnBubbles(impactX, impactY - 20, 14);
+      this.spawnCallout(
+        traitEval.callout ?? 'SUDS ABSORB!',
+        `SUPER SOAKED (-${finalDmg})`,
+        impactX,
+        195,
+        '#BAE6FD',
+        '#0369A1',
+        1.15,
+      );
+      return;
+    }
+
+    // Standard hitstun & specialty feedback
     defender.action = 'hitstun';
     defender.actionTimerMs = 0;
-    defender.actionDurationMs = kind === 'uppercut' ? 350 : isCounter ? 270 : 195;
+    defender.actionDurationMs =
+      traitEval.outcome === 'resist'
+        ? 145
+        : kind === 'uppercut'
+          ? 350
+          : isCounter
+            ? 270
+            : 195;
     defender.telegraphKind = 'none';
     defender.headSpringVel = kind === 'uppercut' ? 0.011 : 0.006;
 
+    if (traitEval.outcome === 'resist') {
+      sound.playResistDeflect();
+      s.hitStopMs = 45;
+      s.shakeMs = 90;
+      s.shakeIntensity = 4;
+      this.spawnCallout(
+        traitEval.callout ?? 'RESISTED!',
+        `-${finalDmg} (STRONG VS)`,
+        impactX,
+        215,
+        '#E2E8F0',
+        '#334155',
+        0.96,
+      );
+      return;
+    }
+
     if (kind === 'uppercut') {
       sound.playUppercutHit();
-      s.hitStopMs = isCounter ? 115 : 85;
+      s.hitStopMs = isCounter || traitEval.outcome === 'weak' ? 115 : 85;
       s.shakeMs = 210;
-      s.shakeIntensity = isCounter ? 11 : 8;
+      s.shakeIntensity = isCounter || traitEval.outcome === 'weak' ? 11 : 8;
       this.spawnCallout(
-        isCounter ? 'COUNTER CRUSH!' : 'UPPERCUT!',
-        `-${baseDmg}`,
+        traitEval.callout ?? (isCounter ? 'COUNTER CRUSH!' : 'UPPERCUT!'),
+        `-${finalDmg}${traitEval.outcome === 'weak' ? ' WEAKNESS!' : ''}`,
         impactX,
         205,
-        isCounter ? '#FEF08A' : '#FB923C',
+        traitEval.outcome === 'weak' || isCounter ? '#FEF08A' : '#FB923C',
         '#7C2D12',
-        isCounter ? 1.18 : 1.02,
+        traitEval.outcome === 'weak' ? 1.18 : 1.04,
       );
     } else {
       sound.playJabHit();
       s.hitStopMs = isCounter ? 75 : 45;
       s.shakeMs = isCounter ? 130 : 85;
       s.shakeIntensity = isCounter ? 7 : 4.5;
-      if (isCounter) {
-        this.spawnCallout('COUNTER!', `-${baseDmg}`, impactX, 220, '#FDE047', '#854D0E', 1.05);
+      if (traitEval.callout) {
+        this.spawnCallout(
+          traitEval.callout,
+          `-${finalDmg} WEAKNESS!`,
+          impactX,
+          215,
+          '#86EFAC',
+          '#14532D',
+          1.08,
+        );
+      } else if (isCounter) {
+        this.spawnCallout('COUNTER!', `-${finalDmg}`, impactX, 220, '#FDE047', '#854D0E', 1.05);
       } else if (attacker.comboCount >= 3) {
-        this.spawnCallout(`${attacker.comboCount}x COMBO!`, undefined, impactX, 225, '#86EFAC', '#14532D', 0.95);
+        this.spawnCallout(
+          `${attacker.comboCount}x COMBO!`,
+          undefined,
+          impactX,
+          225,
+          '#86EFAC',
+          '#14532D',
+          0.95,
+        );
       }
     }
   }
@@ -645,6 +863,15 @@ export class MatchEngine {
     this.spawnBurst(popX, 225, BOT_ROSTER[defender.chassisId].palette.fluid, 18, 'droplet');
     if (defender.headId === 'toast-o-tron') {
       this.spawnToastSlices(popX, 200, 2);
+    } else if (defender.headId === 'sponge-slinger') {
+      this.spawnBubbles(popX, 195, 18);
+    } else if (defender.headId === 'blender-bruiser') {
+      this.spawnBurst(popX, 195, '#EC4899', 24, 'droplet');
+    } else if (defender.headId === 'magnet-head') {
+      this.spawnBolts(popX, 200, 12);
+    } else if (defender.headId === 'pressure-king') {
+      this.spawnPuff(popX, 180, '#F8FAFC');
+      this.spawnPuff(popX, 165, '#FEF08A');
     }
 
     this.spawnCallout(
@@ -657,14 +884,12 @@ export class MatchEngine {
       1.35,
     );
 
-    // Check immediate TKO or Sudden Death win!
     if (attacker.headPopsScored >= HEAD_POPS_FOR_TKO || s.suddenDeath) {
       s.phase = 'head_pop_pause';
       s.phaseTimerMs = 1850;
       return;
     }
 
-    // Otherwise pause dramatically, then spring head back up and continue
     s.phase = 'head_pop_pause';
     s.phaseTimerMs = 1550;
   }
@@ -674,7 +899,6 @@ export class MatchEngine {
     const p1 = s.fighters[0];
     const p2 = s.fighters[1];
 
-    // Check TKO or Sudden Death completion
     if (
       p1.headPopsScored >= HEAD_POPS_FOR_TKO ||
       p2.headPopsScored >= HEAD_POPS_FOR_TKO ||
@@ -685,7 +909,6 @@ export class MatchEngine {
       return;
     }
 
-    // Snap popped head back upright with Punch-Out!! knockdown recovery HP
     for (const f of s.fighters) {
       if (f.action === 'head_popped') {
         f.hp = Math.round(f.maxHp * 0.78);
@@ -702,7 +925,6 @@ export class MatchEngine {
     s.phase = 'fighting';
     sound.playBell(1);
 
-    // Ramp music to intense if either fighter is at match point (2 points)!
     if (p1.headPopsScored >= HEAD_POPS_FOR_TKO - 1 || p2.headPopsScored >= HEAD_POPS_FOR_TKO - 1) {
       sound.startMusic('intense');
     }
@@ -713,7 +935,6 @@ export class MatchEngine {
     sound.playBell(3);
 
     if (s.suddenDeath) {
-      // Sudden death tiebreaker by remaining HP%
       const p1Pct = s.fighters[0].hp / s.fighters[0].maxHp;
       const p2Pct = s.fighters[1].hp / s.fighters[1].maxHp;
       this.finishMatch(p1Pct >= p2Pct ? 0 : 1, 'DECISION');
@@ -727,7 +948,6 @@ export class MatchEngine {
         this.finishMatch(s0 > s1 ? 0 : 1, 'DECISION');
         return;
       }
-      // Tied after 3 rounds -> go to round break announcing Sudden Death!
       s.phase = 'round_end';
       this.onRoundBreak?.(s);
       return;
@@ -762,7 +982,6 @@ export class MatchEngine {
     f.bobPhase += dt * (f.chassisId === 'kangaroo-bot' ? 0.0085 : 0.0055);
     f.fluidPulse = Math.max(0, f.fluidPulse - dt * 0.0032);
 
-    // Target waist lean, guard, and arm extension based on action
     let targetLean = 0;
     let targetGuard = 0;
     let targetJab = 0;
@@ -829,7 +1048,6 @@ export class MatchEngine {
     f.armJabExt += (targetJab - f.armJabExt) * Math.min(1, dt * 0.032);
     f.armUpperExt += (targetUpper - f.armUpperExt) * Math.min(1, dt * 0.03);
 
-    // Spring hinge physics for the head!
     const targetHead = f.action === 'head_popped' ? 1.0 : 0.0;
     const force = (targetHead - f.headTilt) * 0.00055;
     f.headSpringVel = (f.headSpringVel + force * dt) * Math.pow(0.86, dt / 16);
@@ -866,20 +1084,61 @@ export class MatchEngine {
 
   private spawnPuff(x: number, y: number, color: string): void {
     for (let i = 0; i < 6; i++) {
-      const maxLife = 280 + Math.random() * 140;
+      const maxLife = 320 + Math.random() * 180;
       this.state.particles.push({
-        x: x + (Math.random() - 0.5) * 18,
+        x: x + (Math.random() - 0.5) * 20,
         y: y + (Math.random() - 0.5) * 14,
         vx: (Math.random() - 0.5) * 0.14,
-        vy: -0.06 - Math.random() * 0.09,
-        size: 6 + Math.random() * 7,
+        vy: -0.07 - Math.random() * 0.1,
+        size: 7 + Math.random() * 7,
         color,
-        alpha: 0.85,
+        alpha: 0.88,
         lifeMs: maxLife,
         maxLifeMs: maxLife,
         kind: 'puff',
         rotation: 0,
         vRot: 0,
+      });
+    }
+  }
+
+  private spawnBubbles(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const maxLife = 650 + Math.random() * 350;
+      this.state.particles.push({
+        x: x + (Math.random() - 0.5) * 34,
+        y: y + (Math.random() - 0.5) * 20,
+        vx: (Math.random() - 0.5) * 0.16,
+        vy: -0.14 - Math.random() * 0.16,
+        size: 6 + Math.random() * 8,
+        color: '#E0F2FE',
+        alpha: 0.9,
+        lifeMs: maxLife,
+        maxLifeMs: maxLife,
+        kind: 'bubble',
+        rotation: 0,
+        vRot: 0,
+      });
+    }
+  }
+
+  private spawnBolts(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const maxLife = 420 + Math.random() * 240;
+      const a = Math.random() * Math.PI * 2;
+      this.state.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * (0.2 + Math.random() * 0.18),
+        vy: Math.sin(a) * (0.2 + Math.random() * 0.18) - 0.12,
+        size: 9 + Math.random() * 5,
+        color: '#38BDF8',
+        alpha: 1,
+        lifeMs: maxLife,
+        maxLifeMs: maxLife,
+        kind: 'bolt',
+        rotation: Math.random() * Math.PI,
+        vRot: (Math.random() - 0.5) * 0.02,
       });
     }
   }
@@ -920,8 +1179,8 @@ export class MatchEngine {
       y,
       color,
       stroke,
-      lifeMs: 850,
-      maxLifeMs: 850,
+      lifeMs: 880,
+      maxLifeMs: 880,
       scale,
     });
   }
@@ -939,6 +1198,8 @@ export class MatchEngine {
       p.y += p.vy * dt;
       if (p.kind === 'droplet' || p.kind === 'toast') {
         p.vy += 0.00095 * dt;
+      } else if (p.kind === 'bubble') {
+        p.vx += Math.sin(p.lifeMs * 0.02) * 0.0004 * dt;
       } else if (p.kind === 'puff') {
         p.size += dt * 0.02;
       }

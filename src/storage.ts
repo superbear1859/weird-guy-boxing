@@ -62,7 +62,11 @@ export function recordCircuitWin(stats: SavedStats, starterId: BotId, totalSec: 
       'kangaroo-bot',
       'toast-o-tron',
       'plunger-pal',
+      'sponge-slinger',
+      'blender-bruiser',
       'claw-cruncher',
+      'magnet-head',
+      'pressure-king',
     ]),
   );
   const best = stats.bestCircuitSec === null ? totalSec : Math.min(stats.bestCircuitSec, totalSec);

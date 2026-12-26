@@ -2,9 +2,10 @@ import './style.css';
 import { sound } from './audio';
 import { createMatch, MatchEngine } from './engine';
 import { CANVAS_H, CANVAS_W, drawBotPreview, renderMatch } from './renderer';
-import { ALL_BOT_IDS, BOT_ROSTER, getCircuitOpponents } from './roster';
+import { ALL_ARENA_IDS, ALL_BOT_IDS, ARENAS, BOT_ROSTER, getCircuitBouts } from './roster';
 import { loadStats, recordCircuitWin, saveStats, unlockBot } from './storage';
 import type {
+  ArenaId,
   BotId,
   CircuitProgress,
   FighterInput,
@@ -30,20 +31,22 @@ class WeirdGuyBoxingApp {
   private showHelpModal = false;
   private forceTouchDeck = false;
 
-  // Fighter Select + Interchangeable Head-Swapper state
+  // Fighter Select + Interchangeable Head-Swapper + Arena Picker state
   private p1Chassis: BotId = 'robo-boxer';
   private p1Head: BotId = 'robo-boxer';
   private p2Chassis: BotId = 'kangaroo-bot';
   private p2Head: BotId = 'kangaroo-bot';
+  private selectedArena: ArenaId = 'workbench';
 
-  // Circuit progress
   private circuit: CircuitProgress | null = null;
-
-  // Active Match Engine (and ambient attract-mode match for Title screen!)
   private engine: MatchEngine;
-  private previewCanvases: Array<{ canvas: HTMLCanvasElement; chassis: BotId; head: BotId; facing: 1 | -1 }> = [];
+  private previewCanvases: Array<{
+    canvas: HTMLCanvasElement;
+    chassis: BotId;
+    head: BotId;
+    facing: 1 | -1;
+  }> = [];
 
-  // Keyboard & Touch input state (4 dedicated buttons per fighter)
   private p1Queued = { jab: false, uppercut: false, dodge: false };
   private p2Queued = { jab: false, uppercut: false, dodge: false };
   private heldKeys = new Set<string>();
@@ -55,8 +58,7 @@ class WeirdGuyBoxingApp {
     this.root = root;
     sound.setMuted(this.stats.muted);
 
-    // Start ambient background sparring on Title screen
-    this.engine = this.createAttractMatch();
+    this.engine = this.createAttractMatch('workbench');
 
     this.buildShell();
     this.bindGlobalEvents();
@@ -65,8 +67,15 @@ class WeirdGuyBoxingApp {
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  private createAttractMatch(): MatchEngine {
-    const m = createMatch('arcade', 'robo-boxer', 'robo-boxer', 'kangaroo-bot', 'kangaroo-bot');
+  private createAttractMatch(arenaId: ArenaId): MatchEngine {
+    const m = createMatch(
+      'arcade',
+      'robo-boxer',
+      'robo-boxer',
+      'kangaroo-bot',
+      'kangaroo-bot',
+      arenaId,
+    );
     m.phase = 'fighting';
     m.fighters[0].isAi = true;
     m.fighters[1].isAi = true;
@@ -79,7 +88,7 @@ class WeirdGuyBoxingApp {
         <header class="topbar">
           <div class="brand-mini">
             <span class="brand-mini-title">WEIRD GUY BOXING</span>
-            <span class="brand-mini-tag">Hydraulic Boxing Bots</span>
+            <span class="brand-mini-tag">9 Hydraulic Bots • 3 Arena Levels</span>
           </div>
           <div class="topbar-actions">
             <button id="btn-touch-toggle" class="btn btn-sm" title="Toggle On-Screen Touch Controls">Touch Pad</button>
@@ -132,15 +141,13 @@ class WeirdGuyBoxingApp {
       this.goToTitle();
     });
 
-    // Touch controls for P1
     const bindTap = (id: string, key: 'jab' | 'uppercut' | 'dodge') => {
       const el = document.getElementById(id)!;
-      const fire = (e: Event) => {
+      el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         sound.unlock();
         this.p1Queued[key] = true;
-      };
-      el.addEventListener('pointerdown', fire);
+      });
     };
     bindTap('touch-dodge', 'dodge');
     bindTap('touch-jab', 'jab');
@@ -203,18 +210,15 @@ class WeirdGuyBoxingApp {
       this.heldKeys.add(code);
       if (e.repeat) return;
 
-      // P1 dedicated 4-button controls: A=Dodge, S=Block, D=Jab, W=Uppercut
       if (code === 'KeyA') this.p1Queued.dodge = true;
       if (code === 'KeyD') this.p1Queued.jab = true;
       if (code === 'KeyW') this.p1Queued.uppercut = true;
 
       if (this.mode === 'arcade') {
-        // In 1P Arcade, Arrow keys ALSO drive P1!
         if (code === 'ArrowLeft') this.p1Queued.dodge = true;
         if (code === 'ArrowRight') this.p1Queued.jab = true;
         if (code === 'ArrowUp') this.p1Queued.uppercut = true;
       } else {
-        // In 2P Local Versus: Arrows or J/K/L/I drive P2 (facing left!)
         if (code === 'ArrowRight' || code === 'KeyL') this.p2Queued.dodge = true;
         if (code === 'ArrowLeft' || code === 'KeyJ') this.p2Queued.jab = true;
         if (code === 'ArrowUp' || code === 'KeyI') this.p2Queued.uppercut = true;
@@ -235,7 +239,7 @@ class WeirdGuyBoxingApp {
     this.screen = 'title';
     this.showHelpModal = false;
     this.circuit = null;
-    this.engine = this.createAttractMatch();
+    this.engine = this.createAttractMatch('workbench');
     sound.startMusic('menu');
     this.renderOverlay();
   }
@@ -249,37 +253,57 @@ class WeirdGuyBoxingApp {
       this.p1Chassis = 'robo-boxer';
       this.p1Head = 'robo-boxer';
     }
+    this.engine.state.arenaId = this.selectedArena;
     this.renderOverlay();
   }
 
   private startSelectedMode(): void {
     sound.playUiConfirm();
     if (this.mode === 'arcade') {
-      const opponents = getCircuitOpponents(this.p1Chassis);
+      const bouts = getCircuitBouts(this.p1Chassis);
       this.circuit = {
         starterId: this.p1Chassis,
         headId: this.p1Head,
-        opponents,
+        bouts,
         currentBoutIndex: 0,
         totalTimeSec: 0,
       };
+      this.engine.state.arenaId = bouts[0].arenaId;
       this.screen = 'ladder';
       this.renderOverlay();
     } else {
       this.circuit = null;
-      this.prepareBout(this.p1Chassis, this.p1Head, this.p2Chassis, this.p2Head);
+      this.prepareBout(
+        this.p1Chassis,
+        this.p1Head,
+        this.p2Chassis,
+        this.p2Head,
+        this.selectedArena,
+      );
     }
   }
 
   private launchCurrentCircuitBout(): void {
     if (!this.circuit) return;
     sound.playUiConfirm();
-    const oppId = this.circuit.opponents[this.circuit.currentBoutIndex];
-    this.prepareBout(this.circuit.starterId, this.circuit.headId, oppId, oppId);
+    const bout = this.circuit.bouts[this.circuit.currentBoutIndex];
+    this.prepareBout(
+      this.circuit.starterId,
+      this.circuit.headId,
+      bout.opponentId,
+      bout.opponentId,
+      bout.arenaId,
+    );
   }
 
-  private prepareBout(p1C: BotId, p1H: BotId, p2C: BotId, p2H: BotId): void {
-    const match = createMatch(this.mode, p1C, p1H, p2C, p2H);
+  private prepareBout(
+    p1C: BotId,
+    p1H: BotId,
+    p2C: BotId,
+    p2H: BotId,
+    arenaId: ArenaId,
+  ): void {
+    const match = createMatch(this.mode, p1C, p1H, p2C, p2H, arenaId);
     this.engine = new MatchEngine(match);
     this.engine.onRoundBreak = () => {
       this.screen = 'round-break';
@@ -299,7 +323,8 @@ class WeirdGuyBoxingApp {
     this.heldKeys.clear();
     this.p1Queued = { jab: false, uppercut: false, dodge: false };
     this.p2Queued = { jab: false, uppercut: false, dodge: false };
-    sound.startMusic('fight');
+    const isWorldLevel = this.engine.state.arenaId === 'hydro-lab';
+    sound.startMusic(isWorldLevel ? 'intense' : 'fight');
     this.renderOverlay();
   }
 
@@ -320,10 +345,10 @@ class WeirdGuyBoxingApp {
         saveStats(this.stats);
       } else if (this.circuit && res.winnerSide === 0) {
         this.circuit.totalTimeSec += res.elapsedSec;
-        const defeated = this.circuit.opponents[this.circuit.currentBoutIndex];
+        const defeated = this.circuit.bouts[this.circuit.currentBoutIndex].opponentId;
         this.stats = unlockBot(this.stats, defeated);
 
-        if (this.circuit.currentBoutIndex >= this.circuit.opponents.length - 1) {
+        if (this.circuit.currentBoutIndex >= this.circuit.bouts.length - 1) {
           this.stats = recordCircuitWin(
             this.stats,
             this.circuit.starterId,
@@ -345,6 +370,7 @@ class WeirdGuyBoxingApp {
     if (!this.circuit) return;
     sound.playUiConfirm();
     this.circuit.currentBoutIndex += 1;
+    this.engine.state.arenaId = this.circuit.bouts[this.circuit.currentBoutIndex].arenaId;
     this.screen = 'ladder';
     this.renderOverlay();
   }
@@ -393,28 +419,29 @@ class WeirdGuyBoxingApp {
     const beltsText =
       this.stats.championshipBelts.length > 0
         ? `🏆 Belts: ${this.stats.championshipBelts.map((id) => BOT_ROSTER[id].name).join(', ')}`
-        : '🏆 Lab Belt: Unclaimed';
+        : '🏆 World Lab Belt: Unclaimed';
     const bestText =
       this.stats.bestCircuitSec !== null ? `⏱ Best Circuit: ${this.stats.bestCircuitSec}s` : '';
 
     this.overlay.innerHTML = `
       <div class="panel title-panel">
-        <div class="title-kicker">STEM Workbench Arcade • Punch-Out!! Meets Hydraulic Bots</div>
+        <div class="title-kicker">3 Arena Levels • 9 Hydraulic Bots • Special Resistances</div>
         <h1 class="hero-title">WEIRD GUY BOXING</h1>
         <p class="hero-sub">
-          Battle with <strong>Robo-Boxer</strong>, <strong>Kangaroo-Bot</strong>, and 3 goofy DIY hydraulic bots!
-          Read telegraphs, lean-dodge to charge Hydraulic Pressure, and <strong>POP heads backward</strong> on the tabletop scoreboard.
+          Climb 3 circuits from the <strong>Garage Workbench</strong> to the <strong>Breakroom Counter</strong> and <strong>High-PSI Lab</strong>!
+          Every bot has a special attack they are <strong>Strong Against</strong>—read the scouting card, exploit weaknesses, and <strong>POP their head back!</strong>
         </p>
         <div class="cta-stack">
-          <button id="btn-start-arcade" class="btn btn-primary">1P Arcade Circuit (4 Bouts)</button>
-          <button id="btn-start-versus" class="btn btn-orange">2P Local Versus (Shared Keyboard)</button>
+          <button id="btn-start-arcade" class="btn btn-primary">1P Arcade Circuit (3 Levels • 8 Bouts)</button>
+          <button id="btn-start-versus" class="btn btn-orange">2P Local Versus (All 9 Bots &amp; 3 Arenas)</button>
           <div class="cta-row">
-            <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; Rules</button>
+            <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; Resistance Guide</button>
           </div>
         </div>
         <div class="stats-strip">
           <span>${beltsText}</span>
           <span>💥 Head-Pops: ${this.stats.totalHeadPops}</span>
+          <span>🤖 Unlocked: ${this.stats.unlockedBots.length}/9</span>
           ${bestText ? `<span>${bestText}</span>` : ''}
         </div>
       </div>
@@ -435,9 +462,9 @@ class WeirdGuyBoxingApp {
 
   private renderHelpOverlay(): void {
     this.overlay.innerHTML = `
-      <div class="panel modal-panel" style="width:min(660px,96%);">
+      <div class="panel modal-panel" style="width:min(700px,96%);">
         <div class="panel-header">
-          <h2 class="panel-title">HOW TO BOX (HYDRAULIC STYLE)</h2>
+          <h2 class="panel-title">CONTROLS &amp; BOT SPECIALTIES</h2>
           <button id="btn-close-help" class="btn btn-sm">Close</button>
         </div>
         <div class="help-grid">
@@ -456,12 +483,12 @@ class WeirdGuyBoxingApp {
             <div><strong>↓ or K</strong> — Hold <strong>Block</strong></div>
           </div>
           <div class="help-box">
-            <h3>Hydraulic Pressure &amp; Hydro-Super</h3>
-            <div>Perfect Dodges &amp; clean hits pump your <strong>Hydraulic Pressure</strong> to 100%. At full pressure, press <strong>Uppercut</strong> to unleash an instant-pop <strong>HYDRO-SUPER!</strong></div>
+            <h3>🛡 Bot Resistances &amp; ⚡ Weaknesses</h3>
+            <div>Every bot resists a specific tactic (like <strong>Toast-O-Tron</strong> deflecting Jabs, <strong>Sponge-Slinger</strong> soaking Hydro-Supers, or <strong>Magnet-Head</strong> repelling Uppercuts). Watch the HUD badges!</div>
           </div>
           <div class="help-box">
-            <h3>Scoring &amp; Head-Pop TKO</h3>
-            <div>Drain HP or land an unblocked Hydro-Super to <strong>POP your opponent's head back</strong> (+1 on the flip scoreboard). First to <strong>3 Head-Pops (TKO)</strong> or highest score after 3 rounds wins!</div>
+            <h3>🏆 3 Arena Levels &amp; Head-Pop TKO</h3>
+            <div>Battle through <strong>Garage Workbench</strong>, <strong>Breakroom Counter</strong>, and <strong>High-PSI Lab</strong>. First to <strong>3 Head-Pops (TKO)</strong> or most points in 3 rounds wins!</div>
           </div>
         </div>
         <div class="cta-row">
@@ -482,8 +509,20 @@ class WeirdGuyBoxingApp {
   private renderSelectOverlay(): void {
     const isVersus = this.mode === 'versus';
     const title = isVersus
-      ? '2P VERSUS — FIGHTER & HEAD SWAPPER'
+      ? '2P VERSUS — 9 BOTS, HEAD SWAPPER & ARENA'
       : '1P ARCADE — PICK BOT & SWAP HEAD';
+
+    const arenaPickerHtml = isVersus
+      ? `
+        <div class="arena-picker">
+          <span class="arena-picker-label">Arena Level:</span>
+          ${ALL_ARENA_IDS.map((aid, idx) => {
+            const a = ARENAS[aid];
+            return `<button class="arena-btn ${aid === this.selectedArena ? 'selected' : ''}" data-arena="${aid}">Lvl ${idx + 1}: ${a.name}</button>`;
+          }).join('')}
+        </div>
+      `
+      : '';
 
     this.overlay.innerHTML = `
       <div class="panel select-panel">
@@ -497,9 +536,11 @@ class WeirdGuyBoxingApp {
           ${isVersus ? this.buildFighterPickerHtml(1, true) : ''}
         </div>
 
+        ${arenaPickerHtml}
+
         <div class="cta-row">
           <button id="btn-confirm-select" class="btn ${isVersus ? 'btn-orange' : 'btn-primary'}">
-            ${isVersus ? 'RING THE BELL! (START 2P MATCH)' : 'ENTER THE LAB CIRCUIT →'}
+            ${isVersus ? 'RING THE BELL! (START 2P MATCH)' : 'VIEW 3-LEVEL CIRCUIT LADDER →'}
           </button>
         </div>
       </div>
@@ -512,6 +553,17 @@ class WeirdGuyBoxingApp {
     document.getElementById('btn-confirm-select')!.addEventListener('click', () => {
       this.startSelectedMode();
     });
+
+    if (isVersus) {
+      document.querySelectorAll<HTMLButtonElement>('.arena-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          sound.playUiClick();
+          this.selectedArena = btn.dataset.arena as ArenaId;
+          this.engine.state.arenaId = this.selectedArena;
+          this.renderOverlay();
+        });
+      });
+    }
 
     this.wireFighterPickerEvents(0, isVersus);
     if (isVersus) {
@@ -527,7 +579,7 @@ class WeirdGuyBoxingApp {
     const s = chassis.stats;
 
     const speedRating = Math.round(((230 - s.jabWindupMs) / 90) * 10);
-    const powerRating = Math.round((s.uppercutDamage / 26) * 10);
+    const powerRating = Math.round((s.uppercutDamage / 27) * 10);
 
     const chassisButtons = ALL_BOT_IDS.map((id) => {
       const bot = BOT_ROSTER[id];
@@ -554,9 +606,13 @@ class WeirdGuyBoxingApp {
           <div class="bot-meta">
             <div class="bot-name-row">
               <span class="bot-name">${side === 0 ? 'P1' : 'P2'}: ${chassis.name}</span>
-              <span class="kit-tag">${chassis.kitOfficial ? 'Official Kit Bot' : 'Weird DIY Bot'}</span>
+              <span class="kit-tag">${chassis.kitOfficial ? 'Kit Bot' : 'Weird Bot'}</span>
             </div>
-            <p class="bot-bio">${chassis.bio}</p>
+            <p class="bot-bio">${chassis.trait.description}</p>
+            <div class="trait-pills">
+              <span class="trait-pill strong">🛡 Strong: ${chassis.trait.strongAgainst}</span>
+              <span class="trait-pill weak">⚡ Weak: ${chassis.trait.weakAgainst}</span>
+            </div>
             <div class="stat-bars">
               <div class="stat-chip">HP ${s.maxHp}</div>
               <div class="stat-chip">SPD ${Math.max(1, Math.min(10, speedRating))}/10</div>
@@ -570,7 +626,7 @@ class WeirdGuyBoxingApp {
         <div class="head-swapper">
           <button class="btn btn-sm" id="head-prev-${side}" aria-label="Previous Head">◀</button>
           <div class="head-swap-info">
-            <span class="head-swap-label">Interchangeable Kit Head</span>
+            <span class="head-swap-label">Interchangeable Head (9 Heads)</span>
             <span class="head-swap-name">${head.name} Head ${headId !== chassisId ? '(SWAPPED!)' : '(Stock)'}</span>
             <span class="head-swap-gag">Pop Gag: ${head.headGagLabel}</span>
           </div>
@@ -630,19 +686,20 @@ class WeirdGuyBoxingApp {
   private renderLadderOverlay(): void {
     if (!this.circuit) return;
     const c = this.circuit;
-    const currentOpp = BOT_ROSTER[c.opponents[c.currentBoutIndex]];
+    const currentBout = c.bouts[c.currentBoutIndex];
+    const currentOpp = BOT_ROSTER[currentBout.opponentId];
+    const currentArena = ARENAS[currentBout.arenaId];
 
-    const nodesHtml = c.opponents
-      .map((id, idx) => {
-        const bot = BOT_ROSTER[id];
+    const nodesHtml = c.bouts
+      .map((bout, idx) => {
+        const bot = BOT_ROSTER[bout.opponentId];
         const status =
           idx < c.currentBoutIndex ? 'done' : idx === c.currentBoutIndex ? 'current' : '';
-        const label = idx === 3 ? 'TITLE BOUT 🏆' : `BOUT ${idx + 1}`;
         return `
-          <div class="ladder-node ${status}">
-            <span class="ladder-bout-num">${idx < c.currentBoutIndex ? '✓ ' : ''}${label}</span>
+          <div class="ladder-node ${status}" data-bout-idx="${idx}" title="Click to jump to Bout ${idx + 1}">
+            <span class="ladder-bout-num">${idx < c.currentBoutIndex ? '✓ ' : ''}${bout.label}</span>
             <span class="ladder-bout-name">${bot.name}</span>
-            <span class="ladder-bout-sub">${bot.nickname}</span>
+            <span class="ladder-bout-sub">🛡 ${bot.trait.strongAgainst}</span>
           </div>
         `;
       })
@@ -651,27 +708,41 @@ class WeirdGuyBoxingApp {
     this.overlay.innerHTML = `
       <div class="panel ladder-panel">
         <div class="panel-header">
-          <h2 class="panel-title">WORKBENCH CIRCUIT LADDER</h2>
-          <span class="kit-tag">Fighter: ${BOT_ROSTER[c.starterId].name}</span>
+          <h2 class="panel-title">3-LEVEL HYDRAULIC CIRCUIT</h2>
+          <span class="kit-tag">${currentArena.tierLabel}: ${currentArena.name}</span>
         </div>
 
         <div class="ladder-track">${nodesHtml}</div>
 
         <div class="quote-box">
-          <strong>NEXT CHALLENGER — ${currentOpp.name.toUpperCase()}:</strong>
+          <strong>BOUT ${c.currentBoutIndex + 1}/8 — ${currentOpp.name.toUpperCase()} (${currentArena.name}):</strong>
           "${currentOpp.introQuote}"
         </div>
         <div class="tip-box">
-          <strong>COACH'S SCOUTING REPORT:</strong> ${currentOpp.cornerTip}
+          <strong>🛡 STRONG VS:</strong> ${currentOpp.trait.strongAgainst} &nbsp;•&nbsp;
+          <strong>⚡ WEAK VS:</strong> ${currentOpp.trait.weakAgainst} — ${currentOpp.cornerTip}
         </div>
 
         <div class="cta-row">
           <button id="btn-ladder-fight" class="btn btn-primary">
-            STEP INTO THE RING (BOUT ${c.currentBoutIndex + 1}/4)
+            FIGHT BOUT ${c.currentBoutIndex + 1}/8: ${currentOpp.name.toUpperCase()} →
           </button>
         </div>
       </div>
     `;
+
+    // Allow clicking any bout card on the ladder to preview/jump to any level or opponent!
+    document.querySelectorAll<HTMLElement>('.ladder-node').forEach((node) => {
+      node.addEventListener('click', () => {
+        const idx = Number(node.dataset.boutIdx);
+        if (!Number.isNaN(idx) && this.circuit) {
+          sound.playUiClick();
+          this.circuit.currentBoutIndex = idx;
+          this.engine.state.arenaId = this.circuit.bouts[idx].arenaId;
+          this.renderOverlay();
+        }
+      });
+    });
 
     document.getElementById('btn-ladder-fight')!.addEventListener('click', () => {
       this.launchCurrentCircuitBout();
@@ -682,12 +753,12 @@ class WeirdGuyBoxingApp {
     const s = this.engine.state;
     const p1 = BOT_ROSTER[s.fighters[0].chassisId];
     const p2 = BOT_ROSTER[s.fighters[1].chassisId];
+    const arena = ARENAS[s.arenaId];
+
     const boutLabel =
       this.mode === 'versus'
-        ? '2P WORKBENCH EXHIBITION'
-        : this.circuit && this.circuit.currentBoutIndex === 3
-          ? '🏆 LAB CHAMPIONSHIP TITLE BOUT 🏆'
-          : `CIRCUIT BOUT ${(this.circuit?.currentBoutIndex ?? 0) + 1} OF 4`;
+        ? `2P VERSUS • ${arena.name.toUpperCase()}`
+        : `${arena.tierLabel} • ${arena.name.toUpperCase()}`;
 
     this.overlay.innerHTML = `
       <div class="panel intro-panel">
@@ -698,23 +769,29 @@ class WeirdGuyBoxingApp {
 
         <div class="vs-row">
           <div class="corner-card">
-            <span class="kit-tag">IN THE LEFT CORNER</span>
-            <div class="preview-wrap" style="width:130px;height:124px;">
-              <canvas id="intro-canvas-0" class="preview-canvas" width="260" height="248"></canvas>
+            <span class="kit-tag">LEFT CORNER</span>
+            <div class="preview-wrap" style="width:128px;height:122px;">
+              <canvas id="intro-canvas-0" class="preview-canvas" width="256" height="244"></canvas>
             </div>
             <div class="bot-name">${p1.name}</div>
-            <div class="ladder-bout-sub">${p1.origin} • ${p1.record}</div>
+            <div class="trait-pills" style="justify-content:center;">
+              <span class="trait-pill strong">🛡 ${p1.trait.strongAgainst}</span>
+              <span class="trait-pill weak">⚡ ${p1.trait.weakAgainst}</span>
+            </div>
           </div>
 
           <div class="vs-badge">VS</div>
 
           <div class="corner-card">
-            <span class="kit-tag">IN THE RIGHT CORNER</span>
-            <div class="preview-wrap" style="width:130px;height:124px;">
-              <canvas id="intro-canvas-1" class="preview-canvas" width="260" height="248"></canvas>
+            <span class="kit-tag">RIGHT CORNER</span>
+            <div class="preview-wrap" style="width:128px;height:122px;">
+              <canvas id="intro-canvas-1" class="preview-canvas" width="256" height="244"></canvas>
             </div>
             <div class="bot-name">${p2.name}</div>
-            <div class="ladder-bout-sub">${p2.origin} • ${p2.record}</div>
+            <div class="trait-pills" style="justify-content:center;">
+              <span class="trait-pill strong">🛡 ${p2.trait.strongAgainst}</span>
+              <span class="trait-pill weak">⚡ ${p2.trait.weakAgainst}</span>
+            </div>
           </div>
         </div>
 
@@ -723,7 +800,7 @@ class WeirdGuyBoxingApp {
         </div>
         ${
           this.mode === 'arcade'
-            ? `<div class="tip-box"><strong>CORNER TIP:</strong> ${p2.cornerTip}</div>`
+            ? `<div class="tip-box"><strong>SCOUTING TIP:</strong> ${p2.cornerTip}</div>`
             : `<div class="tip-box"><strong>P1:</strong> A Dodge / S Block / D Jab / W Uppercut &nbsp;•&nbsp; <strong>P2:</strong> → Dodge / ↓ Block / ← Jab / ↑ Uppercut</div>`
         }
 
@@ -766,8 +843,8 @@ class WeirdGuyBoxingApp {
         <div class="tip-box">
           <strong>CORNER ADVICE:</strong> ${
             goingSuddenDeath
-              ? 'Sudden Death! Hydraulic pressure surges faster—one clean Head-Pop takes the entire match!'
-              : p2.cornerTip
+              ? 'Sudden Death! Hydraulic pressure surges faster—one clean Head-Pop takes the match!'
+              : `Remember: ${p2.name} is Strong vs ${p2.trait.strongAgainst} and Weak vs ${p2.trait.weakAgainst}!`
           }
         </div>
         <div class="cta-row">
@@ -795,15 +872,20 @@ class WeirdGuyBoxingApp {
       isArcade &&
       p1Won &&
       this.circuit !== null &&
-      this.circuit.currentBoutIndex >= this.circuit.opponents.length - 1;
+      this.circuit.currentBoutIndex >= this.circuit.bouts.length - 1;
 
     const headline = isCircuitComplete
-      ? '🏆 NEW WORKBENCH CHAMPION! 🏆'
+      ? '🏆 200-PSI WORLD LAB CHAMPION! 🏆'
       : isArcade
         ? p1Won
           ? `VICTORY BY ${res.method}!`
           : `DEFEATED BY ${res.method}`
         : `PLAYER ${res.winnerSide + 1} (${winner.name.toUpperCase()}) WINS!`;
+
+    const nextBoutInfo =
+      this.circuit && this.circuit.currentBoutIndex + 1 < this.circuit.bouts.length
+        ? this.circuit.bouts[this.circuit.currentBoutIndex + 1]
+        : null;
 
     this.overlay.innerHTML = `
       <div class="panel modal-panel">
@@ -820,10 +902,10 @@ class WeirdGuyBoxingApp {
           <span>⚡ Hydro-Supers: ${res.supersLanded[0] + res.supersLanded[1]}</span>
         </div>
         ${
-          isArcade && p1Won && !isCircuitComplete
-            ? `<div class="tip-box">🔓 <strong>${p2.name}</strong> unlocked for Arcade selection! Ready for Bout ${(this.circuit?.currentBoutIndex ?? 0) + 2}?</div>`
+          isArcade && p1Won && !isCircuitComplete && nextBoutInfo
+            ? `<div class="tip-box">🔓 <strong>${p2.name}</strong> unlocked! Next up: <strong>${BOT_ROSTER[nextBoutInfo.opponentId].name}</strong> at <strong>${ARENAS[nextBoutInfo.arenaId].name}</strong>!</div>`
             : isCircuitComplete
-              ? `<div class="tip-box">🎉 You conquered the entire Lab Circuit in <strong>${this.circuit?.totalTimeSec}s</strong> and claimed the Championship Belt for <strong>${p1.name}</strong>!</div>`
+              ? `<div class="tip-box">🎉 You conquered all 3 Arena Levels and 8 Challengers in <strong>${this.circuit?.totalTimeSec}s</strong> and claimed the World Championship Belt for <strong>${p1.name}</strong>!</div>`
               : ''
         }
         <div class="cta-row">
@@ -848,6 +930,7 @@ class WeirdGuyBoxingApp {
         s.fighters[0].headId,
         s.fighters[1].chassisId,
         s.fighters[1].headId,
+        s.arenaId,
       );
     });
     document.getElementById('btn-to-select')!.addEventListener('click', () => {
@@ -894,12 +977,10 @@ class WeirdGuyBoxingApp {
     const dt = Math.min(40, now - this.lastFrameTime);
     this.lastFrameTime = now;
 
-    // Step active fight OR title-screen ambient robot sparring!
     if (this.screen === 'fight') {
       const [p1In, p2In] = this.consumeInputs();
       this.engine.step(dt, p1In, p2In);
-    } else if (this.screen === 'title') {
-      // Gentle attract-mode shadow boxing behind the title card
+    } else if (this.screen === 'title' || this.screen === 'select' || this.screen === 'ladder') {
       const f0 = this.engine.state.fighters[0];
       const f1 = this.engine.state.fighters[1];
       f0.bobPhase += dt * 0.0055;
@@ -932,14 +1013,14 @@ class WeirdGuyBoxingApp {
 
     renderMatch(this.ctx, this.engine.state, now, activeKeys);
 
-    // Render any live animated Head-Swapper / Intro preview canvases!
     for (const item of this.previewCanvases) {
       const pctx = item.canvas.getContext('2d');
       if (!pctx) continue;
       pctx.clearRect(0, 0, item.canvas.width, item.canvas.height);
       pctx.save();
-      pctx.translate(item.canvas.width / 2, item.canvas.height - 24);
-      drawBotPreview(pctx, item.chassis, item.head, now, item.facing);
+      const s = Math.min(1.04, (item.canvas.height - 26) / 235);
+      pctx.translate(item.canvas.width / 2, item.canvas.height - 14);
+      drawBotPreview(pctx, item.chassis, item.head, now, item.facing, s);
       pctx.restore();
     }
 

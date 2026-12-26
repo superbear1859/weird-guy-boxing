@@ -204,6 +204,13 @@ class SoundEngine {
     this.playNoise(0.05, 3600, 1800, 3.0, 0.2);
   }
 
+  public playResistDeflect(): void {
+    // Distinctive metallic/bouncy "resisted!" ping
+    this.playTone(980, 1420, 0.09, 'triangle', 0.28);
+    this.playTone(490, 340, 0.11, 'sine', 0.24, 0.02);
+    this.playNoise(0.055, 3200, 1600, 3.2, 0.2);
+  }
+
   public playGuardBreak(): void {
     this.playNoise(0.2, 2400, 420, 1.5, 0.45);
     this.playTone(500, 150, 0.22, 'sawtooth', 0.28);
@@ -223,34 +230,49 @@ class SoundEngine {
     this.playTone(170, 520, 0.18, 'sawtooth', 0.28, 0);
     this.playTone(520, 260, 0.14, 'triangle', 0.26, 0.16);
     this.playTone(260, 460, 0.16, 'triangle', 0.22, 0.28);
-    // Flip card slap
     this.playNoise(0.07, 1500, 700, 1.5, 0.36, 0.36);
 
-    // Head-specific audio gag
     switch (headId) {
       case 'toast-o-tron':
-        // Bright toaster DING!
         this.playTone(2093, 2093, 0.42, 'sine', 0.3, 0.12);
         this.playTone(4186, 4186, 0.22, 'sine', 0.14, 0.12);
         break;
       case 'plunger-pal':
-        // Rubber suction SCHLUCK-POP!
         this.playTone(140, 480, 0.11, 'sine', 0.36, 0.08);
         this.playNoise(0.08, 900, 2400, 3.5, 0.32, 0.14);
         break;
+      case 'sponge-slinger':
+        // Rapid soapy bubble pops!
+        this.playTone(320, 720, 0.07, 'sine', 0.28, 0.06);
+        this.playTone(440, 960, 0.07, 'sine', 0.28, 0.14);
+        this.playTone(560, 1200, 0.08, 'sine', 0.28, 0.22);
+        break;
+      case 'blender-bruiser':
+        // High-RPM blender whir down + splash
+        this.playTone(760, 180, 0.28, 'sawtooth', 0.22, 0.06);
+        this.playNoise(0.2, 2600, 600, 1.2, 0.32, 0.12);
+        break;
       case 'claw-cruncher':
-        // Double wrench CLACK-CLACK + steam hiss
         this.playTone(1100, 620, 0.05, 'square', 0.24, 0.06);
         this.playTone(1180, 650, 0.05, 'square', 0.24, 0.15);
         this.playNoise(0.24, 3800, 1200, 2.0, 0.28, 0.2);
         break;
+      case 'magnet-head':
+        // Electric coil zap!
+        this.playTone(1320, 260, 0.12, 'sawtooth', 0.24, 0.06);
+        this.playTone(980, 1680, 0.14, 'square', 0.2, 0.16);
+        break;
+      case 'pressure-king':
+        // Loud brass pressure-cooker steam whistle!
+        this.playTone(1480, 1760, 0.35, 'sine', 0.3, 0.05);
+        this.playTone(1505, 1785, 0.35, 'triangle', 0.18, 0.05);
+        this.playNoise(0.36, 4600, 1400, 1.8, 0.32, 0.08);
+        break;
       case 'kangaroo-bot':
-        // Bouncy outback spring boing!
         this.playTone(240, 660, 0.12, 'sine', 0.3, 0.06);
         this.playTone(300, 780, 0.14, 'sine', 0.26, 0.19);
         break;
       case 'robo-boxer':
-        // Short-circuit robo-bzzzt!
         this.playTone(880, 220, 0.12, 'sawtooth', 0.2, 0.08);
         this.playTone(640, 180, 0.14, 'square', 0.16, 0.2);
         break;

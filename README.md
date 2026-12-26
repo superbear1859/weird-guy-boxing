@@ -1,13 +1,25 @@
 # Weird Guy Boxing — Hydraulic Boxing Bots
 
-A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo-Bot**, and three weird DIY hydraulic lab challengers (**Toast-O-Tron**, **Plunger-Pal**, and **Claw-Cruncher**).
+A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo-Bot**, and seven weird DIY hydraulic lab challengers across **3 Arena Levels**, where every bot has a signature **Strong Against** resistance and **Weak Against** counter weakness.
+
+## 3 Arena Levels & 9-Bot Roster
+- **Level 1 — Garage Workbench (Minor Circuit)**:
+  1. **Toast-O-Tron** — 🛡 Strong vs Raw Jabs • ⚡ Weak vs Uppercuts
+  2. **Plunger-Pal** — 🛡 Strong vs Raw Uppercuts • ⚡ Weak vs Quick Jabs
+  3. **Sponge-Slinger** — 🛡 Strong vs Hydro-Supers (absorbs instant-pop above 45% HP) • ⚡ Weak vs Regular Uppercuts
+- **Level 2 — Breakroom Counter (Major Circuit)**:
+  4. **Blender-Bruiser** — 🛡 Strong vs Raw Jabs • ⚡ Weak vs Perfect Dodge Counters
+  5. **Claw-Cruncher** — 🛡 Strong vs Guard Chip (0 chip!) & Raw Jabs • ⚡ Weak vs Guard-Cracking Uppercuts
+  6. **Magnet-Head** — 🛡 Strong vs Regular Uppercuts • ⚡ Weak vs Fast Jabs & Hydro-Supers
+- **Level 3 — High-PSI Lab Arena (World Circuit)**:
+  7. **Official Kit Rival** — **Robo-Boxer** (🛡 Strong vs 3+ Jab Combos • ⚡ Weak vs Dodge Counters) or **Kangaroo-Bot** (🛡 Strong vs Raw Uppercuts • ⚡ Weak vs Fast Jabs)
+  8. **Pressure-King MK-IX** *(Grand Champion)* — 🛡 Strong vs All Non-Counter Punches • ⚡ Weak vs Perfect Dodge Counters & Hydro-Supers
 
 ## Features
-- **1P Arcade Circuit (4 Bouts)**: Climb the STEM Workbench Ladder from Toast-O-Tron to your official Kit Rival for the Lab Championship Belt, with readable Punch-Out!! telegraphs and between-round corner tips.
-- **2P Local Versus**: Head-to-head shared-keyboard matches with all 5 bots unlocked immediately.
-- **Interchangeable Head-Swapper**: Mix and match any bot's head onto any chassis, complete with custom Head-Pop gags (flying buttered toast, wobbling rubber plunger, flopping kangaroo ears, snapping antennae, and visor sparks).
-- **Hybrid Head-Pop Scoring**: Drain Chassis HP or land an unblocked full-pressure **Hydro-Super Uppercut** to snap your opponent's head backward and flip +1 point on the mechanical tabletop scoreboard. First to **3 Head-Pops (TKO)** or most points across 3 rounds wins.
-- **Procedural Web Audio**: Built-in chiptune fight soundtrack and hydraulic/plastic/bell sound effects with mute toggle and `localStorage` persistence.
+- **1P Arcade Circuit (3 Levels • 8 Bouts)**: Climb all 8 bouts or click any bout on the Circuit Ladder to jump straight to any level.
+- **2P Local Versus**: All 9 bots, all 9 swappable heads, and all 3 arena venues unlocked right away on a shared keyboard.
+- **Interchangeable Head-Swapper**: Mix and match any of the 9 heads onto any chassis, complete with custom Head-Pop gags and SFX.
+- **Hybrid Head-Pop Scoring**: Drain Chassis HP or land an unblocked full-pressure **Hydro-Super Uppercut** to snap your opponent's head backward (+1 on the mechanical flip scoreboard). First to **3 Head-Pops (TKO)** or most points across 3 rounds wins.
 
 ## Controls
 | Action | Player 1 (and 1P Mode) | Player 2 (2P Versus) |
@@ -17,13 +29,10 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
 | **Jab (Fast)** | `D` *(or `→` in 1P)* | `←` or `J` |
 | **Uppercut / Hydro-Super** | `W` *(or `↑` in 1P)* | `↑` or `I` |
 
-On-screen touch controls are also available on touch devices (or via the **Touch Pad** toggle).
-
-## Development & GitHub Pages Deployment
+## Development & GitHub Pages
 ```bash
 npm install
-npm run dev      # Local dev server
-npm run build    # Typecheck + production build to dist/
+npm run dev
+npm run build
 ```
-
-Pushing to `main` automatically deploys to GitHub Pages via `.github/workflows/deploy.yml` (enable **Settings → Pages → Source: GitHub Actions** in your repository).
+Pushing to `main` deploys automatically via `.github/workflows/deploy.yml`.

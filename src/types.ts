@@ -3,7 +3,15 @@ export type BotId =
   | 'kangaroo-bot'
   | 'toast-o-tron'
   | 'plunger-pal'
-  | 'claw-cruncher';
+  | 'sponge-slinger'
+  | 'blender-bruiser'
+  | 'claw-cruncher'
+  | 'magnet-head'
+  | 'pressure-king';
+
+export type ArenaId = 'workbench' | 'breakroom' | 'hydro-lab';
+
+export type CircuitTier = 'minor' | 'major' | 'world';
 
 export type GameMode = 'arcade' | 'versus';
 
@@ -36,6 +44,34 @@ export type FighterAction =
 
 export type PunchKind = 'jab' | 'uppercut' | 'super';
 
+export type BotTraitId =
+  | 'precision-brace' // Robo-Boxer: resists 3rd+ consecutive jab combo hits; weak to Perfect Dodge Counters
+  | 'spring-tail' // Kangaroo-Bot: resists raw Uppercuts; weak to fast Jabs
+  | 'chrome-shell' // Toast-O-Tron: resists raw Jabs; weak to Uppercuts
+  | 'rubber-bounce' // Plunger-Pal: resists raw Uppercuts; weak to quick Jabs
+  | 'hydro-sponge' // Sponge-Slinger: absorbs Hydro-Supers (survives above 45% HP); weak to regular Uppercuts
+  | 'whirl-blades' // Blender-Bruiser: resists raw Jab spam; weak to Dodge Counters
+  | 'iron-carapace' // Claw-Cruncher: 0 chip on Block & resists Jabs; weak to Guard-Cracking Uppercuts
+  | 'polarity-repel' // Magnet-Head: repels non-counter Uppercuts; weak to fast Jabs & Hydro-Supers
+  | 'titan-pressure'; // Pressure-King: resists ALL non-counter punches; weak to Counters & Hydro-Supers
+
+export interface BotTrait {
+  id: BotTraitId;
+  name: string;
+  strongAgainst: string;
+  weakAgainst: string;
+  resistCallout: string;
+  weakCallout: string;
+  description: string;
+}
+
+export interface ArenaTheme {
+  id: ArenaId;
+  name: string;
+  tierLabel: string;
+  subtitle: string;
+}
+
 export interface BotPalette {
   primary: string;
   primaryDark: string;
@@ -64,7 +100,7 @@ export interface BotStats {
   dodgeMs: number;
   dodgeCooldownMs: number;
   perfectWindowMs: number;
-  guardMitigation: number; // 0.15 means 15% damage taken on blocked jab
+  guardMitigation: number;
 }
 
 export interface BotProfile {
@@ -76,6 +112,8 @@ export interface BotProfile {
   kitOfficial: boolean;
   starter: boolean;
   difficulty: number; // 1-5
+  tier: CircuitTier;
+  homeArena: ArenaId;
   weightLabel: string;
   headGagLabel: string;
   bio: string;
@@ -83,6 +121,7 @@ export interface BotProfile {
   betweenRoundQuotes: string[];
   cornerTip: string;
   victoryQuote: string;
+  trait: BotTrait;
   palette: BotPalette;
   stats: BotStats;
 }
@@ -95,7 +134,7 @@ export interface FighterInput {
 }
 
 export interface FighterState {
-  side: 0 | 1; // 0 = left (P1), 1 = right (P2 / AI)
+  side: 0 | 1;
   chassisId: BotId;
   headId: BotId;
   isAi: boolean;
@@ -103,7 +142,7 @@ export interface FighterState {
   hp: number;
   maxHp: number;
   pressure: number; // 0..100
-  headPopsScored: number; // points scored BY this fighter
+  headPopsScored: number;
 
   action: FighterAction;
   actionTimerMs: number;
@@ -111,24 +150,24 @@ export interface FighterState {
   actionHitApplied: boolean;
 
   dodgeCooldownMs: number;
-  perfectDodgeTimerMs: number; // active counter-window bonus after perfect dodge
-  counterWindowMs: number; // extra vulnerability window on opponent after whiff/dodge
+  perfectDodgeTimerMs: number;
+  counterWindowMs: number;
   comboCount: number;
   comboDecayMs: number;
   hurtFlashMs: number;
+  resistFlashMs: number;
   telegraphFlashMs: number;
   telegraphKind: 'none' | 'jab' | 'uppercut' | 'super' | 'feint';
 
-  // Animated visual scalars
-  waistLean: number; // -1 = leaned back dodge, 0 = neutral, +1 = forward punch lunge
-  guardRaise: number; // 0..1
-  armJabExt: number; // 0..1
-  armUpperExt: number; // 0..1
-  headTilt: number; // 0 = upright, 1 = popped all the way back on spring hinge
+  waistLean: number;
+  guardRaise: number;
+  armJabExt: number;
+  armUpperExt: number;
+  headTilt: number;
   headSpringVel: number;
-  fluidPulse: number; // 0..1 pulse traveling through clear vinyl hydraulic tubes
+  fluidPulse: number;
   bobPhase: number;
-  gagTimerMs: number; // custom head-pop / stun visual gag animation timer
+  gagTimerMs: number;
 }
 
 export interface Particle {
@@ -141,7 +180,7 @@ export interface Particle {
   alpha: number;
   lifeMs: number;
   maxLifeMs: number;
-  kind: 'spark' | 'droplet' | 'toast' | 'ring' | 'star' | 'puff';
+  kind: 'spark' | 'droplet' | 'toast' | 'ring' | 'star' | 'puff' | 'bubble' | 'bolt';
   rotation: number;
   vRot: number;
 }
@@ -177,6 +216,7 @@ export interface MatchResult {
 
 export interface MatchState {
   mode: GameMode;
+  arenaId: ArenaId;
   round: number;
   maxRounds: number;
   roundTimeMs: number;
@@ -204,10 +244,17 @@ export interface MatchState {
   result: MatchResult | null;
 }
 
+export interface CircuitBout {
+  opponentId: BotId;
+  arenaId: ArenaId;
+  tier: CircuitTier;
+  label: string;
+}
+
 export interface CircuitProgress {
   starterId: BotId;
   headId: BotId;
-  opponents: BotId[];
+  bouts: CircuitBout[];
   currentBoutIndex: number;
   totalTimeSec: number;
 }

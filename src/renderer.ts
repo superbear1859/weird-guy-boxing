@@ -1,5 +1,5 @@
-import { BOT_ROSTER } from './roster';
-import type { BotId, FighterState, MatchState } from './types';
+import { ARENAS, BOT_ROSTER } from './roster';
+import type { ArenaId, BotId, FighterState, MatchState } from './types';
 
 export const CANVAS_W = 960;
 export const CANVAS_H = 540;
@@ -32,7 +32,6 @@ export function renderMatch(
 ): void {
   ctx.save();
 
-  // Camera shake
   if (state.shakeMs > 0) {
     const mag = state.shakeIntensity * Math.min(1, state.shakeMs / 180);
     const sx = (Math.random() - 0.5) * mag * 2;
@@ -40,11 +39,10 @@ export function renderMatch(
     ctx.translate(sx, sy);
   }
 
-  drawWorkbenchBackdrop(ctx, state, timeMs);
-  drawRingBack(ctx);
+  drawArenaBackdrop(ctx, state, timeMs);
+  drawRingBack(ctx, state.arenaId);
   drawFlipScoreboard(ctx, state, timeMs);
 
-  // Draw fighters (attacker on top so punches overlap cleanly!)
   const f0 = state.fighters[0];
   const f1 = state.fighters[1];
   const p0Attacking = f0.action.endsWith('_active') || f0.action.endsWith('_windup');
@@ -56,11 +54,10 @@ export function renderMatch(
     drawFighterOnRing(ctx, f1, timeMs);
   }
 
-  drawRingFrontRopes(ctx);
+  drawRingFrontRopes(ctx, state.arenaId);
   drawParticles(ctx, state);
   drawCallouts(ctx, state);
 
-  // Screen flash on huge impacts / Head-Pops
   if (state.flashAlpha > 0.01) {
     ctx.save();
     ctx.globalAlpha = state.flashAlpha;
@@ -71,19 +68,31 @@ export function renderMatch(
 
   ctx.restore();
 
-  // HUD & Banners stay crisp without camera shake
   drawHud(ctx, state, timeMs, activeKeys);
   if (state.phase === 'ready_banner') {
     drawCenterBanner(ctx, state.bannerText, state.bannerSubtext, timeMs);
   }
 }
 
-function drawWorkbenchBackdrop(
+function drawArenaBackdrop(
   ctx: CanvasRenderingContext2D,
   state: MatchState,
   timeMs: number,
 ): void {
-  // Warm bright STEM workshop wall
+  if (state.arenaId === 'breakroom') {
+    drawBreakroomBackdrop(ctx, timeMs);
+  } else if (state.arenaId === 'hydro-lab') {
+    drawHydroLabBackdrop(ctx, timeMs);
+  } else {
+    drawGarageWorkbenchBackdrop(ctx, timeMs);
+  }
+
+  // Handheld hydraulic control blocks at far left & far right with curved clear vinyl hoses!
+  drawHydraulicController(ctx, 0, state.fighters[0], timeMs);
+  drawHydraulicController(ctx, 1, state.fighters[1], timeMs);
+}
+
+function drawGarageWorkbenchBackdrop(ctx: CanvasRenderingContext2D, timeMs: number): void {
   const wallGrad = ctx.createLinearGradient(0, 0, 0, 355);
   wallGrad.addColorStop(0, '#F5EFE2');
   wallGrad.addColorStop(0.75, '#EAE0CC');
@@ -91,9 +100,9 @@ function drawWorkbenchBackdrop(
   ctx.fillStyle = wallGrad;
   ctx.fillRect(-30, -30, CANVAS_W + 60, 390);
 
-  // Subtle pegboard holes across upper wall
+  // Pegboard holes
   ctx.fillStyle = 'rgba(120, 102, 78, 0.16)';
-  for (let y = 84; y <= 290; y += 26) {
+  for (let y = 96; y <= 290; y += 26) {
     for (let x = 28; x <= CANVAS_W - 28; x += 28) {
       ctx.beginPath();
       ctx.arc(x, y, 2.2, 0, Math.PI * 2);
@@ -101,17 +110,16 @@ function drawWorkbenchBackdrop(
     }
   }
 
-  // Workshop blueprint poster on left wall
+  // Blueprint poster
   ctx.save();
-  ctx.translate(78, 128);
+  ctx.translate(78, 134);
   ctx.rotate(-0.03);
   ctx.fillStyle = '#1E4E8C';
   ctx.strokeStyle = '#F8FAFC';
   ctx.lineWidth = 3;
-  roundRect(ctx, 0, 0, 142, 100, 5);
+  roundRect(ctx, 0, 0, 142, 96, 5);
   ctx.fill();
   ctx.stroke();
-  // Blueprint piston diagram
   ctx.strokeStyle = 'rgba(186, 230, 253, 0.7)';
   ctx.lineWidth = 1.6;
   ctx.strokeRect(16, 24, 52, 24);
@@ -129,27 +137,26 @@ function drawWorkbenchBackdrop(
   ctx.fillText('HYDRO-LINK MK.II', 16, 17);
   ctx.restore();
 
-  // Workshop shelf & jar on right wall
+  // Workshop shelf & colored fluid bottles
   ctx.save();
   ctx.fillStyle = '#B08968';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.5;
-  roundRect(ctx, 735, 198, 185, 14, 4);
+  roundRect(ctx, 735, 202, 185, 14, 4);
   ctx.fill();
   ctx.stroke();
-  // Small fluid bottles on shelf
   const bottleColors = ['#22D3EE', '#FB923C', '#84CC16'];
   bottleColors.forEach((col, i) => {
     const bx = 758 + i * 48;
     ctx.fillStyle = 'rgba(255,255,255,0.72)';
-    roundRect(ctx, bx, 152, 26, 46, 6);
+    roundRect(ctx, bx, 156, 26, 46, 6);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = col;
-    roundRect(ctx, bx + 3, 170, 20, 25, 3);
+    roundRect(ctx, bx + 3, 174, 20, 25, 3);
     ctx.fill();
     ctx.fillStyle = '#475569';
-    roundRect(ctx, bx + 5, 144, 16, 9, 2);
+    roundRect(ctx, bx + 5, 148, 16, 9, 2);
     ctx.fill();
     ctx.stroke();
   });
@@ -163,7 +170,6 @@ function drawWorkbenchBackdrop(
   ctx.fillStyle = benchGrad;
   ctx.fillRect(-30, 342, CANVAS_W + 60, CANVAS_H - 310);
 
-  // Workbench back edge line
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -171,7 +177,7 @@ function drawWorkbenchBackdrop(
   ctx.lineTo(CANVAS_W + 30, 344);
   ctx.stroke();
 
-  // Self-healing green STEM cutting mat (trapezoid perspective)
+  // Green STEM cutting mat
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(92, 356);
@@ -188,7 +194,6 @@ function drawWorkbenchBackdrop(
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  // Cutting mat border & ruler ticks
   ctx.strokeStyle = 'rgba(209, 250, 229, 0.25)';
   ctx.lineWidth = 1.2;
   ctx.beginPath();
@@ -210,13 +215,231 @@ function drawWorkbenchBackdrop(
   }
   ctx.restore();
 
-  // Scattered plastic spare gears on workbench corners
   drawSpareGear(ctx, 118, 456, 17, '#F59E0B', timeMs * 0.0002);
   drawSpareGear(ctx, 848, 452, 15, '#38BDF8', -timeMs * 0.00025);
+}
 
-  // Handheld hydraulic control blocks at far left & far right with curved clear vinyl hoses!
-  drawHydraulicController(ctx, 0, state.fighters[0], timeMs);
-  drawHydraulicController(ctx, 1, state.fighters[1], timeMs);
+function drawBreakroomBackdrop(ctx: CanvasRenderingContext2D, timeMs: number): void {
+  // Warm subway-tile breakroom backsplash wall
+  const wallGrad = ctx.createLinearGradient(0, 0, 0, 355);
+  wallGrad.addColorStop(0, '#FFF7ED');
+  wallGrad.addColorStop(1, '#FED7AA');
+  ctx.fillStyle = wallGrad;
+  ctx.fillRect(-30, -30, CANVAS_W + 60, 390);
+
+  // Subway tiles
+  ctx.strokeStyle = 'rgba(180, 120, 80, 0.22)';
+  ctx.lineWidth = 1.5;
+  for (let row = 0; row < 12; row++) {
+    const y = 70 + row * 24;
+    ctx.beginPath();
+    ctx.moveTo(-20, y);
+    ctx.lineTo(CANVAS_W + 20, y);
+    ctx.stroke();
+    const offset = row % 2 === 0 ? 0 : 28;
+    for (let x = offset; x < CANVAS_W + 40; x += 56) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + 24);
+      ctx.stroke();
+    }
+  }
+
+  // Café menu chalkboard on left wall
+  ctx.save();
+  ctx.translate(64, 134);
+  ctx.fillStyle = '#1E293B';
+  ctx.strokeStyle = '#92400E';
+  ctx.lineWidth = 5;
+  roundRect(ctx, 0, 0, 154, 96, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#FDE047';
+  ctx.font = '700 11px "Chakra Petch", sans-serif';
+  ctx.fillText('BREAKROOM RING', 14, 24);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '600 9.5px "Chakra Petch", sans-serif';
+  ctx.fillText('• SMOOTHIE SPECIAL', 14, 46);
+  ctx.fillText('• TOASTED KNUCKLES', 14, 64);
+  ctx.fillText('• 200% CAFFEINE!', 14, 82);
+  ctx.restore();
+
+  // Retro breakroom microwave & steaming mug on right side
+  ctx.save();
+  ctx.fillStyle = '#E2E8F0';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  roundRect(ctx, 744, 174, 152, 86, 8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#1E293B';
+  roundRect(ctx, 756, 188, 92, 58, 5);
+  ctx.fill();
+  ctx.fillStyle = '#22C55E';
+  ctx.font = '700 11px "Chakra Petch", sans-serif';
+  ctx.fillText('12:00', 854, 204);
+  // Steaming coffee mug on top
+  ctx.fillStyle = '#EF4444';
+  roundRect(ctx, 774, 142, 28, 32, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 2.2;
+  const steamOff = Math.sin(timeMs * 0.005) * 4;
+  ctx.beginPath();
+  ctx.moveTo(784, 138);
+  ctx.quadraticCurveTo(780 + steamOff, 126, 788, 116);
+  ctx.moveTo(794, 138);
+  ctx.quadraticCurveTo(798 - steamOff, 124, 792, 114);
+  ctx.stroke();
+  ctx.restore();
+
+  // Granite breakroom countertop
+  const counterGrad = ctx.createLinearGradient(0, 342, 0, CANVAS_H);
+  counterGrad.addColorStop(0, '#CBD5E1');
+  counterGrad.addColorStop(0.6, '#94A3B8');
+  counterGrad.addColorStop(1, '#64748B');
+  ctx.fillStyle = counterGrad;
+  ctx.fillRect(-30, 342, CANVAS_W + 60, CANVAS_H - 310);
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-30, 344);
+  ctx.lineTo(CANVAS_W + 30, 344);
+  ctx.stroke();
+
+  // Checkered diner placemat under the ring!
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(92, 356);
+  ctx.lineTo(868, 356);
+  ctx.lineTo(932, 506);
+  ctx.lineTo(28, 506);
+  ctx.closePath();
+  ctx.fillStyle = '#FEF2F2';
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = '#DC2626';
+  const tileW = 42;
+  const tileH = 26;
+  for (let r = 0; r < 7; r++) {
+    for (let c = 0; c < 24; c++) {
+      if ((r + c) % 2 === 0) {
+        ctx.fillRect(20 + c * tileW, 354 + r * tileH, tileW, tileH);
+      }
+    }
+  }
+  ctx.restore();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawHydroLabBackdrop(ctx: CanvasRenderingContext2D, timeMs: number): void {
+  // High-PSI Championship Lab — dark brushed steel & dramatic stadium floodlights!
+  const wallGrad = ctx.createLinearGradient(0, 0, 0, 355);
+  wallGrad.addColorStop(0, '#0F172A');
+  wallGrad.addColorStop(0.65, '#1E293B');
+  wallGrad.addColorStop(1, '#334155');
+  ctx.fillStyle = wallGrad;
+  ctx.fillRect(-30, -30, CANVAS_W + 60, 390);
+
+  // Sweeping championship floodlight cones
+  ctx.save();
+  const sway = Math.sin(timeMs * 0.0014) * 38;
+  for (const [lx, col] of [
+    [220, 'rgba(250, 204, 21, 0.11)'],
+    [740, 'rgba(56, 189, 248, 0.11)'],
+  ] as const) {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(lx, 0);
+    ctx.lineTo(lx - 130 + sway, 370);
+    ctx.lineTo(lx + 130 + sway, 370);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Giant analog 200-PSI gauges mounted on both sides of the test rig!
+  for (const gx of [136, 824]) {
+    ctx.save();
+    ctx.translate(gx, 186);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Red danger zone arc
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, -0.5, 0.55);
+    ctx.stroke();
+
+    // Trembling pressure needle!
+    const needleAngle = -0.35 + Math.sin(timeMs * 0.018 + gx) * 0.18;
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(needleAngle) * 30, Math.sin(needleAngle) * 30);
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = INK;
+    ctx.font = '700 10px "Chakra Petch", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('200 PSI', 0, 24);
+    ctx.restore();
+  }
+
+  // Steel test bench surface
+  const benchGrad = ctx.createLinearGradient(0, 342, 0, CANVAS_H);
+  benchGrad.addColorStop(0, '#475569');
+  benchGrad.addColorStop(0.65, '#334155');
+  benchGrad.addColorStop(1, '#1E293B');
+  ctx.fillStyle = benchGrad;
+  ctx.fillRect(-30, 342, CANVAS_W + 60, CANVAS_H - 310);
+
+  // Hazard yellow-black stripe along bench edge
+  ctx.fillStyle = '#F59E0B';
+  ctx.fillRect(-30, 342, CANVAS_W + 60, 8);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-30, 342);
+  ctx.lineTo(CANVAS_W + 30, 342);
+  ctx.stroke();
+
+  // Midnight-navy & gold championship test mat
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(92, 356);
+  ctx.lineTo(868, 356);
+  ctx.lineTo(932, 506);
+  ctx.lineTo(28, 506);
+  ctx.closePath();
+  const matGrad = ctx.createLinearGradient(0, 356, 0, 506);
+  matGrad.addColorStop(0, '#1E3A8A');
+  matGrad.addColorStop(1, '#0F172A');
+  ctx.fillStyle = matGrad;
+  ctx.fill();
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawSpareGear(
@@ -266,7 +489,6 @@ function drawHydraulicController(
   const cx = isLeft ? 78 : CANVAS_W - 78;
   const cy = 415;
 
-  // Curved vinyl hose from handheld controller into the bot base!
   const botBaseX = isLeft ? 315 : 645;
   const botBaseY = 408;
   const cp1x = isLeft ? 155 : CANVAS_W - 155;
@@ -292,7 +514,6 @@ function drawHydraulicController(
     10,
   );
 
-  // Second upper hose
   drawClearHydraulicTube(
     ctx,
     cx + (isLeft ? 24 : -24),
@@ -311,7 +532,6 @@ function drawHydraulicController(
     8,
   );
 
-  // Handheld plastic piston controller block
   ctx.save();
   ctx.translate(cx, cy);
   ctx.fillStyle = pal.frame;
@@ -321,13 +541,11 @@ function drawHydraulicController(
   ctx.fill();
   ctx.stroke();
 
-  // Colored top bezel
   ctx.fillStyle = pal.primary;
   roundRect(ctx, -32, -16, 64, 18, 6);
   ctx.fill();
   ctx.stroke();
 
-  // Two plunger pistons sticking up that depress when punching/dodging!
   const jabPush = fighter.armJabExt > 0.1 ? 8 : 0;
   const upperPush = fighter.armUpperExt > 0.1 ? 10 : 0;
   const dodgePush = fighter.waistLean < -0.3 ? 8 : 0;
@@ -368,8 +586,6 @@ function drawClearHydraulicTube(
 ): void {
   ctx.save();
   ctx.lineCap = 'round';
-
-  // Outer ink outline
   ctx.beginPath();
   ctx.moveTo(x0, y0);
   ctx.bezierCurveTo(cx1, cy1, cx2, cy2, x1, y1);
@@ -377,24 +593,20 @@ function drawClearHydraulicTube(
   ctx.lineWidth = width + 4;
   ctx.stroke();
 
-  // Clear vinyl outer casing
   ctx.strokeStyle = 'rgba(241, 245, 249, 0.85)';
   ctx.lineWidth = width;
   ctx.stroke();
 
-  // Colored hydraulic fluid core
   ctx.strokeStyle = superCharged && Math.sin(timeMs * 0.02) > 0 ? '#FEF08A' : fluidColor;
   ctx.lineWidth = Math.max(3, width - 3.5);
   ctx.stroke();
 
-  // Animated sloshing fluid bubbles / pressure surge dashes
   ctx.setLineDash([7, 14]);
   ctx.lineDashOffset = -(timeMs * (0.045 + pulse * 0.14 + (superCharged ? 0.09 : 0)));
   ctx.strokeStyle = glowColor;
   ctx.lineWidth = Math.max(2, width - 5.5);
   ctx.stroke();
 
-  // Glossy vinyl specular highlight
   ctx.setLineDash([]);
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
   ctx.lineWidth = 1.8;
@@ -402,25 +614,21 @@ function drawClearHydraulicTube(
   ctx.restore();
 }
 
-function drawRingBack(ctx: CanvasRenderingContext2D): void {
-  // Tabletop plastic ring base platform
+function drawRingBack(ctx: CanvasRenderingContext2D, arenaId: ArenaId): void {
   ctx.save();
 
-  // Drop shadow on cutting mat
   ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
   ctx.beginPath();
   ctx.ellipse(480, 444, 295, 30, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Ring apron (front bevel)
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = arenaId === 'hydro-lab' ? '#1E293B' : arenaId === 'breakroom' ? '#991B1B' : '#334155';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
   roundRect(ctx, 204, 412, 552, 34, 8);
   ctx.fill();
   ctx.stroke();
 
-  // Ring canvas deck
   ctx.beginPath();
   ctx.moveTo(234, 372);
   ctx.lineTo(726, 372);
@@ -428,32 +636,35 @@ function drawRingBack(ctx: CanvasRenderingContext2D): void {
   ctx.lineTo(204, 418);
   ctx.closePath();
   const deckGrad = ctx.createLinearGradient(0, 372, 0, 418);
-  deckGrad.addColorStop(0, '#F8FAFC');
-  deckGrad.addColorStop(1, '#E2E8F0');
+  if (arenaId === 'hydro-lab') {
+    deckGrad.addColorStop(0, '#E2E8F0');
+    deckGrad.addColorStop(1, '#CBD5E1');
+  } else {
+    deckGrad.addColorStop(0, '#F8FAFC');
+    deckGrad.addColorStop(1, '#E2E8F0');
+  }
   ctx.fillStyle = deckGrad;
   ctx.fill();
   ctx.stroke();
 
-  // Center ring medallion
-  ctx.strokeStyle = 'rgba(30, 120, 214, 0.25)';
+  ctx.strokeStyle = arenaId === 'hydro-lab' ? 'rgba(245, 158, 11, 0.45)' : 'rgba(30, 120, 214, 0.25)';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.ellipse(480, 396, 78, 12, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Back corner posts
-  const backPosts = [
-    { x: 242, col: '#2563EB' },
-    { x: 718, col: '#EA580C' },
-  ];
-  for (const p of backPosts) {
+  const postLeft = arenaId === 'hydro-lab' ? '#F59E0B' : '#2563EB';
+  const postRight = arenaId === 'hydro-lab' ? '#F59E0B' : '#EA580C';
+  for (const p of [
+    { x: 242, col: postLeft },
+    { x: 718, col: postRight },
+  ]) {
     ctx.fillStyle = p.col;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.6;
     roundRect(ctx, p.x - 9, 258, 18, 122, 6);
     ctx.fill();
     ctx.stroke();
-    // Knob cap
     ctx.fillStyle = '#F8FAFC';
     ctx.beginPath();
     ctx.arc(p.x, 258, 10, 0, Math.PI * 2);
@@ -461,9 +672,11 @@ function drawRingBack(ctx: CanvasRenderingContext2D): void {
     ctx.stroke();
   }
 
-  // Back ring ropes
   const ropeYs = [282, 314, 346];
-  const ropeCols = ['#EF4444', '#F8FAFC', '#3B82F6'];
+  const ropeCols =
+    arenaId === 'hydro-lab'
+      ? ['#F59E0B', '#FEF08A', '#F59E0B']
+      : ['#EF4444', '#F8FAFC', '#3B82F6'];
   ropeYs.forEach((ry, idx) => {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 7;
@@ -479,14 +692,14 @@ function drawRingBack(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
-function drawRingFrontRopes(ctx: CanvasRenderingContext2D): void {
-  // Subtle front corner posts at edges so bots stay 100% unobstructed!
+function drawRingFrontRopes(ctx: CanvasRenderingContext2D, arenaId: ArenaId): void {
   ctx.save();
-  const frontPosts = [
-    { x: 208, col: '#2563EB' },
-    { x: 752, col: '#EA580C' },
-  ];
-  for (const p of frontPosts) {
+  const postLeft = arenaId === 'hydro-lab' ? '#F59E0B' : '#2563EB';
+  const postRight = arenaId === 'hydro-lab' ? '#F59E0B' : '#EA580C';
+  for (const p of [
+    { x: 208, col: postLeft },
+    { x: 752, col: postRight },
+  ]) {
     ctx.fillStyle = p.col;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.8;
@@ -500,14 +713,13 @@ function drawRingFrontRopes(ctx: CanvasRenderingContext2D): void {
     ctx.stroke();
   }
 
-  // Low front cable cord
   ctx.strokeStyle = INK;
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.moveTo(212, 396);
   ctx.quadraticCurveTo(480, 405, 748, 396);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+  ctx.strokeStyle = arenaId === 'hydro-lab' ? '#FDE047' : 'rgba(248, 250, 252, 0.72)';
   ctx.lineWidth = 2.4;
   ctx.stroke();
   ctx.restore();
@@ -518,40 +730,36 @@ function drawFlipScoreboard(
   state: MatchState,
   timeMs: number,
 ): void {
-  // Tabletop plastic flip-card scoreboard right behind center ring!
   const cx = 480;
-  const topY = 92;
+  const topY = 98;
 
   ctx.save();
 
-  // Stand legs into ring apron
   ctx.fillStyle = '#E2E8F0';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
-  ctx.fillRect(cx - 72, topY + 72, 14, 128);
-  ctx.strokeRect(cx - 72, topY + 72, 14, 128);
-  ctx.fillRect(cx + 58, topY + 72, 14, 128);
-  ctx.strokeRect(cx + 58, topY + 72, 14, 128);
+  ctx.fillRect(cx - 72, topY + 72, 14, 122);
+  ctx.strokeRect(cx - 72, topY + 72, 14, 122);
+  ctx.fillRect(cx + 58, topY + 72, 14, 122);
+  ctx.strokeRect(cx + 58, topY + 72, 14, 122);
 
-  // Main tabletop scoreboard body
   ctx.fillStyle = '#1E293B';
-  roundRect(ctx, cx - 104, topY, 208, 86, 12);
+  roundRect(ctx, cx - 106, topY, 212, 86, 12);
   ctx.fill();
   ctx.stroke();
 
-  // Yellow STEM lab header bar
-  ctx.fillStyle = '#F59E0B';
-  roundRect(ctx, cx - 96, topY + 6, 192, 18, 5);
+  ctx.fillStyle = state.arenaId === 'hydro-lab' ? '#FACC15' : '#F59E0B';
+  roundRect(ctx, cx - 98, topY + 6, 196, 18, 5);
   ctx.fill();
   ctx.fillStyle = INK;
-  ctx.font = '700 10px "Chakra Petch", sans-serif';
+  ctx.font = '700 9.5px "Chakra Petch", sans-serif';
   ctx.textAlign = 'center';
+  const arenaShort = ARENAS[state.arenaId].name.toUpperCase();
   const headerText = state.suddenDeath
     ? '⚡ SUDDEN DEATH — NEXT POP WINS ⚡'
-    : `HEAD-POP SCOREBOARD • ROUND ${state.round}/${state.maxRounds}`;
+    : `${arenaShort} • R${state.round}/${state.maxRounds}`;
   ctx.fillText(headerText, cx, topY + 18.5);
 
-  // P1 & P2 flip cards
   const cards = [
     {
       x: cx - 88,
@@ -573,7 +781,6 @@ function drawFlipScoreboard(
     const cardH = 52;
     const cardY = topY + 28;
 
-    // Card backing
     ctx.fillStyle = '#F8FAFC';
     roundRect(ctx, card.x, cardY, cardW, cardH, 6);
     ctx.fill();
@@ -581,7 +788,6 @@ function drawFlipScoreboard(
     ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    // Flip animation squeeze when point scored!
     const flipScaleY =
       card.flipMs > 0 ? Math.abs(Math.cos(((520 - card.flipMs) / 520) * Math.PI)) : 1;
     ctx.save();
@@ -592,7 +798,6 @@ function drawFlipScoreboard(
     roundRect(ctx, -cardW / 2 + 3, -cardH / 2 + 3, cardW - 6, cardH - 6, 4);
     ctx.fill();
 
-    // Center hinge crease
     ctx.strokeStyle = 'rgba(0,0,0,0.22)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -607,7 +812,6 @@ function drawFlipScoreboard(
     ctx.fillText(String(card.score), 0, 2);
     ctx.restore();
 
-    // Metal spiral rings on top of flip card
     ctx.strokeStyle = '#94A3B8';
     ctx.lineWidth = 2.4;
     for (const rx of [card.x + 12, card.x + 38]) {
@@ -618,7 +822,6 @@ function drawFlipScoreboard(
     ctx.restore();
   }
 
-  // Center digital round clock
   const secs = Math.ceil(state.roundTimeMs / 1000);
   const lowTime = secs <= 10 && state.phase === 'fighting';
   ctx.fillStyle = '#0F172A';
@@ -649,7 +852,6 @@ function drawFighterOnRing(
   ctx.save();
   ctx.translate(baseX, baseY);
 
-  // Base shadow on tabletop ring
   ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
   ctx.beginPath();
   ctx.ellipse(f.waistLean * 14 * facing, 2, 54, 11, 0, 0, Math.PI * 2);
@@ -657,7 +859,19 @@ function drawFighterOnRing(
 
   drawHydraulicBot(ctx, f, facing, timeMs, 1);
 
-  // Telegraph & Counter status rings right around the bot!
+  // Shimmering resistance shield ring when a bot resists an attack!
+  if (f.resistFlashMs > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(0.85, f.resistFlashMs / 220);
+    ctx.strokeStyle = '#E0F2FE';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(facing * 12, -104, 62 + (260 - f.resistFlashMs) * 0.08, -Math.PI * 0.65, Math.PI * 0.65);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Punch-Out!! telegraph bursts
   if (f.telegraphFlashMs > 0 && f.telegraphKind !== 'none') {
     const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.045);
     const gx = facing * 66;
@@ -679,10 +893,10 @@ function drawFighterOnRing(
     ctx.restore();
   }
 
-  // Counter-open dizzy stars when opponent whiffed or got guard-cracked
+  // Counter-open dizzy stars
   if (f.counterWindowMs > 0 || f.action === 'guard_break') {
     ctx.save();
-    ctx.translate(f.waistLean * 22 * facing, -172);
+    ctx.translate(f.waistLean * 22 * facing, -176);
     for (let i = 0; i < 3; i++) {
       const a = timeMs * 0.01 + (i * Math.PI * 2) / 3;
       const sx = Math.cos(a) * 28;
@@ -701,6 +915,7 @@ export function drawBotPreview(
   headId: BotId,
   timeMs: number,
   facing: 1 | -1 = 1,
+  scale = 0.96,
 ): void {
   const dummy: FighterState = {
     side: facing === 1 ? 0 : 1,
@@ -721,6 +936,7 @@ export function drawBotPreview(
     comboCount: 0,
     comboDecayMs: 0,
     hurtFlashMs: 0,
+    resistFlashMs: 0,
     telegraphFlashMs: 0,
     telegraphKind: 'none',
     waistLean: Math.sin(timeMs * 0.0025) * 0.08,
@@ -733,7 +949,7 @@ export function drawBotPreview(
     bobPhase: timeMs * 0.0055,
     gagTimerMs: 0,
   };
-  drawHydraulicBot(ctx, dummy, facing, timeMs, 1.22);
+  drawHydraulicBot(ctx, dummy, facing, timeMs, scale);
 }
 
 function drawHydraulicBot(
@@ -743,15 +959,13 @@ function drawHydraulicBot(
   timeMs: number,
   scale: number,
 ): void {
-  const chassis = BOT_ROSTER[f.chassisId];
-  const pal = chassis.palette;
+  const pal = BOT_ROSTER[f.chassisId].palette;
   const bob = Math.sin(f.bobPhase) * (f.chassisId === 'kangaroo-bot' ? 5.5 : 2.8);
   const superAura = f.pressure >= 100 || f.action === 'super_windup' || f.action === 'super_active';
 
   ctx.save();
   ctx.scale(facing * scale, scale);
 
-  // Subtle glowing hydraulic overload aura when Super is ready!
   if (superAura) {
     const aPulse = 0.22 + 0.14 * Math.sin(timeMs * 0.018);
     ctx.save();
@@ -763,7 +977,7 @@ function drawHydraulicBot(
     ctx.restore();
   }
 
-  // 1. MOLDED PLASTIC BASE SLIDER (keeps toy grounded on the tabletop ring)
+  // Molded plastic base slider
   ctx.fillStyle = pal.frame;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
@@ -771,12 +985,11 @@ function drawHydraulicBot(
   ctx.fill();
   ctx.stroke();
 
-  // Colored base trim + screw pin
   ctx.fillStyle = pal.primary;
   roundRect(ctx, -38, -11, 76, 8, 3);
   ctx.fill();
 
-  // Kangaroo-Bot's signature mechanical spring tail!
+  // Kangaroo-Bot spring tail
   if (f.chassisId === 'kangaroo-bot') {
     ctx.save();
     ctx.translate(-32, -32);
@@ -795,11 +1008,10 @@ function drawHydraulicBot(
     ctx.restore();
   }
 
-  // 2. ARTICULATED WAIST HYDRAULIC PISTON & LOWER LEGS
+  // Articulated waist & hydraulic piston
   const waistShiftX = f.waistLean * 26;
   const waistAngle = f.waistLean * 0.24;
 
-  // Exposed white mechanical hip linkage + reciprocating hydraulic syringe!
   ctx.fillStyle = pal.frameShade;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.8;
@@ -810,7 +1022,6 @@ function drawHydraulicBot(
   ctx.fill();
   ctx.stroke();
 
-  // Center hydraulic waist cylinder (visibly extends/compresses on dodge & lunge!)
   ctx.save();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.4;
@@ -823,12 +1034,11 @@ function drawHydraulicBot(
   ctx.fillRect(-4.5, -18 - fluidH, 9, fluidH);
   ctx.restore();
 
-  // 3. UPPER TORSO (pivots at waist joint!)
+  // Upper torso
   ctx.save();
   ctx.translate(waistShiftX, -56 + bob);
   ctx.rotate(waistAngle);
 
-  // Back curved clear hydraulic tube running from waist up into the back shoulder
   drawClearHydraulicTube(
     ctx,
     -24,
@@ -847,21 +1057,16 @@ function drawHydraulicBot(
     7.5,
   );
 
-  // Back Arm (Uppercut arm — hangs lower, launches upward on Uppercut/Super!)
   drawArm(ctx, f, 'uppercut', timeMs, superAura);
-
-  // TORSO CHASSIS
   drawTorsoChassis(ctx, f, timeMs);
 
-  // SPRING-HINGE NECK + INTERCHANGEABLE HEAD!
+  // Spring-hinge neck + interchangeable head
   ctx.save();
   ctx.translate(2, -88);
-  // Mechanical hinge pivot at back of neck so head snaps backward like the real toy!
   ctx.translate(-14, 4);
-  ctx.rotate(-f.headTilt * 1.38); // Snaps cleanly ~80 deg backward when popped!
+  ctx.rotate(-f.headTilt * 1.38);
   ctx.translate(14, -4);
 
-  // Visible neck spring coil when tilted back
   ctx.strokeStyle = '#64748B';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
@@ -874,10 +1079,8 @@ function drawHydraulicBot(
   drawInterchangeableHead(ctx, f.headId, f, timeMs);
   ctx.restore();
 
-  // Front Arm (Jab arm — crisp forward piston strike + high block shield!)
   drawArm(ctx, f, 'jab', timeMs, superAura);
 
-  // Hurt flash overlay silhouette tint
   if (f.hurtFlashMs > 0) {
     ctx.save();
     ctx.globalAlpha = Math.min(0.45, f.hurtFlashMs / 240);
@@ -887,8 +1090,8 @@ function drawHydraulicBot(
     ctx.restore();
   }
 
-  ctx.restore(); // end upper torso
-  ctx.restore(); // end bot
+  ctx.restore();
+  ctx.restore();
 }
 
 function drawTorsoChassis(
@@ -898,7 +1101,6 @@ function drawTorsoChassis(
 ): void {
   const pal = BOT_ROSTER[f.chassisId].palette;
 
-  // White snap-fit structural frame
   ctx.fillStyle = pal.frame;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
@@ -906,20 +1108,18 @@ function drawTorsoChassis(
   ctx.fill();
   ctx.stroke();
 
-  // Colored snap-on armor chest plate
   const plateGrad = ctx.createLinearGradient(-26, -82, 28, -10);
   plateGrad.addColorStop(0, pal.primaryLight);
   plateGrad.addColorStop(0.45, pal.primary);
   plateGrad.addColorStop(1, pal.primaryDark);
   ctx.fillStyle = plateGrad;
 
-  if (f.chassisId === 'claw-cruncher') {
-    // Heavy chunky angled carapace
+  if (f.chassisId === 'claw-cruncher' || f.chassisId === 'pressure-king') {
     ctx.beginPath();
     ctx.moveTo(-36, -82);
     ctx.lineTo(36, -82);
-    ctx.lineTo(32, -16);
-    ctx.lineTo(-32, -16);
+    ctx.lineTo(32, -14);
+    ctx.lineTo(-32, -14);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -929,12 +1129,11 @@ function drawTorsoChassis(
     ctx.stroke();
   }
 
-  // Glossy plastic highlight stripe
   ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
   roundRect(ctx, -22, -73, 44, 12, 5);
   ctx.fill();
 
-  // Chest pressure gauge / lab core window!
+  // Chest pressure gauge window
   ctx.fillStyle = '#0F172A';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.2;
@@ -943,7 +1142,6 @@ function drawTorsoChassis(
   ctx.fill();
   ctx.stroke();
 
-  // Glowing fluid level inside chest window
   const pct = Math.max(0.08, f.pressure / 100);
   ctx.save();
   ctx.beginPath();
@@ -953,15 +1151,13 @@ function drawTorsoChassis(
   ctx.fillRect(-10, -46 + 12 - pct * 24, 28, pct * 24 + 2);
   ctx.restore();
 
-  // Gauge needle / glare
   ctx.fillStyle = 'rgba(255,255,255,0.65)';
   ctx.beginPath();
   ctx.arc(0, -51, 3, 0, Math.PI * 2);
   ctx.fill();
 
-  // Bot-specific torso quirk details
+  // Bot-specific chassis details
   if (f.chassisId === 'plunger-pal') {
-    // Silver duct tape X across PVC torso
     ctx.strokeStyle = '#94A3B8';
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -969,16 +1165,28 @@ function drawTorsoChassis(
     ctx.lineTo(24, -30);
     ctx.stroke();
   } else if (f.chassisId === 'toast-o-tron') {
-    // Zip-tie bands
     ctx.strokeStyle = '#1E293B';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(-29, -24);
     ctx.lineTo(29, -24);
     ctx.stroke();
+  } else if (f.chassisId === 'magnet-head') {
+    // Copper electromagnetic coil rings
+    ctx.strokeStyle = '#D97706';
+    ctx.lineWidth = 3;
+    for (const cy of [-24, -18]) {
+      ctx.beginPath();
+      ctx.moveTo(-24, cy);
+      ctx.lineTo(24, cy);
+      ctx.stroke();
+    }
+  } else if (f.chassisId === 'pressure-king') {
+    // Royal crimson sash stripe
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(-26, -24, 52, 8);
   }
 
-  // Screw pins
   ctx.fillStyle = '#CBD5E1';
   for (const [sx, sy] of [
     [-20, -68],
@@ -1002,42 +1210,33 @@ function drawArm(
   const pal = BOT_ROSTER[f.chassisId].palette;
   const isJab = armKind === 'jab';
 
-  // Shoulder anchor
   const shX = isJab ? -4 : 16;
   const shY = isJab ? -66 : -62;
 
-  // Calculate glove target position based on jab / uppercut / guard
   let gx: number;
   let gy: number;
 
   if (isJab) {
-    // Front jab arm
     const baseGx = 46;
     const baseGy = -62;
     const guardGx = 34;
     const guardGy = -96;
-
     gx = baseGx + (guardGx - baseGx) * f.guardRaise + f.armJabExt * 118;
     gy = baseGy + (guardGy - baseGy) * f.guardRaise - f.armJabExt * 18;
   } else {
-    // Back uppercut arm
     const baseGx = 36;
     const baseGy = -34;
     const guardGx = 44;
     const guardGy = -76;
-
     if (f.armUpperExt < 0) {
-      // Winding down low for dramatic Punch-Out!! uppercut coil!
       gx = baseGx + f.armUpperExt * 46;
       gy = baseGy - f.armUpperExt * 52;
     } else {
-      // Exploding forward and upward!
       gx = baseGx + (guardGx - baseGx) * f.guardRaise + f.armUpperExt * 104;
       gy = baseGy + (guardGy - baseGy) * f.guardRaise - f.armUpperExt * 86;
     }
   }
 
-  // Mechanical hydraulic arm linkage (upper arm + piston forearm)
   const midX = (shX + gx) * 0.45 - (isJab ? 6 : 12);
   const midY = (shY + gy) * 0.52 + (isJab ? 16 : 24);
 
@@ -1045,7 +1244,6 @@ function drawArm(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Hydraulic hose along arm
   ctx.strokeStyle = INK;
   ctx.lineWidth = 13;
   ctx.beginPath();
@@ -1054,12 +1252,10 @@ function drawArm(
   ctx.lineTo(gx, gy);
   ctx.stroke();
 
-  // White mechanical arm bar
   ctx.strokeStyle = pal.frame;
   ctx.lineWidth = 8;
   ctx.stroke();
 
-  // Colored hydraulic fluid core strip along forearm piston
   ctx.strokeStyle = superAura && !isJab ? '#FEF08A' : pal.fluid;
   ctx.lineWidth = 3.2;
   ctx.beginPath();
@@ -1067,7 +1263,6 @@ function drawArm(
   ctx.lineTo(gx, gy);
   ctx.stroke();
 
-  // Elbow mechanical joint pin
   ctx.fillStyle = pal.primary;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.4;
@@ -1076,24 +1271,17 @@ function drawArm(
   ctx.fill();
   ctx.stroke();
 
-  // Shoulder pauldrons
   ctx.fillStyle = pal.primary;
   ctx.beginPath();
   ctx.arc(shX, shY, isJab ? 13 : 11, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Chunky boxing glove!
   ctx.save();
   ctx.translate(gx, gy);
-  const punchAngle = isJab
-    ? f.armJabExt * -0.1
-    : f.armUpperExt > 0
-      ? -0.65
-      : 0.25;
+  const punchAngle = isJab ? f.armJabExt * -0.1 : f.armUpperExt > 0 ? -0.65 : 0.25;
   ctx.rotate(punchAngle);
 
-  // Motion swoosh trail on active punches!
   if ((isJab && f.armJabExt > 0.65) || (!isJab && f.armUpperExt > 0.6)) {
     ctx.save();
     ctx.globalAlpha = 0.55;
@@ -1104,7 +1292,6 @@ function drawArm(
     ctx.restore();
   }
 
-  // Super glowing ring around uppercut glove
   if (!isJab && (f.action === 'super_windup' || f.action === 'super_active')) {
     ctx.save();
     ctx.strokeStyle = '#FEF08A';
@@ -1115,7 +1302,6 @@ function drawArm(
     ctx.restore();
   }
 
-  // Wrist cuff
   ctx.fillStyle = pal.frame;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
@@ -1123,7 +1309,6 @@ function drawArm(
   ctx.fill();
   ctx.stroke();
 
-  // Main padded boxing glove
   const gGrad = ctx.createRadialGradient(8, -8, 3, 2, 0, 24);
   gGrad.addColorStop(0, pal.gloveHighlight);
   gGrad.addColorStop(1, pal.glove);
@@ -1133,13 +1318,11 @@ function drawArm(
   ctx.fill();
   ctx.stroke();
 
-  // Thumb lobe
   ctx.beginPath();
   ctx.ellipse(2, -13, 10, 7, -0.25, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Specular toy shine
   ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
   ctx.beginPath();
   ctx.ellipse(10, -7, 7, 3.8, -0.3, 0, Math.PI * 2);
@@ -1165,8 +1348,6 @@ function drawInterchangeableHead(
 
   switch (headId) {
     case 'robo-boxer': {
-      // Iconic Thames & Kosmos Blue Robo-Boxer visor helmet!
-      // Antenna on top (wobbles wildly on head-pop!)
       const antBend = isPopped ? Math.sin(timeMs * 0.04) * 10 : 0;
       ctx.beginPath();
       ctx.moveTo(0, -44);
@@ -1178,7 +1359,6 @@ function drawInterchangeableHead(
       ctx.fill();
       ctx.stroke();
 
-      // Blue dome helmet
       const hGrad = ctx.createLinearGradient(-22, -46, 22, 0);
       hGrad.addColorStop(0, headPal.primaryLight);
       hGrad.addColorStop(0.55, headPal.primary);
@@ -1188,19 +1368,16 @@ function drawInterchangeableHead(
       ctx.fill();
       ctx.stroke();
 
-      // White faceplate jaw guard
       ctx.fillStyle = '#F8FAFC';
       roundRect(ctx, -10, -16, 35, 14, 5);
       ctx.fill();
       ctx.stroke();
 
-      // Sleek dark visor strip
       ctx.fillStyle = '#0F172A';
       roundRect(ctx, -4, -36, 30, 17, 6);
       ctx.fill();
       ctx.stroke();
 
-      // Glowing cyan robo-eyes (turn into X_X when head popped!)
       ctx.fillStyle = isPopped ? '#EF4444' : isHurt ? '#FEF08A' : headPal.eye;
       if (isPopped) {
         ctx.strokeStyle = '#FCA5A5';
@@ -1222,7 +1399,6 @@ function drawInterchangeableHead(
         ctx.fill();
       }
 
-      // Ear bolt
       ctx.fillStyle = headPal.accent;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.5;
@@ -1234,10 +1410,8 @@ function drawInterchangeableHead(
     }
 
     case 'kangaroo-bot': {
-      // Iconic Thames & Kosmos Orange Kangaroo-Bot mechanical head!
       const earFlop = isPopped ? Math.sin(timeMs * 0.035) * 0.55 - 0.5 : Math.sin(f.bobPhase) * 0.1;
 
-      // Back mechanical kangaroo ear
       ctx.save();
       ctx.translate(-12, -40);
       ctx.rotate(-0.45 + earFlop);
@@ -1247,7 +1421,6 @@ function drawInterchangeableHead(
       ctx.stroke();
       ctx.restore();
 
-      // Main orange robo-kangaroo cranium + snout
       const kGrad = ctx.createLinearGradient(-22, -46, 34, 0);
       kGrad.addColorStop(0, headPal.primaryLight);
       kGrad.addColorStop(0.6, headPal.primary);
@@ -1264,7 +1437,6 @@ function drawInterchangeableHead(
       ctx.fill();
       ctx.stroke();
 
-      // White snout stripe & nose tip
       ctx.fillStyle = '#F8FAFC';
       roundRect(ctx, 14, -22, 18, 13, 4);
       ctx.fill();
@@ -1274,7 +1446,6 @@ function drawInterchangeableHead(
       ctx.arc(32, -21, 4.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Front mechanical kangaroo ear
       ctx.save();
       ctx.translate(-3, -42);
       ctx.rotate(-0.18 + earFlop);
@@ -1287,7 +1458,6 @@ function drawInterchangeableHead(
       ctx.fill();
       ctx.restore();
 
-      // Determined mechanical eye visor
       ctx.fillStyle = '#1E293B';
       roundRect(ctx, 0, -34, 18, 13, 4);
       ctx.fill();
@@ -1311,10 +1481,8 @@ function drawInterchangeableHead(
     }
 
     case 'toast-o-tron': {
-      // Chrome 2-slice toaster head — toast slices pop up when stunned or popped!
       const toastRise = isPopped ? 26 : f.gagTimerMs > 0 ? 16 : 5 + Math.sin(f.bobPhase) * 2;
 
-      // Golden toast slices sticking out top!
       ctx.fillStyle = '#D97706';
       roundRect(ctx, -14, -48 - toastRise, 26, 26, 6);
       ctx.fill();
@@ -1323,7 +1491,6 @@ function drawInterchangeableHead(
       roundRect(ctx, -10, -44 - toastRise, 18, 18, 3);
       ctx.fill();
 
-      // Shiny chrome toaster body
       const tGrad = ctx.createLinearGradient(-26, -46, 26, 0);
       tGrad.addColorStop(0, '#F8FAFC');
       tGrad.addColorStop(0.45, '#CBD5E1');
@@ -1334,12 +1501,10 @@ function drawInterchangeableHead(
       ctx.fill();
       ctx.stroke();
 
-      // Dark top toast slot
       ctx.fillStyle = '#1E293B';
       roundRect(ctx, -18, -44, 34, 5, 2);
       ctx.fill();
 
-      // Goofy grumpy toaster eyes & heating-element grill mouth
       ctx.fillStyle = '#0F172A';
       ctx.beginPath();
       ctx.arc(2, -26, 6, 0, Math.PI * 2);
@@ -1351,7 +1516,6 @@ function drawInterchangeableHead(
       ctx.arc(18, -26, 3, 0, Math.PI * 2);
       ctx.fill();
 
-      // Browning dial on side
       ctx.fillStyle = '#65A30D';
       ctx.beginPath();
       ctx.arc(-14, -15, 6.5, 0, Math.PI * 2);
@@ -1361,18 +1525,15 @@ function drawInterchangeableHead(
     }
 
     case 'plunger-pal': {
-      // Wooden handle sticking out top of a red rubber sink plunger head!
       const wobble = isPopped ? Math.sin(timeMs * 0.045) * 0.35 : 0;
       ctx.save();
       ctx.rotate(wobble);
 
-      // Wooden plunger handle
       ctx.fillStyle = '#D99B58';
       roundRect(ctx, -6, -74, 12, 34, 5);
       ctx.fill();
       ctx.stroke();
 
-      // Red rubber suction dome!
       const pGrad = ctx.createRadialGradient(-6, -34, 4, 0, -22, 30);
       pGrad.addColorStop(0, '#F87171');
       pGrad.addColorStop(0.65, '#DC2626');
@@ -1386,13 +1547,11 @@ function drawInterchangeableHead(
       ctx.fill();
       ctx.stroke();
 
-      // Rubber suction rim flare
       ctx.fillStyle = '#B91C1C';
       roundRect(ctx, -30, -9, 60, 9, 4);
       ctx.fill();
       ctx.stroke();
 
-      // Stuck-on googly angry eyes!
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
       ctx.arc(4, -24, 8, 0, Math.PI * 2);
@@ -1406,7 +1565,6 @@ function drawInterchangeableHead(
       ctx.arc(19 + pupilOff, -24, 2.8, 0, Math.PI * 2);
       ctx.fill();
 
-      // Angry taped-on eyebrows
       ctx.strokeStyle = INK;
       ctx.lineWidth = 3.2;
       ctx.beginPath();
@@ -1415,18 +1573,149 @@ function drawInterchangeableHead(
       ctx.moveTo(26, -34);
       ctx.lineTo(14, -30);
       ctx.stroke();
-
       ctx.restore();
       break;
     }
 
+    case 'sponge-slinger': {
+      // Bright yellow scrub sponge with green scouring strip & soapy foam suds!
+      const squish = isPopped ? 0.85 : 1 + Math.sin(f.bobPhase) * 0.04;
+      ctx.save();
+      ctx.scale(1 / squish, squish);
+
+      // Soapy foam bubbles bubbling out the top
+      const sudsLift = isPopped ? 10 : Math.sin(timeMs * 0.008) * 3;
+      ctx.fillStyle = '#E0F2FE';
+      for (const [bx, by, br] of [
+        [-14, -52 - sudsLift, 9],
+        [0, -56 - sudsLift, 11],
+        [15, -51 - sudsLift, 8],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Main yellow sponge body
+      ctx.fillStyle = '#FACC15';
+      roundRect(ctx, -26, -46, 52, 44, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Green scouring pad top bar
+      ctx.fillStyle = '#15803D';
+      roundRect(ctx, -26, -48, 52, 11, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Sponge pores
+      ctx.fillStyle = '#CA8A04';
+      for (const [px, py, pr] of [
+        [-16, -28, 3.5],
+        [-12, -13, 2.8],
+        [18, -11, 3.2],
+        [-2, -10, 2.4],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Determined sudsy eyes
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(3, -24, 7.5, 0, Math.PI * 2);
+      ctx.arc(18, -24, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.arc(5, -24, 3.2, 0, Math.PI * 2);
+      ctx.arc(20, -24, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+
+    case 'blender-bruiser': {
+      // Clear glass blender pitcher filled with swirling berry smoothie + spinning steel blades!
+      const lidPop = isPopped ? 22 : f.gagTimerMs > 0 ? 10 : 0;
+
+      // Pitcher handle on back
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(-22, -26, 12, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.stroke();
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Glass pitcher body
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-22, -46);
+      ctx.lineTo(26, -46);
+      ctx.lineTo(21, -2);
+      ctx.lineTo(-19, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Sloshing purple-pink berry smoothie inside!
+      const slosh = Math.sin(timeMs * 0.015) * 4;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-19, -32 + slosh);
+      ctx.quadraticCurveTo(3, -38 - slosh, 23, -30 + slosh);
+      ctx.lineTo(19, -5);
+      ctx.lineTo(-16, -5);
+      ctx.closePath();
+      ctx.fillStyle = '#C026D3';
+      ctx.fill();
+      ctx.restore();
+
+      // Spinning stainless blades near base
+      ctx.save();
+      ctx.translate(2, -13);
+      ctx.rotate(timeMs * 0.025);
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-11, 0);
+      ctx.lineTo(11, 0);
+      ctx.stroke();
+      ctx.restore();
+
+      // Glowing yellow visor eyes on glass front
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, -2, -32, 24, 13, 4);
+      ctx.fill();
+      ctx.fillStyle = isPopped ? '#EF4444' : '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(5, -25.5, 3.6, 0, Math.PI * 2);
+      ctx.arc(16, -25.5, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Black rubber blender lid (pops upward on hit/pop!)
+      ctx.fillStyle = '#1E293B';
+      roundRect(ctx, -26, -55 - lidPop, 54, 11, 4);
+      ctx.fill();
+      ctx.stroke();
+      roundRect(ctx, -9, -62 - lidPop, 20, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
     case 'claw-cruncher': {
-      // Heavyweight crimson crab-visor mech helmet with snapping wrench-claw antennae!
       const snap = isPopped
         ? 0.45 + Math.sin(timeMs * 0.04) * 0.35
         : Math.abs(Math.sin(f.bobPhase * 1.3)) * 0.25;
 
-      // Twin snapping claw-antennae on top
       for (const dir of [-1, 1]) {
         ctx.save();
         ctx.translate(dir * 12, -44);
@@ -1441,7 +1730,6 @@ function drawInterchangeableHead(
         ctx.restore();
       }
 
-      // Armored crimson helmet
       const cGrad = ctx.createLinearGradient(-26, -46, 26, 0);
       cGrad.addColorStop(0, headPal.primaryLight);
       cGrad.addColorStop(0.55, headPal.primary);
@@ -1458,13 +1746,11 @@ function drawInterchangeableHead(
       ctx.fill();
       ctx.stroke();
 
-      // Heavy steel jaw vent
       ctx.fillStyle = '#475569';
       roundRect(ctx, -4, -16, 28, 12, 3);
       ctx.fill();
       ctx.stroke();
 
-      // Glowing yellow crab-visor eyes
       ctx.fillStyle = '#0F172A';
       roundRect(ctx, -4, -36, 30, 15, 4);
       ctx.fill();
@@ -1474,6 +1760,130 @@ function drawInterchangeableHead(
       ctx.arc(5, -28.5, 4.5, 0, Math.PI * 2);
       ctx.arc(18, -28.5, 4.5, 0, Math.PI * 2);
       ctx.fill();
+      break;
+    }
+
+    case 'magnet-head': {
+      // Giant red-and-silver horseshoe magnet with crackling electric arc between the poles!
+      // Outer red horseshoe U-shape
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.moveTo(-26, -54);
+      ctx.lineTo(-10, -54);
+      ctx.lineTo(-10, -24);
+      ctx.arc(2, -24, 12, Math.PI, 0, true);
+      ctx.lineTo(14, -54);
+      ctx.lineTo(30, -54);
+      ctx.lineTo(30, -22);
+      ctx.arc(2, -22, 28, 0, Math.PI, false);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Gleaming silver magnet tips (N / S poles)
+      ctx.fillStyle = '#E2E8F0';
+      roundRect(ctx, -26, -62, 16, 14, 3);
+      ctx.fill();
+      ctx.stroke();
+      roundRect(ctx, 14, -62, 16, 14, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Crackling electric cyan arc jumping across top gap!
+      if (!isPopped || Math.sin(timeMs * 0.05) > 0) {
+        const zig = Math.sin(timeMs * 0.04) * 5;
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-10, -56);
+        ctx.lineTo(-2, -62 + zig);
+        ctx.lineTo(6, -50 - zig);
+        ctx.lineTo(14, -56);
+        ctx.stroke();
+      }
+
+      // Glowing visor eyes embedded in magnet curve
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, -10, -22, 26, 13, 5);
+      ctx.fill();
+      ctx.fillStyle = isPopped ? '#EF4444' : '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(-2, -15.5, 3.8, 0, Math.PI * 2);
+      ctx.arc(9, -15.5, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'pressure-king': {
+      // Ornate golden-brass pressure-cooker head + royal crown + red whistling relief valve!
+      // Whistling valve stem on top
+      const valveLift = isPopped ? 12 : Math.abs(Math.sin(timeMs * 0.02)) * 3;
+      ctx.fillStyle = '#DC2626';
+      roundRect(ctx, -6, -72 - valveLift, 14, 15, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Golden royal crown
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.moveTo(-20, -44);
+      ctx.lineTo(-24, -62);
+      ctx.lineTo(-10, -52);
+      ctx.lineTo(2, -66);
+      ctx.lineTo(14, -52);
+      ctx.lineTo(26, -62);
+      ctx.lineTo(22, -44);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Heavy brass dome helmet
+      const bGrad = ctx.createLinearGradient(-26, -46, 26, 0);
+      bGrad.addColorStop(0, '#FEF08A');
+      bGrad.addColorStop(0.5, '#D97706');
+      bGrad.addColorStop(1, '#78350F');
+      ctx.fillStyle = bGrad;
+      roundRect(ctx, -26, -46, 54, 44, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      // Crimson royal brow band
+      ctx.fillStyle = '#B91C1C';
+      roundRect(ctx, -26, -42, 54, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing menacing red monarch eyes
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, -4, -31, 30, 14, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPopped ? '#FEF08A' : '#EF4444';
+      ctx.beginPath();
+      ctx.moveTo(2, -28);
+      ctx.lineTo(12, -24);
+      ctx.lineTo(2, -20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(23, -28);
+      ctx.lineTo(14, -24);
+      ctx.lineTo(23, -20);
+      ctx.closePath();
+      ctx.fill();
+
+      // Mini side pressure gauge
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.arc(-15, -20, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#DC2626';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-15, -20);
+      ctx.lineTo(-11, -24);
+      ctx.stroke();
       break;
     }
   }
@@ -1518,7 +1928,6 @@ function drawParticles(ctx: CanvasRenderingContext2D, state: MatchState): void {
     ctx.rotate(p.rotation);
 
     if (p.kind === 'toast') {
-      // Flying slice of buttered toast!
       ctx.fillStyle = '#B45309';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2;
@@ -1530,6 +1939,27 @@ function drawParticles(ctx: CanvasRenderingContext2D, state: MatchState): void {
       ctx.fill();
       ctx.fillStyle = '#FACC15';
       ctx.fillRect(-4, -4, 8, 8);
+    } else if (p.kind === 'bubble') {
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-p.size * 0.3, -p.size * 0.3, p.size * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 'bolt') {
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-p.size, -3);
+      ctx.lineTo(-2, 4);
+      ctx.lineTo(2, -4);
+      ctx.lineTo(p.size, 3);
+      ctx.stroke();
     } else if (p.kind === 'star') {
       drawStarburst(ctx, 0, 0, p.size, p.size * 0.45, 5, p.color, INK);
     } else if (p.kind === 'droplet') {
@@ -1593,53 +2023,40 @@ function drawHud(
   timeMs: number,
   activeKeys?: { p1: Record<string, boolean>; p2: Record<string, boolean> },
 ): void {
-  drawFighterHudPanel(ctx, state.fighters[0], 20, 14, false, timeMs);
-  drawFighterHudPanel(ctx, state.fighters[1], CANVAS_W - 352, 14, true, timeMs);
+  drawFighterHudPanel(ctx, state.fighters[0], 18, 12, false, timeMs);
+  drawFighterHudPanel(ctx, state.fighters[1], CANVAS_W - 356, 12, true, timeMs);
 
-  // Subtle bottom control legend ribbon
   ctx.save();
   ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
   roundRect(ctx, 18, CANVAS_H - 36, 405, 28, 8);
   ctx.fill();
-  drawKeyStrip(
-    ctx,
-    28,
-    CANVAS_H - 22,
-    'P1',
-    [
-      { key: 'A', label: 'DODGE', active: Boolean(activeKeys?.p1.dodge) },
-      { key: 'S', label: 'BLOCK', active: Boolean(activeKeys?.p1.block) },
-      { key: 'D', label: 'JAB', active: Boolean(activeKeys?.p1.jab) },
-      {
-        key: 'W',
-        label: state.fighters[0].pressure >= 100 ? 'SUPER!' : 'UPPER',
-        active: Boolean(activeKeys?.p1.uppercut),
-        highlight: state.fighters[0].pressure >= 100,
-      },
-    ],
-  );
+  drawKeyStrip(ctx, 28, CANVAS_H - 22, 'P1', [
+    { key: 'A', label: 'DODGE', active: Boolean(activeKeys?.p1.dodge) },
+    { key: 'S', label: 'BLOCK', active: Boolean(activeKeys?.p1.block) },
+    { key: 'D', label: 'JAB', active: Boolean(activeKeys?.p1.jab) },
+    {
+      key: 'W',
+      label: state.fighters[0].pressure >= 100 ? 'SUPER!' : 'UPPER',
+      active: Boolean(activeKeys?.p1.uppercut),
+      highlight: state.fighters[0].pressure >= 100,
+    },
+  ]);
 
   if (state.mode === 'versus') {
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
     roundRect(ctx, CANVAS_W - 423, CANVAS_H - 36, 405, 28, 8);
     ctx.fill();
-    drawKeyStrip(
-      ctx,
-      CANVAS_W - 413,
-      CANVAS_H - 22,
-      'P2',
-      [
-        { key: '→', label: 'DODGE', active: Boolean(activeKeys?.p2.dodge) },
-        { key: '↓', label: 'BLOCK', active: Boolean(activeKeys?.p2.block) },
-        { key: '←', label: 'JAB', active: Boolean(activeKeys?.p2.jab) },
-        {
-          key: '↑',
-          label: state.fighters[1].pressure >= 100 ? 'SUPER!' : 'UPPER',
-          active: Boolean(activeKeys?.p2.uppercut),
-          highlight: state.fighters[1].pressure >= 100,
-        },
-      ],
-    );
+    drawKeyStrip(ctx, CANVAS_W - 413, CANVAS_H - 22, 'P2', [
+      { key: '→', label: 'DODGE', active: Boolean(activeKeys?.p2.dodge) },
+      { key: '↓', label: 'BLOCK', active: Boolean(activeKeys?.p2.block) },
+      { key: '←', label: 'JAB', active: Boolean(activeKeys?.p2.jab) },
+      {
+        key: '↑',
+        label: state.fighters[1].pressure >= 100 ? 'SUPER!' : 'UPPER',
+        active: Boolean(activeKeys?.p2.uppercut),
+        highlight: state.fighters[1].pressure >= 100,
+      },
+    ]);
   } else {
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
     roundRect(ctx, CANVAS_W - 314, CANVAS_H - 36, 296, 28, 8);
@@ -1669,11 +2086,7 @@ function drawKeyStrip(
 
   let cursor = x + 28;
   for (const item of items) {
-    ctx.fillStyle = item.active
-      ? '#38BDF8'
-      : item.highlight
-        ? '#FACC15'
-        : '#334155';
+    ctx.fillStyle = item.active ? '#38BDF8' : item.highlight ? '#FACC15' : '#334155';
     roundRect(ctx, cursor, cy - 9, 22, 18, 4);
     ctx.fill();
     ctx.fillStyle = item.active || item.highlight ? INK : '#F8FAFC';
@@ -1696,23 +2109,21 @@ function drawFighterHudPanel(
   alignRight: boolean,
   timeMs: number,
 ): void {
-  const w = 332;
-  const h = 68;
+  const w = 338;
+  const h = 82;
   const chassis = BOT_ROSTER[f.chassisId];
   const head = BOT_ROSTER[f.headId];
   const pal = chassis.palette;
 
   ctx.save();
 
-  // Backing plate
-  ctx.fillStyle = 'rgba(24, 34, 48, 0.9)';
+  ctx.fillStyle = 'rgba(24, 34, 48, 0.92)';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.5;
   roundRect(ctx, x, y, w, h, 10);
   ctx.fill();
   ctx.stroke();
 
-  // Name & optional head-swap label
   const nameText =
     f.headId === f.chassisId
       ? chassis.name.toUpperCase()
@@ -1722,11 +2133,11 @@ function drawFighterHudPanel(
   ctx.font = '700 13px "Chakra Petch", sans-serif';
   ctx.textAlign = alignRight ? 'right' : 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText(nameText, alignRight ? x + w - 12 : x + 12, y + 7);
+  ctx.fillText(nameText, alignRight ? x + w - 12 : x + 12, y + 6);
 
   // Chassis HP bar
   const barX = x + 12;
-  const barY = y + 26;
+  const barY = y + 24;
   const barW = w - 24;
   const barH = 16;
   const hpPct = Math.max(0, Math.min(1, f.hp / f.maxHp));
@@ -1753,7 +2164,7 @@ function drawFighterHudPanel(
   ctx.fillText(`CHASSIS HP ${Math.ceil(f.hp)}/${f.maxHp}`, barX + barW / 2, barY + barH / 2 + 0.5);
 
   // Hydraulic Pressure Gauge
-  const pBarY = y + 47;
+  const pBarY = y + 44;
   const pBarH = 14;
   const pPct = Math.max(0, Math.min(1, f.pressure / 100));
   const superReady = f.pressure >= 100;
@@ -1764,8 +2175,7 @@ function drawFighterHudPanel(
 
   const pFillW = Math.max(0, (barW - 4) * pPct);
   const pFillX = alignRight ? barX + barW - 2 - pFillW : barX + 2;
-  ctx.fillStyle =
-    superReady && Math.sin(timeMs * 0.022) > 0 ? '#FACC15' : pal.fluid;
+  ctx.fillStyle = superReady && Math.sin(timeMs * 0.022) > 0 ? '#FACC15' : pal.fluid;
   if (pFillW > 0) {
     roundRect(ctx, pFillX, pBarY + 2, pFillW, pBarH - 4, 3);
     ctx.fill();
@@ -1786,6 +2196,16 @@ function drawFighterHudPanel(
     ctx.fillText(pLabel, barX + barW / 2, pBarY + pBarH / 2 + 0.5);
   }
 
+  // Compact specialty trait strip right inside HUD card!
+  ctx.font = '700 8.8px "Chakra Petch", sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#7DD3FC';
+  ctx.fillText(`🛡 ${chassis.trait.strongAgainst.toUpperCase()}`, barX + 2, y + 70, barW * 0.48);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FDE047';
+  ctx.fillText(`⚡ ${chassis.trait.weakAgainst.toUpperCase()}`, barX + barW - 2, y + 70, barW * 0.48);
+
   ctx.restore();
 }
 
@@ -1803,7 +2223,7 @@ function drawCenterBanner(
   ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.strokeStyle = '#F59E0B';
   ctx.lineWidth = 4;
-  roundRect(ctx, -230, -54, 460, subtitle ? 108 : 82, 16);
+  roundRect(ctx, -240, -54, 480, subtitle ? 108 : 82, 16);
   ctx.fill();
   ctx.stroke();
 
