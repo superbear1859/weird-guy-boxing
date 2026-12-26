@@ -546,8 +546,8 @@ function drawHydraulicController(
   ctx.fill();
   ctx.stroke();
 
-  const jabPush = fighter.armJabExt > 0.1 ? 8 : 0;
-  const upperPush = fighter.armUpperExt > 0.1 ? 10 : 0;
+  const jabPush = fighter.armJabExt > 0.1 || fighter.armHookExt > 0.1 ? 8 : 0;
+  const upperPush = fighter.armUpperExt > 0.1 || Math.abs(fighter.armHammerExt) > 0.1 ? 10 : 0;
   const dodgePush = fighter.waistLean < -0.3 ? 8 : 0;
 
   const plungers = [
@@ -871,15 +871,34 @@ function drawFighterOnRing(
     ctx.restore();
   }
 
-  // Punch-Out!! telegraph bursts
+  // Punch-Out!! telegraph bursts (distinct visual cues per attack height & type!)
   if (f.telegraphFlashMs > 0 && f.telegraphKind !== 'none') {
     const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.045);
-    const gx = facing * 66;
-    const gy = f.telegraphKind === 'jab' ? -115 : -82;
+    const gx =
+      f.telegraphKind === 'hammer'
+        ? facing * 24
+        : f.telegraphKind === 'hook'
+          ? facing * 64
+          : facing * 66;
+    const gy =
+      f.telegraphKind === 'hammer'
+        ? -162
+        : f.telegraphKind === 'hook'
+          ? -46
+          : f.telegraphKind === 'jab' || f.telegraphKind === 'flurry'
+            ? -115
+            : -82;
     ctx.save();
     ctx.translate(gx, gy);
     if (f.telegraphKind === 'super') {
       drawStarburst(ctx, 0, 0, 34 + pulse * 10, 16, 10, '#FEF08A', '#F97316');
+    } else if (f.telegraphKind === 'hammer') {
+      drawStarburst(ctx, 0, 0, 30 + pulse * 8, 14, 9, '#E9D5FF', '#7C3AED');
+      ctx.fillStyle = '#4C1D95';
+      ctx.font = '700 17px "Bungee", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!!', 0, 1);
     } else if (f.telegraphKind === 'uppercut') {
       drawStarburst(ctx, 0, 0, 24 + pulse * 7, 11, 8, '#FCA5A5', '#DC2626');
       ctx.fillStyle = '#FFFFFF';
@@ -887,9 +906,36 @@ function drawFighterOnRing(
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('!', 0, 1);
+    } else if (f.telegraphKind === 'hook') {
+      drawStarburst(ctx, 0, 0, 22 + pulse * 6, 10, 7, '#5EEAD4', '#0F766E');
+      ctx.fillStyle = '#042F2E';
+      ctx.font = '700 13px "Chakra Petch", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LOW', 0, 0.5);
+    } else if (f.telegraphKind === 'flurry') {
+      drawStarburst(ctx, 0, 0, 24 + pulse * 6, 10, 8, '#7DD3FC', '#0284C7');
+      ctx.fillStyle = '#0C4A6E';
+      ctx.font = '700 13px "Bungee", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('3x', 0, 1);
     } else {
       drawStarburst(ctx, 0, 0, 16 + pulse * 4, 7, 6, '#FEF08A', '#EAB308');
     }
+    ctx.restore();
+  }
+
+  // Glowing cyan Piston-Flurry-Ready indicator right after a Perfect Dodge!
+  if (f.perfectDodgeTimerMs > 0 && !f.isAi) {
+    const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.032);
+    ctx.save();
+    ctx.globalAlpha = 0.55 + pulse * 0.35;
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(f.waistLean * 18 * facing, -98, 56 + pulse * 6, 76 + pulse * 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -930,6 +976,8 @@ export function drawBotPreview(
     actionTimerMs: 0,
     actionDurationMs: 0,
     actionHitApplied: false,
+    flurryHitsApplied: 0,
+    flurryStep: 0,
     dodgeCooldownMs: 0,
     perfectDodgeTimerMs: 0,
     counterWindowMs: 0,
@@ -942,7 +990,9 @@ export function drawBotPreview(
     waistLean: Math.sin(timeMs * 0.0025) * 0.08,
     guardRaise: 0,
     armJabExt: 0,
+    armHookExt: 0,
     armUpperExt: 0,
+    armHammerExt: 0,
     headTilt: 0,
     headSpringVel: 0,
     fluidPulse: 0.3,
@@ -962,15 +1012,17 @@ function drawHydraulicBot(
   const pal = BOT_ROSTER[f.chassisId].palette;
   const bob = Math.sin(f.bobPhase) * (f.chassisId === 'kangaroo-bot' ? 5.5 : 2.8);
   const superAura = f.pressure >= 100 || f.action === 'super_windup' || f.action === 'super_active';
+  const flurryAura = f.action === 'flurry_windup' || f.action === 'flurry_active';
+  const hammerAura = f.action === 'hammer_windup' || f.action === 'hammer_active';
 
   ctx.save();
   ctx.scale(facing * scale, scale);
 
-  if (superAura) {
+  if (superAura || flurryAura || hammerAura) {
     const aPulse = 0.22 + 0.14 * Math.sin(timeMs * 0.018);
     ctx.save();
     ctx.globalAlpha = aPulse;
-    ctx.fillStyle = pal.fluidGlow;
+    ctx.fillStyle = flurryAura ? '#38BDF8' : hammerAura ? '#C084FC' : pal.fluidGlow;
     ctx.beginPath();
     ctx.ellipse(0, -96, 68, 92, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -1011,6 +1063,7 @@ function drawHydraulicBot(
   // Articulated waist & hydraulic piston
   const waistShiftX = f.waistLean * 26;
   const waistAngle = f.waistLean * 0.24;
+  const hookDip = Math.min(1, Math.abs(f.armHookExt)) * 12;
 
   ctx.fillStyle = pal.frameShade;
   ctx.strokeStyle = INK;
@@ -1034,9 +1087,9 @@ function drawHydraulicBot(
   ctx.fillRect(-4.5, -18 - fluidH, 9, fluidH);
   ctx.restore();
 
-  // Upper torso
+  // Upper torso (dips down during low Body Hook!)
   ctx.save();
-  ctx.translate(waistShiftX, -56 + bob);
+  ctx.translate(waistShiftX, -56 + bob + hookDip);
   ctx.rotate(waistAngle);
 
   drawClearHydraulicTube(
@@ -1215,14 +1268,56 @@ function drawArm(
 
   let gx: number;
   let gy: number;
+  let punchAngle: number;
 
-  if (isJab) {
+  const hammerAbs = Math.abs(f.armHammerExt);
+  const hookAbs = Math.abs(f.armHookExt);
+  const isFlurry = f.action === 'flurry_active' || f.action === 'flurry_windup';
+
+  if (hammerAbs > 0.04) {
+    // Two-fisted Overhead Hammer Slam: BOTH arms rise high overhead, then crash violently downward!
+    const offsetX = isJab ? -6 : 6;
+    const offsetY = isJab ? 4 : -4;
+    if (f.armHammerExt < 0) {
+      // Windup: both gloves raised high above head
+      const t = Math.min(1, -f.armHammerExt);
+      const baseGx = isJab ? 46 : 36;
+      const baseGy = isJab ? -62 : -34;
+      gx = baseGx + (14 + offsetX - baseGx) * t;
+      gy = baseGy + (-148 + offsetY - baseGy) * t;
+      punchAngle = -1.25 * t;
+    } else {
+      // Active smash: both fists slam down onto opponent!
+      const t = Math.min(1.2, f.armHammerExt);
+      const baseGx = isJab ? 46 : 36;
+      const baseGy = isJab ? -62 : -34;
+      gx = baseGx + (146 + offsetX - baseGx) * Math.min(1, t);
+      gy = baseGy + (-48 + offsetY - baseGy) * Math.min(1, t);
+      punchAngle = 0.65 * Math.min(1, t);
+    }
+  } else if (isJab && hookAbs > 0.04) {
+    // Low sweeping Body Hook targeting opponent's waist hydraulic cylinder!
+    const baseGx = 46;
+    const baseGy = -62;
+    if (f.armHookExt < 0) {
+      const t = Math.min(1, -f.armHookExt);
+      gx = baseGx - 32 * t;
+      gy = baseGy + 46 * t;
+      punchAngle = 0.35 * t;
+    } else {
+      const t = Math.min(1.2, f.armHookExt);
+      gx = baseGx + 114 * t;
+      gy = baseGy + 42 * Math.min(1, t);
+      punchAngle = 0.14;
+    }
+  } else if (isJab) {
     const baseGx = 46;
     const baseGy = -62;
     const guardGx = 34;
     const guardGy = -96;
     gx = baseGx + (guardGx - baseGx) * f.guardRaise + f.armJabExt * 118;
     gy = baseGy + (guardGy - baseGy) * f.guardRaise - f.armJabExt * 18;
+    punchAngle = f.armJabExt * -0.1;
   } else {
     const baseGx = 36;
     const baseGy = -34;
@@ -1235,14 +1330,42 @@ function drawArm(
       gx = baseGx + (guardGx - baseGx) * f.guardRaise + f.armUpperExt * 104;
       gy = baseGy + (guardGy - baseGy) * f.guardRaise - f.armUpperExt * 86;
     }
+    punchAngle = f.armUpperExt > 0 ? -0.65 : 0.25;
   }
 
+  const elbowLift = hammerAbs > 0.04 && f.armHammerExt < 0 ? -18 : isJab ? 16 : 24;
   const midX = (shX + gx) * 0.45 - (isJab ? 6 : 12);
-  const midY = (shY + gy) * 0.52 + (isJab ? 16 : 24);
+  const midY = (shY + gy) * 0.52 + elbowLift;
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+
+  // Bold sweeping overhead arc trail on active Hammer Slam!
+  if (isJab && f.armHammerExt > 0.55) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.72)';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.arc(46, -68, 108, -Math.PI * 0.65, 0.18);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Low sweeping teal arc trail on active Body Hook!
+  if (isJab && f.armHookExt > 0.55) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(94, 234, 212, 0.72)';
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(28, -14);
+    ctx.quadraticCurveTo(96, 6, gx - 10, gy);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.strokeStyle = INK;
   ctx.lineWidth = 13;
@@ -1256,7 +1379,16 @@ function drawArm(
   ctx.lineWidth = 8;
   ctx.stroke();
 
-  ctx.strokeStyle = superAura && !isJab ? '#FEF08A' : pal.fluid;
+  ctx.strokeStyle =
+    hammerAbs > 0.1
+      ? '#C084FC'
+      : isFlurry
+        ? '#38BDF8'
+        : isJab && hookAbs > 0.1
+          ? '#2DD4BF'
+          : superAura && !isJab
+            ? '#FEF08A'
+            : pal.fluid;
   ctx.lineWidth = 3.2;
   ctx.beginPath();
   ctx.moveTo(midX, midY);
@@ -1279,22 +1411,39 @@ function drawArm(
 
   ctx.save();
   ctx.translate(gx, gy);
-  const punchAngle = isJab ? f.armJabExt * -0.1 : f.armUpperExt > 0 ? -0.65 : 0.25;
   ctx.rotate(punchAngle);
 
-  if ((isJab && f.armJabExt > 0.65) || (!isJab && f.armUpperExt > 0.6)) {
+  const showBlur =
+    (isJab && (f.armJabExt > 0.65 || f.armHookExt > 0.6)) ||
+    (!isJab && f.armUpperExt > 0.6) ||
+    f.armHammerExt > 0.6;
+  if (showBlur) {
     ctx.save();
-    ctx.globalAlpha = 0.55;
-    ctx.fillStyle = superAura && !isJab ? '#FEF08A' : pal.fluidGlow;
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle =
+      f.armHammerExt > 0.6
+        ? '#E9D5FF'
+        : isFlurry
+          ? '#7DD3FC'
+          : isJab && f.armHookExt > 0.6
+            ? '#5EEAD4'
+            : superAura && !isJab
+              ? '#FEF08A'
+              : pal.fluidGlow;
     ctx.beginPath();
-    ctx.ellipse(-28, 4, 34, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(-28, 4, 36, 15, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
-  if (!isJab && (f.action === 'super_windup' || f.action === 'super_active')) {
+  if (
+    (!isJab && (f.action === 'super_windup' || f.action === 'super_active')) ||
+    f.action === 'hammer_windup' ||
+    f.action === 'hammer_active'
+  ) {
     ctx.save();
-    ctx.strokeStyle = '#FEF08A';
+    ctx.strokeStyle =
+      f.action === 'hammer_windup' || f.action === 'hammer_active' ? '#C084FC' : '#FEF08A';
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(4, 0, 27 + Math.sin(timeMs * 0.04) * 4, 0, Math.PI * 2);
@@ -2026,46 +2175,114 @@ function drawHud(
   drawFighterHudPanel(ctx, state.fighters[0], 18, 12, false, timeMs);
   drawFighterHudPanel(ctx, state.fighters[1], CANVAS_W - 356, 12, true, timeMs);
 
-  ctx.save();
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
-  roundRect(ctx, 18, CANVAS_H - 36, 405, 28, 8);
-  ctx.fill();
-  drawKeyStrip(ctx, 28, CANVAS_H - 22, 'P1', [
-    { key: 'A', label: 'DODGE', active: Boolean(activeKeys?.p1.dodge) },
-    { key: 'S', label: 'BLOCK', active: Boolean(activeKeys?.p1.block) },
-    { key: 'D', label: 'JAB', active: Boolean(activeKeys?.p1.jab) },
-    {
-      key: 'W',
-      label: state.fighters[0].pressure >= 100 ? 'SUPER!' : 'UPPER',
-      active: Boolean(activeKeys?.p1.uppercut),
-      highlight: state.fighters[0].pressure >= 100,
-    },
-  ]);
+  const p1FlurryReady = state.fighters[0].perfectDodgeTimerMs > 0;
+  const p1SuperReady = state.fighters[0].pressure >= 100;
+  const p2FlurryReady = state.fighters[1].perfectDodgeTimerMs > 0;
+  const p2SuperReady = state.fighters[1].pressure >= 100;
 
-  if (state.mode === 'versus') {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
-    roundRect(ctx, CANVAS_W - 423, CANVAS_H - 36, 405, 28, 8);
-    ctx.fill();
-    drawKeyStrip(ctx, CANVAS_W - 413, CANVAS_H - 22, 'P2', [
-      { key: '→', label: 'DODGE', active: Boolean(activeKeys?.p2.dodge) },
-      { key: '↓', label: 'BLOCK', active: Boolean(activeKeys?.p2.block) },
-      { key: '←', label: 'JAB', active: Boolean(activeKeys?.p2.jab) },
+  ctx.save();
+  const isVersus = state.mode === 'versus';
+  const p1BoxX = isVersus ? 10 : 12;
+  const p1BoxW = isVersus ? 466 : 508;
+  const p1StepW = isVersus ? 72 : 78;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+  roundRect(ctx, p1BoxX, CANVAS_H - 36, p1BoxW, 28, 8);
+  ctx.fill();
+  drawKeyStrip(
+    ctx,
+    p1BoxX + 8,
+    CANVAS_H - 22,
+    'P1',
+    [
+      { key: 'A', label: 'DODGE', active: Boolean(activeKeys?.p1.dodge) },
+      { key: 'S', label: 'BLOCK', active: Boolean(activeKeys?.p1.block) },
       {
-        key: '↑',
-        label: state.fighters[1].pressure >= 100 ? 'SUPER!' : 'UPPER',
-        active: Boolean(activeKeys?.p2.uppercut),
-        highlight: state.fighters[1].pressure >= 100,
+        key: 'D',
+        label: p1FlurryReady ? 'FLURRY!' : 'JAB',
+        active: Boolean(activeKeys?.p1.jab),
+        highlight: p1FlurryReady,
+        highlightColor: '#38BDF8',
       },
-    ]);
+      {
+        key: 'E',
+        label: 'HOOK',
+        active: Boolean(activeKeys?.p1.hook),
+        accentColor: '#5EEAD4',
+      },
+      {
+        key: 'W',
+        label: p1SuperReady ? 'SUPER!' : 'UPPER',
+        active: Boolean(activeKeys?.p1.uppercut),
+        highlight: p1SuperReady,
+        highlightColor: '#FACC15',
+      },
+      {
+        key: 'Q',
+        label: 'HAMMER',
+        active: Boolean(activeKeys?.p1.hammer),
+        accentColor: '#D8B4FE',
+      },
+    ],
+    p1StepW,
+  );
+
+  if (isVersus) {
+    const p2BoxX = CANVAS_W - 476;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+    roundRect(ctx, p2BoxX, CANVAS_H - 36, 466, 28, 8);
+    ctx.fill();
+    drawKeyStrip(
+      ctx,
+      p2BoxX + 8,
+      CANVAS_H - 22,
+      'P2',
+      [
+        { key: '→', label: 'DODGE', active: Boolean(activeKeys?.p2.dodge) },
+        { key: '↓', label: 'BLOCK', active: Boolean(activeKeys?.p2.block) },
+        {
+          key: '←',
+          label: p2FlurryReady ? 'FLURRY!' : 'JAB',
+          active: Boolean(activeKeys?.p2.jab),
+          highlight: p2FlurryReady,
+          highlightColor: '#38BDF8',
+        },
+        {
+          key: 'U',
+          label: 'HOOK',
+          active: Boolean(activeKeys?.p2.hook),
+          accentColor: '#5EEAD4',
+        },
+        {
+          key: '↑',
+          label: p2SuperReady ? 'SUPER!' : 'UPPER',
+          active: Boolean(activeKeys?.p2.uppercut),
+          highlight: p2SuperReady,
+          highlightColor: '#FACC15',
+        },
+        {
+          key: 'O',
+          label: 'HAMMER',
+          active: Boolean(activeKeys?.p2.hammer),
+          accentColor: '#D8B4FE',
+        },
+      ],
+      72,
+    );
   } else {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    roundRect(ctx, CANVAS_W - 314, CANVAS_H - 36, 296, 28, 8);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    roundRect(ctx, 530, CANVAS_H - 36, 418, 28, 8);
     ctx.fill();
     ctx.fillStyle = '#CBD5E1';
-    ctx.font = '600 11px "Chakra Petch", sans-serif';
+    ctx.font = '700 10.5px "Chakra Petch", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('TIP: ARROW KEYS ALSO WORK IN 1P MODE', CANVAS_W - 166, CANVAS_H - 22);
+    ctx.fillText(
+      '1P: ARROWS + Z HOOK / X HAMMER • PERFECT DODGE + JAB = FLURRY!',
+      739,
+      CANVAS_H - 22,
+      406,
+    );
   }
 
   ctx.restore();
@@ -2076,28 +2293,38 @@ function drawKeyStrip(
   x: number,
   cy: number,
   tag: string,
-  items: Array<{ key: string; label: string; active: boolean; highlight?: boolean }>,
+  items: Array<{
+    key: string;
+    label: string;
+    active: boolean;
+    highlight?: boolean;
+    highlightColor?: string;
+    accentColor?: string;
+  }>,
+  stepW: number,
 ): void {
   ctx.fillStyle = '#F59E0B';
-  ctx.font = '700 11px "Chakra Petch", sans-serif';
+  ctx.font = '700 10.5px "Chakra Petch", sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(tag, x, cy);
 
-  let cursor = x + 28;
+  let cursor = x + 22;
   for (const item of items) {
-    ctx.fillStyle = item.active ? '#38BDF8' : item.highlight ? '#FACC15' : '#334155';
-    roundRect(ctx, cursor, cy - 9, 22, 18, 4);
+    const hiCol = item.highlightColor ?? '#FACC15';
+    ctx.fillStyle = item.active ? '#38BDF8' : item.highlight ? hiCol : '#334155';
+    roundRect(ctx, cursor, cy - 9, 19, 18, 4);
     ctx.fill();
     ctx.fillStyle = item.active || item.highlight ? INK : '#F8FAFC';
-    ctx.font = '700 11px "Chakra Petch", sans-serif';
+    ctx.font = '700 10.5px "Chakra Petch", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(item.key, cursor + 11, cy + 0.5);
+    ctx.fillText(item.key, cursor + 9.5, cy + 0.5);
 
-    ctx.fillStyle = item.highlight ? '#FEF08A' : '#E2E8F0';
+    ctx.fillStyle = item.highlight ? hiCol : item.accentColor ?? '#E2E8F0';
+    ctx.font = '700 10px "Chakra Petch", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(item.label, cursor + 26, cy + 0.5);
-    cursor += 91;
+    ctx.fillText(item.label, cursor + 23, cy + 0.5, stepW - 26);
+    cursor += stepW;
   }
 }
 

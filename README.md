@@ -16,6 +16,13 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
   8. **Pressure-King MK-IX** *(Grand Champion)* — 🛡 Strong vs All Non-Counter Punches • ⚡ Weak vs Perfect Dodge Counters & Hydro-Supers
 
 ## Features
+- **6 Distinct Attack Types**:
+  1. **Jab**: Fast high punch that interrupts windups and chains combos.
+  2. **Body Hook**: Low waist-shot that **bypasses high Block** and **drains opponent Hydraulic Pressure**.
+  3. **Uppercut**: Heavy rising strike that cracks Block and triggers guard-break counters.
+  4. **Overhead Hammer Slam**: Two-fisted **armor-piercing** smash that breaks right through bot resistances and crushes Block.
+  5. **3-Hit Piston Flurry**: Automatically triggers when you press **Jab** immediately after a **Perfect Dodge**!
+  6. **Hydro-Super**: At 100% Hydraulic Pressure, press Uppercut to unleash an instant Head-Pop super strike.
 - **1P Arcade Circuit (3 Levels • 8 Bouts)**: Climb all 8 bouts or click any bout on the Circuit Ladder to jump straight to any level.
 - **2P Local Versus**: All 9 bots, all 9 swappable heads, and all 3 arena venues unlocked right away on a shared keyboard.
 - **Interchangeable Head-Swapper**: Mix and match any of the 9 heads onto any chassis, complete with custom Head-Pop gags and SFX.
@@ -25,9 +32,11 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
 | Action | Player 1 (and 1P Mode) | Player 2 (2P Versus) |
 | --- | --- | --- |
 | **Dodge (Lean Back)** | `A` *(or `←` in 1P)* | `→` or `L` |
-| **Block (Hold Guard)** | `S` *(or `↓` in 1P)* | `↓` or `K` |
-| **Jab (Fast)** | `D` *(or `→` in 1P)* | `←` or `J` |
+| **Block (Hold High)** | `S` *(or `↓` in 1P)* | `↓` or `K` |
+| **Jab / 3-Hit Piston Flurry** | `D` *(or `→` in 1P — Jab right after Perfect Dodge = Flurry!)* | `←` or `J` |
+| **Body Hook (Low • PSI Drain)** | `E` *(or `Z` in 1P)* | `U` or `,` |
 | **Uppercut / Hydro-Super** | `W` *(or `↑` in 1P)* | `↑` or `I` |
+| **Overhead Hammer Slam (Pierce)** | `Q` *(or `X` in 1P)* | `O` or `.` |
 
 ## Development & GitHub Pages
 ```bash

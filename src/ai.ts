@@ -2,7 +2,7 @@ import { BOT_ROSTER } from './roster';
 import type { BotId, FighterInput, FighterState, MatchState } from './types';
 
 interface AiStep {
-  kind: 'wait' | 'block' | 'jab' | 'uppercut' | 'dodge' | 'taunt';
+  kind: 'wait' | 'block' | 'jab' | 'hook' | 'uppercut' | 'hammer' | 'dodge' | 'taunt';
   durationMs: number;
 }
 
@@ -29,7 +29,9 @@ export class PunchOutAI {
   ): FighterInput {
     const input: FighterInput = {
       jabPressed: false,
+      hookPressed: false,
       uppercutPressed: false,
+      hammerPressed: false,
       dodgePressed: false,
       blockHeld: false,
     };
@@ -43,6 +45,23 @@ export class PunchOutAI {
     const intensity = 1 + (match.round - 1) * 0.12 + opp.headPopsScored * 0.08;
 
     this.reactionCooldownMs = Math.max(0, this.reactionCooldownMs - dtMs);
+
+    // If AI just scored a Perfect Dodge, higher-tier bots can launch the 3-Hit Piston Flurry!
+    if (
+      me.perfectDodgeTimerMs > 0 &&
+      (me.action === 'dodge' || me.action === 'idle') &&
+      this.reactionCooldownMs <= 0
+    ) {
+      const flurryChance = diff >= 4 ? 0.72 : diff === 3 ? 0.52 : diff === 2 ? 0.34 : 0.16;
+      if (Math.random() < flurryChance) {
+        input.jabPressed = true;
+        this.reactionCooldownMs = 450;
+        this.queue = [{ kind: 'wait', durationMs: Math.round(420 / intensity) }];
+        this.currentStep = null;
+        return input;
+      }
+      this.reactionCooldownMs = 260;
+    }
 
     if (
       me.action === 'hitstun' ||
@@ -58,22 +77,43 @@ export class PunchOutAI {
 
     if (this.reactionCooldownMs <= 0) {
       const oppJabbing = opp.action === 'jab_windup';
-      const oppHeavy = opp.action === 'uppercut_windup' || opp.action === 'super_windup';
+      const oppHooking = opp.action === 'hook_windup';
+      const oppHeavy =
+        opp.action === 'uppercut_windup' ||
+        opp.action === 'hammer_windup' ||
+        opp.action === 'super_windup';
 
       if (oppHeavy && opp.actionTimerMs > 120) {
-        const dodgeChance = this.getDodgeChance(me.chassisId, diff, opp.action === 'super_windup');
+        const isSuperOrHammer =
+          opp.action === 'super_windup' || opp.action === 'hammer_windup';
+        const dodgeChance = this.getDodgeChance(me.chassisId, diff, isSuperOrHammer);
         if (Math.random() < dodgeChance) {
           input.dodgePressed = true;
-          this.reactionCooldownMs = 500 / intensity;
+          this.reactionCooldownMs = 480 / intensity;
           this.queue = [];
           this.currentStep = null;
           return input;
         }
-        if ((me.chassisId === 'claw-cruncher' || me.chassisId === 'pressure-king') && Math.random() < 0.35) {
+        if (
+          opp.action !== 'hammer_windup' &&
+          (me.chassisId === 'claw-cruncher' || me.chassisId === 'pressure-king') &&
+          Math.random() < 0.3
+        ) {
           input.blockHeld = true;
           return input;
         }
         this.reactionCooldownMs = 360;
+      } else if (oppHooking && opp.actionTimerMs > 95) {
+        // High Block cannot stop a low Body Hook—AI tries to Dodge!
+        const dodgeChance = this.getDodgeChance(me.chassisId, diff, false) * 0.85;
+        if (Math.random() < dodgeChance) {
+          input.dodgePressed = true;
+          this.reactionCooldownMs = 480 / intensity;
+          this.queue = [];
+          this.currentStep = null;
+          return input;
+        }
+        this.reactionCooldownMs = 320;
       } else if (oppJabbing && opp.actionTimerMs > 70) {
         const blockChance = this.getBlockChance(me.chassisId, diff);
         if (Math.random() < blockChance) {
@@ -107,7 +147,9 @@ export class PunchOutAI {
       this.stepTimerMs = 0;
 
       if (this.currentStep.kind === 'jab') input.jabPressed = true;
+      else if (this.currentStep.kind === 'hook') input.hookPressed = true;
       else if (this.currentStep.kind === 'uppercut') input.uppercutPressed = true;
+      else if (this.currentStep.kind === 'hammer') input.hammerPressed = true;
       else if (this.currentStep.kind === 'dodge') input.dodgePressed = true;
     }
 
@@ -125,7 +167,7 @@ export class PunchOutAI {
     return input;
   }
 
-  private getDodgeChance(id: BotId, diff: number, isSuper: boolean): number {
+  private getDodgeChance(id: BotId, diff: number, isHeavy: boolean): number {
     const map: Record<BotId, number> = {
       'toast-o-tron': 0.12,
       'plunger-pal': 0.3,
@@ -137,7 +179,7 @@ export class PunchOutAI {
       'kangaroo-bot': 0.56,
       'pressure-king': 0.54,
     };
-    return Math.min(0.68, map[id] + (isSuper ? 0.06 : 0) + (diff - 1) * 0.02);
+    return Math.min(0.68, map[id] + (isHeavy ? 0.06 : 0) + (diff - 1) * 0.02);
   }
 
   private getBlockChance(id: BotId, diff: number): number {
@@ -159,17 +201,33 @@ export class PunchOutAI {
     const s = (ms: number) => Math.max(115, Math.round(ms / intensity));
     const p = this.patternIndex++;
 
-    if (opp.action === 'block' && id !== 'toast-o-tron' && Math.random() < 0.62) {
+    // Punish a blocking player with low Body Hooks (guard bypass + PSI drain!) or Guard-Cracking Uppercuts/Hammers
+    if (opp.action === 'block' && id !== 'toast-o-tron' && Math.random() < 0.68) {
+      const roll = Math.random();
+      if (roll < 0.5 || opp.pressure >= 65) {
+        return [
+          { kind: 'wait', durationMs: s(200) },
+          { kind: 'hook', durationMs: 120 },
+          { kind: 'wait', durationMs: s(460) },
+        ];
+      }
+      if (roll < 0.8) {
+        return [
+          { kind: 'wait', durationMs: s(230) },
+          { kind: 'uppercut', durationMs: 120 },
+          { kind: 'wait', durationMs: s(500) },
+        ];
+      }
       return [
-        { kind: 'wait', durationMs: s(230) },
-        { kind: 'uppercut', durationMs: 120 },
-        { kind: 'wait', durationMs: s(500) },
+        { kind: 'wait', durationMs: s(240) },
+        { kind: 'hammer', durationMs: 120 },
+        { kind: 'wait', durationMs: s(560) },
       ];
     }
 
     switch (id) {
       case 'toast-o-tron': {
-        const pick = p % 3;
+        const pick = p % 4;
         if (pick === 0) {
           return [
             { kind: 'wait', durationMs: s(640) },
@@ -186,6 +244,13 @@ export class PunchOutAI {
             { kind: 'wait', durationMs: s(740) },
           ];
         }
+        if (pick === 2) {
+          return [
+            { kind: 'wait', durationMs: s(560) },
+            { kind: 'hook', durationMs: 120 },
+            { kind: 'wait', durationMs: s(760) },
+          ];
+        }
         return [
           { kind: 'wait', durationMs: s(560) },
           { kind: 'uppercut', durationMs: 120 },
@@ -200,7 +265,7 @@ export class PunchOutAI {
             { kind: 'wait', durationMs: s(380) },
             { kind: 'jab', durationMs: 120 },
             { kind: 'wait', durationMs: s(220) },
-            { kind: 'jab', durationMs: 120 },
+            { kind: 'hook', durationMs: 120 },
             { kind: 'wait', durationMs: s(540) },
           ];
         }
@@ -216,26 +281,28 @@ export class PunchOutAI {
           return [
             { kind: 'block', durationMs: s(380) },
             { kind: 'jab', durationMs: 120 },
+            { kind: 'wait', durationMs: s(210) },
+            { kind: 'jab', durationMs: 120 },
             { kind: 'wait', durationMs: s(480) },
           ];
         }
         return [
-          { kind: 'wait', durationMs: s(320) },
-          { kind: 'jab', durationMs: 120 },
-          { kind: 'wait', durationMs: s(240) },
+          { kind: 'wait', durationMs: s(340) },
+          { kind: 'hook', durationMs: 120 },
+          { kind: 'wait', durationMs: s(260) },
           { kind: 'uppercut', durationMs: 120 },
           { kind: 'wait', durationMs: s(620) },
         ];
       }
 
       case 'sponge-slinger': {
-        // Patient guard-heavy soaker who baits Supers then throws sneaky 1-2s
+        // Patient guard-heavy soaker who drains your PSI with Body Hooks!
         const pick = p % 4;
         if (pick === 0) {
           return [
             { kind: 'block', durationMs: s(480) },
-            { kind: 'jab', durationMs: 120 },
-            { kind: 'wait', durationMs: s(240) },
+            { kind: 'hook', durationMs: 120 },
+            { kind: 'wait', durationMs: s(260) },
             { kind: 'jab', durationMs: 120 },
             { kind: 'wait', durationMs: s(540) },
           ];
@@ -249,22 +316,22 @@ export class PunchOutAI {
         }
         if (pick === 2) {
           return [
-            { kind: 'block', durationMs: s(520) },
-            { kind: 'uppercut', durationMs: 120 },
-            { kind: 'wait', durationMs: s(580) },
+            { kind: 'block', durationMs: s(500) },
+            { kind: 'hammer', durationMs: 120 },
+            { kind: 'wait', durationMs: s(620) },
           ];
         }
         return [
           { kind: 'wait', durationMs: s(360) },
           { kind: 'jab', durationMs: 120 },
-          { kind: 'wait', durationMs: s(280) },
-          { kind: 'uppercut', durationMs: 120 },
-          { kind: 'wait', durationMs: s(620) },
+          { kind: 'wait', durationMs: s(240) },
+          { kind: 'hook', durationMs: 120 },
+          { kind: 'wait', durationMs: s(580) },
         ];
       }
 
       case 'blender-bruiser': {
-        // Fast spinning "PULSE" flurry combos—gives huge rewards for Perfect Dodging!
+        // Fast spinning "PULSE" flurry combos + low Body Hook mixers!
         const pick = p % 4;
         if (pick === 0) {
           return [
@@ -272,8 +339,8 @@ export class PunchOutAI {
             { kind: 'jab', durationMs: 110 },
             { kind: 'wait', durationMs: s(155) },
             { kind: 'jab', durationMs: 110 },
-            { kind: 'wait', durationMs: s(155) },
-            { kind: 'jab', durationMs: 110 },
+            { kind: 'wait', durationMs: s(170) },
+            { kind: 'hook', durationMs: 110 },
             { kind: 'wait', durationMs: s(540) },
           ];
         }
@@ -288,8 +355,8 @@ export class PunchOutAI {
         if (pick === 2) {
           return [
             { kind: 'wait', durationMs: s(320) },
-            { kind: 'jab', durationMs: 110 },
-            { kind: 'wait', durationMs: s(210) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(220) },
             { kind: 'uppercut', durationMs: 110 },
             { kind: 'wait', durationMs: s(580) },
           ];
@@ -299,47 +366,50 @@ export class PunchOutAI {
           { kind: 'jab', durationMs: 110 },
           { kind: 'wait', durationMs: s(170) },
           { kind: 'jab', durationMs: 110 },
-          { kind: 'wait', durationMs: s(480) },
+          { kind: 'wait', durationMs: s(170) },
+          { kind: 'jab', durationMs: 110 },
+          { kind: 'wait', durationMs: s(520) },
         ];
       }
 
       case 'claw-cruncher': {
+        // Cast-iron heavyweight: signature Overhead Hammer Slams & heavy guard crushes!
         const pick = p % 4;
         if (pick === 0) {
           return [
-            { kind: 'block', durationMs: s(560) },
-            { kind: 'wait', durationMs: s(220) },
-            { kind: 'uppercut', durationMs: 120 },
-            { kind: 'wait', durationMs: s(640) },
+            { kind: 'block', durationMs: s(520) },
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'hammer', durationMs: 120 },
+            { kind: 'wait', durationMs: s(680) },
           ];
         }
         if (pick === 1) {
           return [
             { kind: 'wait', durationMs: s(440) },
             { kind: 'jab', durationMs: 120 },
-            { kind: 'wait', durationMs: s(380) },
+            { kind: 'wait', durationMs: s(320) },
             { kind: 'uppercut', durationMs: 120 },
             { kind: 'wait', durationMs: s(620) },
           ];
         }
         if (pick === 2) {
           return [
-            { kind: 'block', durationMs: s(520) },
-            { kind: 'jab', durationMs: 120 },
-            { kind: 'wait', durationMs: s(460) },
+            { kind: 'block', durationMs: s(480) },
+            { kind: 'hook', durationMs: 120 },
+            { kind: 'wait', durationMs: s(500) },
           ];
         }
         return [
-          { kind: 'wait', durationMs: s(520) },
+          { kind: 'wait', durationMs: s(480) },
           { kind: 'uppercut', durationMs: 120 },
-          { kind: 'wait', durationMs: s(300) },
-          { kind: 'uppercut', durationMs: 120 },
+          { kind: 'wait', durationMs: s(320) },
+          { kind: 'hammer', durationMs: 120 },
           { kind: 'wait', durationMs: s(740) },
         ];
       }
 
       case 'magnet-head': {
-        // Tricky push-pull rhythm: dodges back then snaps forward with electric uppercuts!
+        // Tricky push-pull rhythm: dodges back, drains PSI with Body Hooks, drops Hammer Slams!
         const pick = p % 4;
         if (pick === 0) {
           return [
@@ -347,17 +417,17 @@ export class PunchOutAI {
             { kind: 'wait', durationMs: s(140) },
             { kind: 'jab', durationMs: 110 },
             { kind: 'wait', durationMs: s(210) },
-            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'hook', durationMs: 110 },
             { kind: 'wait', durationMs: s(520) },
           ];
         }
         if (pick === 1) {
           return [
             { kind: 'wait', durationMs: s(320) },
-            { kind: 'uppercut', durationMs: 110 },
-            { kind: 'wait', durationMs: s(230) },
+            { kind: 'hammer', durationMs: 110 },
+            { kind: 'wait', durationMs: s(260) },
             { kind: 'jab', durationMs: 110 },
-            { kind: 'wait', durationMs: s(500) },
+            { kind: 'wait', durationMs: s(520) },
           ];
         }
         if (pick === 2) {
@@ -371,7 +441,7 @@ export class PunchOutAI {
           { kind: 'wait', durationMs: s(280) },
           { kind: 'jab', durationMs: 110 },
           { kind: 'wait', durationMs: s(170) },
-          { kind: 'jab', durationMs: 110 },
+          { kind: 'hook', durationMs: 110 },
           { kind: 'wait', durationMs: s(240) },
           { kind: 'uppercut', durationMs: 110 },
           { kind: 'wait', durationMs: s(540) },
@@ -385,7 +455,7 @@ export class PunchOutAI {
             { kind: 'wait', durationMs: s(300) },
             { kind: 'jab', durationMs: 110 },
             { kind: 'wait', durationMs: s(170) },
-            { kind: 'jab', durationMs: 110 },
+            { kind: 'hook', durationMs: 110 },
             { kind: 'wait', durationMs: s(210) },
             { kind: 'uppercut', durationMs: 110 },
             { kind: 'wait', durationMs: s(520) },
@@ -404,31 +474,31 @@ export class PunchOutAI {
         if (pick === 2) {
           return [
             { kind: 'wait', durationMs: s(340) },
-            { kind: 'uppercut', durationMs: 110 },
-            { kind: 'wait', durationMs: s(460) },
+            { kind: 'hammer', durationMs: 110 },
+            { kind: 'wait', durationMs: s(480) },
           ];
         }
         return [
           { kind: 'block', durationMs: s(320) },
           { kind: 'jab', durationMs: 110 },
           { kind: 'wait', durationMs: s(160) },
-          { kind: 'jab', durationMs: 110 },
+          { kind: 'hook', durationMs: 110 },
           { kind: 'wait', durationMs: s(480) },
         ];
       }
 
       case 'pressure-king': {
-        // Grand Champion: relentless mix of double-uppercuts, sharp 1-2s, and bait-dodges!
+        // Grand Champion: masters all 6 attacks—Body Hooks to drain PSI, Hammer Slams, and bait-dodges!
         const pick = p % 4;
         if (pick === 0) {
           return [
             { kind: 'wait', durationMs: s(290) },
             { kind: 'jab', durationMs: 110 },
             { kind: 'wait', durationMs: s(160) },
-            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'hook', durationMs: 110 },
             { kind: 'wait', durationMs: s(250) },
-            { kind: 'uppercut', durationMs: 110 },
-            { kind: 'wait', durationMs: s(520) },
+            { kind: 'hammer', durationMs: 110 },
+            { kind: 'wait', durationMs: s(540) },
           ];
         }
         if (pick === 1) {
@@ -446,19 +516,19 @@ export class PunchOutAI {
             { kind: 'jab', durationMs: 110 },
             { kind: 'wait', durationMs: s(150) },
             { kind: 'jab', durationMs: 110 },
-            { kind: 'wait', durationMs: s(190) },
-            { kind: 'uppercut', durationMs: 110 },
-            { kind: 'wait', durationMs: s(480) },
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'hammer', durationMs: 110 },
+            { kind: 'wait', durationMs: s(520) },
           ];
         }
         return [
           { kind: 'wait', durationMs: s(320) },
           { kind: 'uppercut', durationMs: 110 },
           { kind: 'wait', durationMs: s(220) },
-          { kind: 'jab', durationMs: 110 },
-          { kind: 'wait', durationMs: s(150) },
-          { kind: 'jab', durationMs: 110 },
-          { kind: 'wait', durationMs: s(480) },
+          { kind: 'hook', durationMs: 110 },
+          { kind: 'wait', durationMs: s(160) },
+          { kind: 'uppercut', durationMs: 110 },
+          { kind: 'wait', durationMs: s(500) },
         ];
       }
 
@@ -470,7 +540,7 @@ export class PunchOutAI {
             { kind: 'block', durationMs: s(380) },
             { kind: 'jab', durationMs: 110 },
             { kind: 'wait', durationMs: s(200) },
-            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'hook', durationMs: 110 },
             { kind: 'wait', durationMs: s(500) },
           ];
         }
@@ -479,23 +549,23 @@ export class PunchOutAI {
             { kind: 'wait', durationMs: s(300) },
             { kind: 'jab', durationMs: 110 },
             { kind: 'wait', durationMs: s(185) },
-            { kind: 'jab', durationMs: 110 },
-            { kind: 'wait', durationMs: s(440) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(460) },
           ];
         }
         if (pick === 2) {
           return [
             { kind: 'dodge', durationMs: 270 },
             { kind: 'wait', durationMs: s(150) },
-            { kind: 'uppercut', durationMs: 110 },
-            { kind: 'wait', durationMs: s(520) },
+            { kind: 'hammer', durationMs: 110 },
+            { kind: 'wait', durationMs: s(540) },
           ];
         }
         return [
           { kind: 'wait', durationMs: s(360) },
+          { kind: 'hook', durationMs: 110 },
+          { kind: 'wait', durationMs: s(240) },
           { kind: 'uppercut', durationMs: 110 },
-          { kind: 'wait', durationMs: s(260) },
-          { kind: 'jab', durationMs: 110 },
           { kind: 'wait', durationMs: s(520) },
         ];
       }

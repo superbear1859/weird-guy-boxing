@@ -29,6 +29,8 @@ class WeirdGuyBoxingApp {
   private ctx!: CanvasRenderingContext2D;
   private overlay!: HTMLElement;
   private touchDeck!: HTMLElement;
+  private touchJabBtn!: HTMLButtonElement;
+  private touchUpperBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
   private touchToggleBtn!: HTMLButtonElement;
   private menuBtn!: HTMLButtonElement;
@@ -55,8 +57,8 @@ class WeirdGuyBoxingApp {
     facing: 1 | -1;
   }> = [];
 
-  private p1Queued = { jab: false, uppercut: false, dodge: false };
-  private p2Queued = { jab: false, uppercut: false, dodge: false };
+  private p1Queued = { jab: false, hook: false, uppercut: false, hammer: false, dodge: false };
+  private p2Queued = { jab: false, hook: false, uppercut: false, hammer: false, dodge: false };
   private heldKeys = new Set<string>();
   private touchBlockHeld = false;
 
@@ -96,7 +98,7 @@ class WeirdGuyBoxingApp {
         <header class="topbar">
           <div class="brand-mini">
             <span class="brand-mini-title">WEIRD GUY BOXING</span>
-            <span class="brand-mini-tag">9 Hydraulic Bots • 3 Arena Levels</span>
+            <span class="brand-mini-tag">6 Attacks • 9 Hydraulic Bots • 3 Arena Levels</span>
           </div>
           <div class="topbar-actions">
             <button id="btn-touch-toggle" class="btn btn-sm" title="Toggle On-Screen Touch Controls">Touch Pad</button>
@@ -111,10 +113,30 @@ class WeirdGuyBoxingApp {
         </main>
 
         <section id="touch-deck" class="touch-deck auto-touch" aria-label="Touch Controls">
-          <button id="touch-dodge" class="touch-btn dodge">DODGE</button>
-          <button id="touch-block" class="touch-btn block">HOLD BLOCK</button>
-          <button id="touch-jab" class="touch-btn jab">JAB</button>
-          <button id="touch-upper" class="touch-btn upper">UPPER / SUPER</button>
+          <button id="touch-dodge" class="touch-btn dodge" type="button">
+            <span>DODGE</span>
+            <span class="touch-sub">LEAN BACK</span>
+          </button>
+          <button id="touch-block" class="touch-btn block" type="button">
+            <span>BLOCK</span>
+            <span class="touch-sub">HOLD HIGH</span>
+          </button>
+          <button id="touch-jab" class="touch-btn jab" type="button">
+            <span>JAB</span>
+            <span class="touch-sub">FAST / FLURRY</span>
+          </button>
+          <button id="touch-hook" class="touch-btn hook" type="button">
+            <span>HOOK</span>
+            <span class="touch-sub">LOW • DRAIN</span>
+          </button>
+          <button id="touch-upper" class="touch-btn upper" type="button">
+            <span>UPPER</span>
+            <span class="touch-sub">CRACK / SUPER</span>
+          </button>
+          <button id="touch-hammer" class="touch-btn hammer" type="button">
+            <span>HAMMER</span>
+            <span class="touch-sub">ARMOR PIERCE</span>
+          </button>
         </section>
       </div>
     `;
@@ -123,6 +145,8 @@ class WeirdGuyBoxingApp {
     this.ctx = this.canvas.getContext('2d')!;
     this.overlay = document.getElementById('overlay-layer') as HTMLElement;
     this.touchDeck = document.getElementById('touch-deck') as HTMLElement;
+    this.touchJabBtn = document.getElementById('touch-jab') as HTMLButtonElement;
+    this.touchUpperBtn = document.getElementById('touch-upper') as HTMLButtonElement;
     this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
     this.touchToggleBtn = document.getElementById('btn-touch-toggle') as HTMLButtonElement;
     this.menuBtn = document.getElementById('btn-menu') as HTMLButtonElement;
@@ -149,7 +173,7 @@ class WeirdGuyBoxingApp {
       this.goToTitle();
     });
 
-    const bindTap = (id: string, key: 'jab' | 'uppercut' | 'dodge') => {
+    const bindTap = (id: string, key: 'jab' | 'hook' | 'uppercut' | 'hammer' | 'dodge') => {
       const el = document.getElementById(id)!;
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -159,7 +183,9 @@ class WeirdGuyBoxingApp {
     };
     bindTap('touch-dodge', 'dodge');
     bindTap('touch-jab', 'jab');
+    bindTap('touch-hook', 'hook');
     bindTap('touch-upper', 'uppercut');
+    bindTap('touch-hammer', 'hammer');
 
     const blockEl = document.getElementById('touch-block')!;
     blockEl.addEventListener('pointerdown', (e) => {
@@ -220,16 +246,22 @@ class WeirdGuyBoxingApp {
 
       if (code === 'KeyA') this.p1Queued.dodge = true;
       if (code === 'KeyD') this.p1Queued.jab = true;
+      if (code === 'KeyE') this.p1Queued.hook = true;
       if (code === 'KeyW') this.p1Queued.uppercut = true;
+      if (code === 'KeyQ') this.p1Queued.hammer = true;
 
       if (this.mode === 'arcade') {
         if (code === 'ArrowLeft') this.p1Queued.dodge = true;
         if (code === 'ArrowRight') this.p1Queued.jab = true;
+        if (code === 'KeyZ') this.p1Queued.hook = true;
         if (code === 'ArrowUp') this.p1Queued.uppercut = true;
+        if (code === 'KeyX') this.p1Queued.hammer = true;
       } else {
         if (code === 'ArrowRight' || code === 'KeyL') this.p2Queued.dodge = true;
         if (code === 'ArrowLeft' || code === 'KeyJ') this.p2Queued.jab = true;
+        if (code === 'KeyU' || code === 'Comma' || code === 'Numpad1') this.p2Queued.hook = true;
         if (code === 'ArrowUp' || code === 'KeyI') this.p2Queued.uppercut = true;
+        if (code === 'KeyO' || code === 'Period' || code === 'Numpad2') this.p2Queued.hammer = true;
       }
     });
 
@@ -352,8 +384,8 @@ class WeirdGuyBoxingApp {
     sound.playUiConfirm();
     this.screen = 'fight';
     this.heldKeys.clear();
-    this.p1Queued = { jab: false, uppercut: false, dodge: false };
-    this.p2Queued = { jab: false, uppercut: false, dodge: false };
+    this.p1Queued = { jab: false, hook: false, uppercut: false, hammer: false, dodge: false };
+    this.p2Queued = { jab: false, hook: false, uppercut: false, hammer: false, dodge: false };
     const isWorldLevel = this.engine.state.arenaId === 'hydro-lab';
     sound.startMusic(isWorldLevel ? 'intense' : 'fight');
     this.renderOverlay();
@@ -463,17 +495,16 @@ class WeirdGuyBoxingApp {
 
     this.overlay.innerHTML = `
       <div class="panel title-panel">
-        <div class="title-kicker">3 Arena Levels • 9 Hydraulic Bots • Special Resistances</div>
+        <div class="title-kicker">6 Attacks • 9 Hydraulic Bots • 3 Arena Levels</div>
         <h1 class="hero-title">WEIRD GUY BOXING</h1>
         <p class="hero-sub">
-          Climb 3 circuits from the <strong>Garage Workbench</strong> to the <strong>Breakroom Counter</strong> and <strong>High-PSI Lab</strong>!
-          Every bot has a special attack they are <strong>Strong Against</strong>—read the scouting card, exploit weaknesses, and <strong>POP their head back!</strong>
+          Master <strong>6 distinct attacks</strong>—Jab, guard-bypassing <strong>Body Hook</strong>, Uppercut, armor-piercing <strong>Hammer Slam</strong>, Perfect-Dodge <strong>3-Hit Piston Flurry</strong>, and <strong>Hydro-Super</strong>—to <strong>POP their head back!</strong>
         </p>
         <div class="cta-stack">
           <button id="btn-start-arcade" class="btn btn-primary">1P Arcade Circuit (3 Levels • 8 Bouts)</button>
           <button id="btn-start-versus" class="btn btn-orange">2P Local Versus (All 9 Bots &amp; 3 Arenas)</button>
           <div class="cta-row">
-            <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; Resistance Guide</button>
+            <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; 6-Attack Guide</button>
           </div>
         </div>
         <div class="stats-strip">
@@ -500,33 +531,35 @@ class WeirdGuyBoxingApp {
 
   private renderHelpOverlay(): void {
     this.overlay.innerHTML = `
-      <div class="panel modal-panel" style="width:min(700px,96%);">
+      <div class="panel modal-panel" style="width:min(740px,96%);">
         <div class="panel-header">
-          <h2 class="panel-title">CONTROLS &amp; BOT SPECIALTIES</h2>
+          <h2 class="panel-title">6-ATTACK ARSENAL &amp; CONTROLS</h2>
           <button id="btn-close-help" class="btn btn-sm">Close</button>
         </div>
         <div class="help-grid">
           <div class="help-box">
-            <h3>Player 1 Controls (Also Arrows in 1P)</h3>
-            <div><strong>D</strong> — Fast <strong>Jab</strong> (interrupts &amp; combos)</div>
-            <div><strong>W</strong> — Heavy <strong>Uppercut</strong> (cracks Block!)</div>
-            <div><strong>A</strong> — Lean-Back <strong>Dodge</strong> (time right = Perfect Dodge!)</div>
-            <div><strong>S</strong> — Hold <strong>Block</strong> (stops Jabs cleanly)</div>
+            <h3>Player 1 Controls (1P: Arrows + Z/X)</h3>
+            <div><strong>D</strong> (or →) — Fast <strong>Jab</strong> / <strong>3-Hit Piston Flurry</strong> after Perfect Dodge!</div>
+            <div><strong>E</strong> (or Z) — Low <strong>Body Hook</strong> (bypasses high Block &amp; drains PSI!)</div>
+            <div><strong>W</strong> (or ↑) — Heavy <strong>Uppercut</strong> / <strong>Hydro-Super</strong> at 100% PSI</div>
+            <div><strong>Q</strong> (or X) — <strong>Overhead Hammer Slam</strong> (pierces bot resistances!)</div>
+            <div><strong>A</strong> / <strong>S</strong> — Lean-Back <strong>Dodge</strong> / Hold High <strong>Block</strong></div>
           </div>
           <div class="help-box">
             <h3>Player 2 Controls (2P Versus)</h3>
-            <div><strong>← or J</strong> — Fast <strong>Jab</strong></div>
-            <div><strong>↑ or I</strong> — Heavy <strong>Uppercut / Super</strong></div>
-            <div><strong>→ or L</strong> — Lean-Back <strong>Dodge</strong></div>
-            <div><strong>↓ or K</strong> — Hold <strong>Block</strong></div>
+            <div><strong>← or J</strong> — Fast <strong>Jab</strong> / <strong>3-Hit Piston Flurry</strong></div>
+            <div><strong>U or ,</strong> — Low <strong>Body Hook</strong> (bypasses Block &amp; drains PSI)</div>
+            <div><strong>↑ or I</strong> — Heavy <strong>Uppercut / Hydro-Super</strong></div>
+            <div><strong>O or .</strong> — <strong>Overhead Hammer Slam</strong> (armor-piercing!)</div>
+            <div><strong>→ / L</strong> &amp; <strong>↓ / K</strong> — <strong>Dodge</strong> &amp; Hold <strong>Block</strong></div>
           </div>
           <div class="help-box">
-            <h3>🛡 Bot Resistances &amp; ⚡ Weaknesses</h3>
-            <div>Every bot resists a specific tactic (like <strong>Toast-O-Tron</strong> deflecting Jabs, <strong>Sponge-Slinger</strong> soaking Hydro-Supers, or <strong>Magnet-Head</strong> repelling Uppercuts). Watch the HUD badges!</div>
+            <h3>⚡ Special Tactical Counters</h3>
+            <div><strong>Body Hook</strong> slips under high Block to sap enemy Hydraulic Pressure. <strong>Hammer Slam</strong> smashes straight through armor &amp; bot resistances. Time a <strong>Perfect Dodge + Jab</strong> for an automatic <strong>3-Hit Piston Flurry</strong>!</div>
           </div>
           <div class="help-box">
             <h3>🏆 3 Arena Levels &amp; Head-Pop TKO</h3>
-            <div>Battle through <strong>Garage Workbench</strong>, <strong>Breakroom Counter</strong>, and <strong>High-PSI Lab</strong>. First to <strong>3 Head-Pops (TKO)</strong> or most points in 3 rounds wins!</div>
+            <div>Watch each bot's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> HUD badges across <strong>Garage Workbench</strong>, <strong>Breakroom Counter</strong>, and <strong>High-PSI Lab</strong>. First to <strong>3 Head-Pops (TKO)</strong> wins!</div>
           </div>
         </div>
         <div class="cta-row">
@@ -876,7 +909,7 @@ class WeirdGuyBoxingApp {
         ${
           this.mode === 'arcade'
             ? `<div class="tip-box"><strong>SCOUTING TIP:</strong> ${p2.cornerTip}</div>`
-            : `<div class="tip-box"><strong>P1:</strong> A Dodge / S Block / D Jab / W Uppercut &nbsp;•&nbsp; <strong>P2:</strong> → Dodge / ↓ Block / ← Jab / ↑ Uppercut</div>`
+            : `<div class="tip-box"><strong>P1:</strong> A Dodge / S Block / D Jab / E Hook / W Upper / Q Hammer &nbsp;•&nbsp; <strong>P2:</strong> → Dodge / ↓ Block / ← Jab / U Hook / ↑ Upper / O Hammer</div>`
         }
 
         <div class="cta-row">
@@ -1031,22 +1064,30 @@ class WeirdGuyBoxingApp {
 
     const p1: FighterInput = {
       jabPressed: this.p1Queued.jab,
+      hookPressed: this.p1Queued.hook,
       uppercutPressed: this.p1Queued.uppercut,
+      hammerPressed: this.p1Queued.hammer,
       dodgePressed: this.p1Queued.dodge,
       blockHeld: p1Block,
     };
     const p2: FighterInput = {
       jabPressed: this.p2Queued.jab,
+      hookPressed: this.p2Queued.hook,
       uppercutPressed: this.p2Queued.uppercut,
+      hammerPressed: this.p2Queued.hammer,
       dodgePressed: this.p2Queued.dodge,
       blockHeld: p2Block,
     };
 
     this.p1Queued.jab = false;
+    this.p1Queued.hook = false;
     this.p1Queued.uppercut = false;
+    this.p1Queued.hammer = false;
     this.p1Queued.dodge = false;
     this.p2Queued.jab = false;
+    this.p2Queued.hook = false;
     this.p2Queued.uppercut = false;
+    this.p2Queued.hammer = false;
     this.p2Queued.dodge = false;
 
     return [p1, p2];
@@ -1057,8 +1098,20 @@ class WeirdGuyBoxingApp {
     this.lastFrameTime = now;
 
     if (this.screen === 'fight') {
-      const [p1In, p2In] = this.consumeInputs();
-      this.engine.step(dt, p1In, p2In);
+      if (this.engine.state.hitStopMs > 0) {
+        const empty: FighterInput = {
+          jabPressed: false,
+          hookPressed: false,
+          uppercutPressed: false,
+          hammerPressed: false,
+          dodgePressed: false,
+          blockHeld: false,
+        };
+        this.engine.step(dt, empty, empty);
+      } else {
+        const [p1In, p2In] = this.consumeInputs();
+        this.engine.step(dt, p1In, p2In);
+      }
     } else if (this.screen === 'title' || this.screen === 'select' || this.screen === 'ladder') {
       const f0 = this.engine.state.fighters[0];
       const f1 = this.engine.state.fighters[1];
@@ -1072,6 +1125,16 @@ class WeirdGuyBoxingApp {
       f1.fluidPulse = f1.armUpperExt > 0.2 ? 0.8 : 0.2;
     }
 
+    const p1State = this.engine.state.fighters[0];
+    const flurryReady = this.screen === 'fight' && p1State.perfectDodgeTimerMs > 0;
+    const superReady = this.screen === 'fight' && p1State.pressure >= 100;
+    this.touchJabBtn.classList.toggle('flurry-ready', flurryReady);
+    this.touchUpperBtn.classList.toggle('super-ready', superReady);
+    const jabMain = this.touchJabBtn.firstElementChild;
+    if (jabMain) jabMain.textContent = flurryReady ? 'FLURRY!' : 'JAB';
+    const upperMain = this.touchUpperBtn.firstElementChild;
+    if (upperMain) upperMain.textContent = superReady ? 'SUPER!' : 'UPPER';
+
     const activeKeys = {
       p1: {
         dodge: this.heldKeys.has('KeyA') || (this.mode === 'arcade' && this.heldKeys.has('ArrowLeft')),
@@ -1080,13 +1143,23 @@ class WeirdGuyBoxingApp {
           this.touchBlockHeld ||
           (this.mode === 'arcade' && this.heldKeys.has('ArrowDown')),
         jab: this.heldKeys.has('KeyD') || (this.mode === 'arcade' && this.heldKeys.has('ArrowRight')),
+        hook: this.heldKeys.has('KeyE') || (this.mode === 'arcade' && this.heldKeys.has('KeyZ')),
         uppercut: this.heldKeys.has('KeyW') || (this.mode === 'arcade' && this.heldKeys.has('ArrowUp')),
+        hammer: this.heldKeys.has('KeyQ') || (this.mode === 'arcade' && this.heldKeys.has('KeyX')),
       },
       p2: {
         dodge: this.heldKeys.has('ArrowRight') || this.heldKeys.has('KeyL'),
         block: this.heldKeys.has('ArrowDown') || this.heldKeys.has('KeyK'),
         jab: this.heldKeys.has('ArrowLeft') || this.heldKeys.has('KeyJ'),
+        hook:
+          this.heldKeys.has('KeyU') ||
+          this.heldKeys.has('Comma') ||
+          this.heldKeys.has('Numpad1'),
         uppercut: this.heldKeys.has('ArrowUp') || this.heldKeys.has('KeyI'),
+        hammer:
+          this.heldKeys.has('KeyO') ||
+          this.heldKeys.has('Period') ||
+          this.heldKeys.has('Numpad2'),
       },
     };
 

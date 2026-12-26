@@ -170,11 +170,31 @@ class SoundEngine {
   }
 
   public playTelegraph(heavy: boolean): void {
-    if (heavy) {
-      this.playTone(440, 880, 0.09, 'square', 0.18, 0);
-      this.playTone(660, 1180, 0.1, 'square', 0.18, 0.075);
-    } else {
-      this.playTone(680, 960, 0.065, 'triangle', 0.16);
+    this.playTelegraphKind(heavy ? 'uppercut' : 'jab');
+  }
+
+  public playTelegraphKind(kind: 'jab' | 'hook' | 'uppercut' | 'hammer' | 'super'): void {
+    switch (kind) {
+      case 'hook':
+        // Low swooping waist-shot warning chirp
+        this.playTone(300, 520, 0.085, 'sawtooth', 0.16, 0);
+        this.playTone(220, 340, 0.08, 'triangle', 0.16, 0.045);
+        break;
+      case 'hammer':
+        // Heavy twin-fisted overhead alarm gong
+        this.playTone(280, 190, 0.11, 'sawtooth', 0.2, 0);
+        this.playTone(540, 860, 0.12, 'square', 0.2, 0.09);
+        this.playNoise(0.12, 1800, 650, 2.0, 0.16, 0.04);
+        break;
+      case 'uppercut':
+      case 'super':
+        this.playTone(440, 880, 0.09, 'square', 0.18, 0);
+        this.playTone(660, 1180, 0.1, 'square', 0.18, 0.075);
+        break;
+      case 'jab':
+      default:
+        this.playTone(680, 960, 0.065, 'triangle', 0.16);
+        break;
     }
   }
 
@@ -185,10 +205,56 @@ class SoundEngine {
     this.playNoise(0.065, 1600, 500, 1.4, 0.34);
   }
 
+  public playHookHit(bypassedBlock: boolean): void {
+    // Deep gut-thud + pressurized fluid drain hiss!
+    this.playTone(170, 52, 0.15, 'triangle', 0.52);
+    this.playTone(310, 110, 0.11, 'sawtooth', 0.24);
+    this.playNoise(0.22, 3400, 720, 2.2, 0.36, 0.03, 'bandpass');
+    if (bypassedBlock) {
+      this.playTone(620, 920, 0.09, 'triangle', 0.22, 0.02);
+    }
+  }
+
   public playUppercutHit(): void {
     this.playTone(190, 48, 0.18, 'triangle', 0.55);
     this.playTone(420, 140, 0.12, 'sawtooth', 0.24);
     this.playNoise(0.13, 2100, 380, 1.2, 0.45);
+  }
+
+  public playHammerHit(piercedArmor: boolean): void {
+    // Massive two-fisted overhead hydraulic anvil slam!
+    this.playTone(135, 34, 0.26, 'triangle', 0.65);
+    this.playTone(290, 72, 0.19, 'sawtooth', 0.3);
+    this.playNoise(0.2, 2400, 320, 1.1, 0.5);
+    if (piercedArmor) {
+      // Crystalline armor-shatter ping
+      this.playTone(1240, 620, 0.14, 'square', 0.22, 0.02);
+      this.playTone(1680, 960, 0.16, 'triangle', 0.24, 0.05);
+    }
+  }
+
+  public playFlurryStart(): void {
+    // Overdrive pneumatic burst before the 3-hit piston combo!
+    this.playNoise(0.1, 3600, 1600, 2.4, 0.24);
+    this.playTone(520, 1040, 0.09, 'triangle', 0.24);
+  }
+
+  public playFlurryHit(step: 1 | 2 | 3): void {
+    if (step === 1) {
+      this.playTone(300, 95, 0.08, 'triangle', 0.46);
+      this.playTone(620, 280, 0.045, 'square', 0.2);
+      this.playNoise(0.055, 2000, 700, 1.6, 0.32);
+    } else if (step === 2) {
+      this.playTone(380, 115, 0.085, 'triangle', 0.5);
+      this.playTone(760, 340, 0.05, 'square', 0.22);
+      this.playNoise(0.06, 2400, 800, 1.6, 0.36);
+    } else {
+      // 3rd hit turbo piston finisher!
+      this.playTone(210, 46, 0.2, 'triangle', 0.6);
+      this.playTone(540, 160, 0.14, 'sawtooth', 0.28);
+      this.playTone(880, 1320, 0.13, 'triangle', 0.24, 0.03);
+      this.playNoise(0.15, 2800, 420, 1.2, 0.46);
+    }
   }
 
   public playSuperHit(): void {

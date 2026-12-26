@@ -704,7 +704,8 @@ body {
 /* Optional Touch Controls Bar (shown on touch devices or when toggled) */
 .touch-deck {
   display: none;
-  grid-template-columns: repeat(4, 1fr);
+  container: touchdeck / inline-size;
+  grid-template-columns: repeat(6, 1fr);
   gap: 8px;
   padding: 8px;
   background: var(--paper);
@@ -719,14 +720,33 @@ body {
 
 .touch-btn {
   appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-block-size: 52px;
+  min-inline-size: 44px;
   border: 3px solid var(--ink);
   border-radius: 12px;
-  padding: 14px 8px;
+  padding: 10px 6px;
   font-family: 'Bungee', sans-serif;
-  font-size: 0.92rem;
+  font-size: 0.86rem;
+  line-height: 1.05;
   color: #ffffff;
   box-shadow: var(--shadow-sm);
   touch-action: none;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+}
+
+.touch-sub {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.64rem;
+  letter-spacing: 0.05em;
+  opacity: 0.92;
+  text-transform: uppercase;
 }
 
 .touch-btn.dodge {
@@ -738,9 +758,38 @@ body {
 .touch-btn.jab {
   background: #ea580c;
 }
+.touch-btn.hook {
+  background: #0d9488;
+}
 .touch-btn.upper {
   background: #d97706;
 }
+.touch-btn.hammer {
+  background: #7c3aed;
+}
+
+.touch-btn.flurry-ready {
+  background: #0284c7;
+  box-shadow: 0 0 0 3px #7dd3fc, var(--shadow-sm);
+  animation: touchPulse 0.45s ease-in-out infinite alternate;
+}
+
+.touch-btn.super-ready {
+  background: #eab308;
+  color: var(--ink);
+  box-shadow: 0 0 0 3px #fef08a, var(--shadow-sm);
+  animation: touchPulse 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes touchPulse {
+  from {
+    filter: brightness(1);
+  }
+  to {
+    filter: brightness(1.18);
+  }
+}
+
 .touch-btn:active {
   transform: translateY(2px);
   box-shadow: 0 1px 0 var(--ink);
@@ -753,6 +802,9 @@ body {
 }
 
 @media (max-width: 780px) {
+  .touch-deck {
+    grid-template-columns: repeat(3, 1fr);
+  }
   .select-grid.two-col,
   .vs-row,
   .help-grid {

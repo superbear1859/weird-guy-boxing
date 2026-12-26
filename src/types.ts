@@ -31,9 +31,18 @@ export type FighterAction =
   | 'jab_windup'
   | 'jab_active'
   | 'jab_recover'
+  | 'hook_windup'
+  | 'hook_active'
+  | 'hook_recover'
   | 'uppercut_windup'
   | 'uppercut_active'
   | 'uppercut_recover'
+  | 'hammer_windup'
+  | 'hammer_active'
+  | 'hammer_recover'
+  | 'flurry_windup'
+  | 'flurry_active'
+  | 'flurry_recover'
   | 'super_windup'
   | 'super_active'
   | 'super_recover'
@@ -42,7 +51,7 @@ export type FighterAction =
   | 'guard_break'
   | 'head_popped';
 
-export type PunchKind = 'jab' | 'uppercut' | 'super';
+export type PunchKind = 'jab' | 'hook' | 'uppercut' | 'hammer' | 'flurry' | 'super';
 
 export type BotTraitId =
   | 'precision-brace' // Robo-Boxer: resists 3rd+ consecutive jab combo hits; weak to Perfect Dodge Counters
@@ -89,14 +98,23 @@ export interface BotPalette {
 export interface BotStats {
   maxHp: number;
   jabDamage: number;
+  hookDamage: number;
   uppercutDamage: number;
+  hammerDamage: number;
   superDamage: number;
   jabWindupMs: number;
   jabActiveMs: number;
   jabRecoverMs: number;
+  hookWindupMs: number;
+  hookActiveMs: number;
+  hookRecoverMs: number;
+  hookPressureDrain: number;
   uppercutWindupMs: number;
   uppercutActiveMs: number;
   uppercutRecoverMs: number;
+  hammerWindupMs: number;
+  hammerActiveMs: number;
+  hammerRecoverMs: number;
   dodgeMs: number;
   dodgeCooldownMs: number;
   perfectWindowMs: number;
@@ -128,7 +146,9 @@ export interface BotProfile {
 
 export interface FighterInput {
   jabPressed: boolean;
+  hookPressed: boolean;
   uppercutPressed: boolean;
+  hammerPressed: boolean;
   dodgePressed: boolean;
   blockHeld: boolean;
 }
@@ -148,6 +168,8 @@ export interface FighterState {
   actionTimerMs: number;
   actionDurationMs: number;
   actionHitApplied: boolean;
+  flurryHitsApplied: number;
+  flurryStep: number; // 0 idle, 1..3 rapid alternating hits
 
   dodgeCooldownMs: number;
   perfectDodgeTimerMs: number;
@@ -157,12 +179,14 @@ export interface FighterState {
   hurtFlashMs: number;
   resistFlashMs: number;
   telegraphFlashMs: number;
-  telegraphKind: 'none' | 'jab' | 'uppercut' | 'super' | 'feint';
+  telegraphKind: 'none' | 'jab' | 'hook' | 'uppercut' | 'hammer' | 'flurry' | 'super' | 'feint';
 
   waistLean: number;
   guardRaise: number;
   armJabExt: number;
+  armHookExt: number;
   armUpperExt: number;
+  armHammerExt: number;
   headTilt: number;
   headSpringVel: number;
   fluidPulse: number;
