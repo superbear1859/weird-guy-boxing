@@ -7,6 +7,7 @@ import {
   loadStats,
   recordBoutCleared,
   recordCircuitWin,
+  resetCharactersSave,
   resetCircuitSave,
   saveStats,
   setActiveBout,
@@ -40,6 +41,7 @@ class WeirdGuyBoxingApp {
   private mode: GameMode = 'arcade';
   private showHelpModal = false;
   private forceTouchDeck = false;
+  private confirmResetChars = false;
 
   // Fighter Select + Interchangeable Head-Swapper + Arena Picker state
   private p1Chassis: BotId = 'robo-boxer';
@@ -275,9 +277,37 @@ class WeirdGuyBoxingApp {
     });
   }
 
+  private handleResetCharactersClick(): void {
+    if (!this.confirmResetChars) {
+      sound.playUiClick();
+      this.confirmResetChars = true;
+      this.renderOverlay();
+      return;
+    }
+
+    sound.playHeadSwap();
+    this.confirmResetChars = false;
+    this.stats = resetCharactersSave(this.stats);
+    this.p1Chassis = 'robo-boxer';
+    this.p1Head = 'robo-boxer';
+    this.p2Chassis = 'kangaroo-bot';
+    this.p2Head = 'kangaroo-bot';
+
+    if (this.circuit) {
+      const bouts = getCircuitBouts('robo-boxer');
+      this.circuit.starterId = 'robo-boxer';
+      this.circuit.headId = 'robo-boxer';
+      this.circuit.bouts = bouts;
+      this.engine.state.arenaId = bouts[this.circuit.currentBoutIndex].arenaId;
+    }
+
+    this.renderOverlay();
+  }
+
   private goToTitle(): void {
     this.screen = 'title';
     this.showHelpModal = false;
+    this.confirmResetChars = false;
     this.circuit = null;
     this.engine = this.createAttractMatch('workbench');
     sound.startMusic('menu');
@@ -287,6 +317,7 @@ class WeirdGuyBoxingApp {
   private openSelect(mode: GameMode): void {
     sound.playUiConfirm();
     sound.startMusic('menu');
+    this.confirmResetChars = false;
     const cameFromArcadeWin =
       mode === 'arcade' &&
       this.screen === 'match-over' &&
@@ -312,6 +343,7 @@ class WeirdGuyBoxingApp {
 
   private startSelectedMode(): void {
     sound.playUiConfirm();
+    this.confirmResetChars = false;
     if (this.mode === 'arcade') {
       const bouts = getCircuitBouts(this.p1Chassis);
       const preservedIdx = Math.max(
@@ -505,6 +537,11 @@ class WeirdGuyBoxingApp {
           <button id="btn-start-versus" class="btn btn-orange">2P Local Versus (All 9 Bots &amp; 3 Arenas)</button>
           <div class="cta-row">
             <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; 6-Attack Guide</button>
+            ${
+              this.stats.unlockedBots.length > 2
+                ? `<button id="btn-title-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
+                : ''
+            }
           </div>
         </div>
         <div class="stats-strip">
@@ -524,8 +561,12 @@ class WeirdGuyBoxingApp {
     });
     document.getElementById('btn-how-to-play')!.addEventListener('click', () => {
       sound.playUiClick();
+      this.confirmResetChars = false;
       this.showHelpModal = true;
       this.renderOverlay();
+    });
+    document.getElementById('btn-title-reset-chars')?.addEventListener('click', () => {
+      this.handleResetCharactersClick();
     });
   }
 
@@ -555,7 +596,7 @@ class WeirdGuyBoxingApp {
           </div>
           <div class="help-box">
             <h3>⚡ Special Tactical Counters</h3>
-            <div><strong>Body Hook</strong> slips under high Block to sap enemy Hydraulic Pressure. <strong>Hammer Slam</strong> smashes straight through armor &amp; bot resistances. Time a <strong>Perfect Dodge + Jab</strong> for an automatic <strong>3-Hit Piston Flurry</strong>!</div>
+            <div><strong>Body Hook</strong> bypasses high Block &amp; drains PSI (crushes Plunger-Pal, Sponge-Slinger, Claw-Cruncher &amp; Magnet-Head!). <strong>Hammer Slam</strong> shatters heavy armor (Toast-O-Tron, Blender, Claw, Pressure-King), while bouncy/magnetic bots resist raw Hammers. <strong>Perfect Dodge + Jab</strong> = automatic <strong>3-Hit Piston Flurry</strong>!</div>
           </div>
           <div class="help-box">
             <h3>🏆 3 Arena Levels &amp; Head-Pop TKO</h3>
@@ -620,12 +661,18 @@ class WeirdGuyBoxingApp {
           <button id="btn-confirm-select" class="btn ${isVersus ? 'btn-orange' : 'btn-primary'}">
             ${isVersus ? 'RING THE BELL! (START 2P MATCH)' : arcadeCtaLabel}
           </button>
+          ${
+            !isVersus && this.stats.unlockedBots.length > 2
+              ? `<button id="btn-select-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
+              : ''
+          }
         </div>
       </div>
     `;
 
     document.getElementById('btn-back-title')!.addEventListener('click', () => {
       sound.playUiClick();
+      this.confirmResetChars = false;
       if (!isVersus && this.circuit) {
         this.screen = 'ladder';
         this.renderOverlay();
@@ -635,6 +682,9 @@ class WeirdGuyBoxingApp {
     });
     document.getElementById('btn-confirm-select')!.addEventListener('click', () => {
       this.startSelectedMode();
+    });
+    document.getElementById('btn-select-reset-chars')?.addEventListener('click', () => {
+      this.handleResetCharactersClick();
     });
 
     if (isVersus) {
@@ -713,6 +763,11 @@ class WeirdGuyBoxingApp {
             <span class="head-swap-name">${head.name} Head ${headId !== chassisId ? '(SWAPPED!)' : '(Stock)'}</span>
             <span class="head-swap-gag">Pop Gag: ${head.headGagLabel}</span>
           </div>
+          ${
+            headId !== chassisId
+              ? `<button class="btn btn-sm" id="head-reset-${side}" title="Reset to stock ${chassis.name} head">Stock</button>`
+              : ''
+          }
           <button class="btn btn-sm" id="head-next-${side}" aria-label="Next Head">▶</button>
         </div>
       </div>
@@ -739,6 +794,7 @@ class WeirdGuyBoxingApp {
           const id = btn.dataset.chassis as BotId;
           if (!allUnlocked && !this.stats.unlockedBots.includes(id)) return;
           sound.playUiClick();
+          this.confirmResetChars = false;
           if (side === 0) {
             const wasStock = this.p1Head === this.p1Chassis;
             this.p1Chassis = id;
@@ -754,6 +810,7 @@ class WeirdGuyBoxingApp {
 
     const cycleHead = (delta: number) => {
       sound.playHeadSwap();
+      this.confirmResetChars = false;
       const cur = side === 0 ? this.p1Head : this.p2Head;
       const idx = ALL_BOT_IDS.indexOf(cur);
       const nextId = ALL_BOT_IDS[(idx + delta + ALL_BOT_IDS.length) % ALL_BOT_IDS.length];
@@ -764,6 +821,13 @@ class WeirdGuyBoxingApp {
 
     document.getElementById(`head-prev-${side}`)!.addEventListener('click', () => cycleHead(-1));
     document.getElementById(`head-next-${side}`)!.addEventListener('click', () => cycleHead(1));
+    document.getElementById(`head-reset-${side}`)?.addEventListener('click', () => {
+      sound.playHeadSwap();
+      this.confirmResetChars = false;
+      if (side === 0) this.p1Head = this.p1Chassis;
+      else this.p2Head = this.p2Chassis;
+      this.renderOverlay();
+    });
   }
 
   private renderLadderOverlay(): void {
@@ -819,6 +883,11 @@ class WeirdGuyBoxingApp {
               ? `<button id="btn-ladder-reset" class="btn btn-sm" title="Reset circuit progress back to Bout 1">Reset Run</button>`
               : ''
           }
+          ${
+            this.stats.unlockedBots.length > 2
+              ? `<button id="btn-ladder-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
+              : ''
+          }
         </div>
       </div>
     `;
@@ -828,6 +897,7 @@ class WeirdGuyBoxingApp {
         const idx = Number(node.dataset.boutIdx);
         if (!Number.isNaN(idx) && this.circuit) {
           sound.playUiClick();
+          this.confirmResetChars = false;
           this.circuit.currentBoutIndex = idx;
           this.stats = setActiveBout(this.stats, idx);
           this.engine.state.arenaId = this.circuit.bouts[idx].arenaId;
@@ -837,6 +907,7 @@ class WeirdGuyBoxingApp {
     });
 
     document.getElementById('btn-ladder-fight')!.addEventListener('click', () => {
+      this.confirmResetChars = false;
       this.launchCurrentCircuitBout();
     });
 
@@ -846,6 +917,7 @@ class WeirdGuyBoxingApp {
 
     document.getElementById('btn-ladder-reset')?.addEventListener('click', () => {
       sound.playUiClick();
+      this.confirmResetChars = false;
       this.stats = resetCircuitSave(this.stats);
       if (this.circuit) {
         this.circuit.completedBouts = [];
@@ -854,6 +926,10 @@ class WeirdGuyBoxingApp {
         this.engine.state.arenaId = this.circuit.bouts[0].arenaId;
       }
       this.renderOverlay();
+    });
+
+    document.getElementById('btn-ladder-reset-chars')?.addEventListener('click', () => {
+      this.handleResetCharactersClick();
     });
   }
 

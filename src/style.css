@@ -256,6 +256,15 @@ body {
   color: var(--ink);
 }
 
+.btn-danger {
+  background: var(--red);
+  color: #ffffff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #ef4444;
+}
+
 .btn-sm {
   font-size: 0.78rem;
   padding: 6px 12px;

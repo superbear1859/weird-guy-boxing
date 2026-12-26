@@ -4,16 +4,16 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
 
 ## 3 Arena Levels & 9-Bot Roster
 - **Level 1 — Garage Workbench (Minor Circuit)**:
-  1. **Toast-O-Tron** — 🛡 Strong vs Raw Jabs • ⚡ Weak vs Uppercuts
-  2. **Plunger-Pal** — 🛡 Strong vs Raw Uppercuts • ⚡ Weak vs Quick Jabs
-  3. **Sponge-Slinger** — 🛡 Strong vs Hydro-Supers (absorbs instant-pop above 45% HP) • ⚡ Weak vs Regular Uppercuts
+  1. **Toast-O-Tron** — 🛡 Strong vs Raw Jabs • ⚡ Weak vs Uppercuts & Hammer Slams
+  2. **Plunger-Pal** — 🛡 Strong vs Uppercuts & Raw Hammers • ⚡ Weak vs Quick Jabs & Body Hooks
+  3. **Sponge-Slinger** — 🛡 Strong vs Hydro-Supers & Raw Hammers • ⚡ Weak vs Body Hooks & Uppercuts
 - **Level 2 — Breakroom Counter (Major Circuit)**:
-  4. **Blender-Bruiser** — 🛡 Strong vs Raw Jabs • ⚡ Weak vs Perfect Dodge Counters
-  5. **Claw-Cruncher** — 🛡 Strong vs Guard Chip (0 chip!) & Raw Jabs • ⚡ Weak vs Guard-Cracking Uppercuts
-  6. **Magnet-Head** — 🛡 Strong vs Regular Uppercuts • ⚡ Weak vs Fast Jabs & Hydro-Supers
+  4. **Blender-Bruiser** — 🛡 Strong vs Raw Jabs & Body Hooks • ⚡ Weak vs Dodge Counters & Hammer Slams
+  5. **Claw-Cruncher** — 🛡 Strong vs Guard Chip (0 chip!) & Raw Jabs • ⚡ Weak vs Body Hooks & Hammer Slams
+  6. **Magnet-Head** — 🛡 Strong vs Uppercuts & Raw Hammers • ⚡ Weak vs Fast Jabs & Body Hooks
 - **Level 3 — High-PSI Lab Arena (World Circuit)**:
-  7. **Official Kit Rival** — **Robo-Boxer** (🛡 Strong vs 3+ Jab Combos • ⚡ Weak vs Dodge Counters) or **Kangaroo-Bot** (🛡 Strong vs Raw Uppercuts • ⚡ Weak vs Fast Jabs)
-  8. **Pressure-King MK-IX** *(Grand Champion)* — 🛡 Strong vs All Non-Counter Punches • ⚡ Weak vs Perfect Dodge Counters & Hydro-Supers
+  7. **Official Kit Rival** — **Robo-Boxer** (🛡 Strong vs 3+ Jabs & Raw Hooks • ⚡ Weak vs Counters & Hammers) or **Kangaroo-Bot** (🛡 Strong vs Raw Uppercuts & Hooks • ⚡ Weak vs Jabs & Hammer Slams)
+  8. **Pressure-King MK-IX** *(Grand Champion)* — 🛡 Strong vs Raw Jabs, Uppercuts & Hooks • ⚡ Weak vs Counters, Hammer Slams & Hydro-Supers
 
 ## Features
 - **6 Distinct Attack Types**:

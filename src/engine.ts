@@ -116,49 +116,25 @@ function evaluateBotTrait(
 ): TraitEvaluation {
   const trait = BOT_ROSTER[defender.chassisId].trait;
 
-  // Overhead Hammer Slam is ARMOR-PIERCING: it breaks straight through all bot resistances!
-  if (kind === 'hammer') {
-    if (trait.id === 'iron-carapace' && wasGuarding) {
-      return {
-        multiplier: 1.35,
-        outcome: 'weak',
-        callout: trait.weakCallout,
-        pierced: true,
-      };
-    }
-    if (
-      trait.id === 'chrome-shell' ||
-      trait.id === 'iron-carapace' ||
-      trait.id === 'titan-pressure'
-    ) {
-      return {
-        multiplier: 1.18,
-        outcome: 'weak',
-        callout: 'ARMOR PIERCE!',
-        pierced: true,
-      };
-    }
-    return {
-      multiplier: 1,
-      outcome: 'normal',
-      callout: 'ARMOR PIERCE!',
-      pierced: true,
-    };
-  }
-
   switch (trait.id) {
-    case 'chrome-shell': // Toast-O-Tron: Strong vs Raw Jabs, Weak vs Uppercuts
+    case 'chrome-shell': // Toast-O-Tron: Strong vs Raw Jabs; Weak vs Uppercuts & Hammer Slams
       if (kind === 'jab' && !isCounter) {
         return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
       }
       if (kind === 'uppercut') {
         return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
       }
+      if (kind === 'hammer') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout, pierced: true };
+      }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'rubber-bounce': // Plunger-Pal: Strong vs Raw Uppercuts, Weak vs Jabs & Flurries
-      if (kind === 'uppercut' && !isCounter) {
-        return { multiplier: 0.55, outcome: 'resist', callout: trait.resistCallout };
+    case 'rubber-bounce': // Plunger-Pal: Strong vs Raw Uppercuts & Raw Hammers; Weak vs Jabs, Flurries & Body Hooks
+      if ((kind === 'uppercut' || kind === 'hammer') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.58, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'hook') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
       }
       if (kind === 'jab' || kind === 'flurry') {
         return {
@@ -169,7 +145,7 @@ function evaluateBotTrait(
       }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'hydro-sponge': // Sponge-Slinger: Absorbs Hydro-Supers (survives above 45% HP!), Weak vs Regular Uppercuts
+    case 'hydro-sponge': // Sponge-Slinger: Strong vs Hydro-Supers & Raw Hammers; Weak vs Body Hooks & Uppercuts
       if (kind === 'super') {
         const survivesInstantPop = defender.hp > defender.maxHp * 0.45;
         return {
@@ -179,35 +155,59 @@ function evaluateBotTrait(
           blockInstantSuperPop: survivesInstantPop,
         };
       }
+      if (kind === 'hammer' && !isCounter && !wasGuarding) {
+        return { multiplier: 0.6, outcome: 'resist', callout: 'FOAM CUSHION!' };
+      }
+      if (kind === 'hook') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
+      }
       if (kind === 'uppercut') {
         return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout };
       }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'whirl-blades': // Blender-Bruiser: Strong vs Raw Jabs, Weak vs Dodge Counters & Flurries
-      if (kind === 'jab' && !isCounter) {
-        return { multiplier: 0.55, outcome: 'resist', callout: trait.resistCallout };
+    case 'whirl-blades': // Blender-Bruiser: Strong vs Raw Jabs & Raw Body Hooks; Weak vs Dodge Counters, Flurries & Hammer Slams
+      if ((kind === 'jab' || kind === 'hook') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.58, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'hammer') {
+        return { multiplier: 1.3, outcome: 'weak', callout: 'LID SMASHED!', pierced: true };
       }
       if (isCounter) {
         return { multiplier: 1.35, outcome: 'weak', callout: trait.weakCallout };
       }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'iron-carapace': // Claw-Cruncher: 0 chip on Block & Strong vs Raw Jabs, Weak vs Guard-Cracks & Body Hooks
+    case 'iron-carapace': // Claw-Cruncher: Strong vs Jabs & Guard Chip; Weak vs Body Hooks, Hammer Slams & Guard-Cracking Uppercuts
+      if (kind === 'hammer') {
+        return {
+          multiplier: 1.35,
+          outcome: 'weak',
+          callout: trait.weakCallout,
+          pierced: true,
+        };
+      }
+      if (kind === 'hook') {
+        return {
+          multiplier: 1.3,
+          outcome: 'weak',
+          callout: wasGuarding ? 'GUARD BYPASS!' : trait.weakCallout,
+        };
+      }
       if (wasGuarding && (kind === 'uppercut' || kind === 'super')) {
         return { multiplier: 1.35, outcome: 'weak', callout: trait.weakCallout };
-      }
-      if (wasGuarding && kind === 'hook') {
-        return { multiplier: 1.2, outcome: 'weak', callout: 'GUARD BYPASS!' };
       }
       if (kind === 'jab' && !isCounter) {
         return { multiplier: 0.65, outcome: 'resist', callout: trait.resistCallout };
       }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'polarity-repel': // Magnet-Head: Strong vs Regular Uppercuts, Weak vs Fast Jabs, Flurries & Supers
-      if (kind === 'uppercut' && !isCounter) {
+    case 'polarity-repel': // Magnet-Head: Strong vs Raw Uppercuts & Raw Hammers; Weak vs Fast Jabs, Flurries, Body Hooks & Supers
+      if ((kind === 'uppercut' || kind === 'hammer') && !isCounter && !wasGuarding) {
         return { multiplier: 0.55, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'hook') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
       }
       if (kind === 'jab' || kind === 'flurry') {
         return {
@@ -221,7 +221,13 @@ function evaluateBotTrait(
       }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'precision-brace': // Robo-Boxer: Strong vs 3+ Jab Combos, Weak vs Perfect Dodge Counters & Flurries
+    case 'precision-brace': // Robo-Boxer: Strong vs 3+ Jab Combos & Raw Body Hooks; Weak vs Dodge Counters, Flurries & Hammer Slams
+      if (kind === 'hammer') {
+        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout, pierced: true };
+      }
+      if (kind === 'hook' && !isCounter && !wasGuarding) {
+        return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
+      }
       if (kind === 'jab' && !isCounter && attacker.comboCount >= 2) {
         return { multiplier: 0.55, outcome: 'resist', callout: trait.resistCallout };
       }
@@ -230,9 +236,12 @@ function evaluateBotTrait(
       }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'spring-tail': // Kangaroo-Bot: Strong vs Raw Uppercuts, Weak vs Fast Jabs & Flurries
-      if (kind === 'uppercut' && !isCounter) {
-        return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
+    case 'spring-tail': // Kangaroo-Bot: Strong vs Raw Uppercuts & Raw Body Hooks; Weak vs Fast Jabs, Flurries & Hammer Slams
+      if (kind === 'hammer') {
+        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout, pierced: true };
+      }
+      if ((kind === 'uppercut' || kind === 'hook') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
       }
       if (kind === 'jab' || kind === 'flurry') {
         return {
@@ -243,7 +252,10 @@ function evaluateBotTrait(
       }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'titan-pressure': // Pressure-King: Strong vs ALL non-counter raw punches (except Hammer/Super), Weak vs Counters & Supers
+    case 'titan-pressure': // Pressure-King: Strong vs Raw Jabs, Uppercuts & Hooks; Weak vs Counters, Flurries, Hammer Slams & Supers
+      if (kind === 'hammer') {
+        return { multiplier: 1.25, outcome: 'weak', callout: 'ARMOR PIERCE!', pierced: true };
+      }
       if (!isCounter && kind !== 'super' && !(kind === 'hook' && wasGuarding)) {
         return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
       }
@@ -956,11 +968,16 @@ export class MatchEngine {
       defender.resistFlashMs = 260;
     }
 
-    // Body Hook drains opponent's Hydraulic Pressure!
+    // Body Hook drains opponent's Hydraulic Pressure (halved if resisted, boosted if weak to Hooks!)
     let pressureDrained = 0;
     if (kind === 'hook') {
-      const drainAmt =
+      let drainAmt =
         atkStats.hookPressureDrain + (bypassedBlock ? 8 : 0) + (isCounter ? 6 : 0);
+      if (traitEval.outcome === 'resist') {
+        drainAmt = Math.round(drainAmt * 0.5);
+      } else if (traitEval.outcome === 'weak') {
+        drainAmt += 8;
+      }
       pressureDrained = Math.min(Math.round(defender.pressure), drainAmt);
       defender.pressure = Math.max(0, defender.pressure - drainAmt);
     }
@@ -1120,35 +1137,46 @@ export class MatchEngine {
       s.shakeIntensity = isCounter || traitEval.outcome === 'weak' ? 13 : 10;
       const title = isCounter
         ? 'COUNTER SLAM!'
-        : traitEval.outcome === 'weak'
-          ? 'ARMOR PIERCE!'
+        : traitEval.outcome === 'weak' && traitEval.callout
+          ? traitEval.callout
           : 'HAMMER SLAM!';
       const sub =
-        title === 'ARMOR PIERCE!'
-          ? `-${finalDmg} HP • GUARD SHATTERED!`
-          : `-${finalDmg} HP • ARMOR PIERCE!`;
-      this.spawnCallout(title, sub, impactX, 198, '#E9D5FF', '#4C1D95', 1.2);
+        traitEval.outcome === 'weak'
+          ? `-${finalDmg} HP • WEAKNESS!`
+          : `-${finalDmg} HP • HAMMER!`;
+      this.spawnCallout(
+        title,
+        sub,
+        impactX,
+        198,
+        traitEval.outcome === 'weak' ? '#FEF08A' : '#E9D5FF',
+        '#4C1D95',
+        traitEval.outcome === 'weak' ? 1.22 : 1.14,
+      );
     } else if (kind === 'hook') {
       sound.playHookHit(bypassedBlock);
-      s.hitStopMs = bypassedBlock || isCounter ? 82 : 62;
-      s.shakeMs = bypassedBlock ? 165 : 130;
-      s.shakeIntensity = bypassedBlock ? 8 : 6.5;
+      s.hitStopMs = bypassedBlock || isCounter || traitEval.outcome === 'weak' ? 85 : 62;
+      s.shakeMs = bypassedBlock || traitEval.outcome === 'weak' ? 175 : 130;
+      s.shakeIntensity = bypassedBlock || traitEval.outcome === 'weak' ? 8.5 : 6.5;
       const subParts = [`-${finalDmg} HP`];
       if (pressureDrained > 0) subParts.push(`-${pressureDrained} PSI`);
+      if (traitEval.outcome === 'weak') subParts.push('WEAKNESS!');
       this.spawnCallout(
         bypassedBlock
           ? 'GUARD BYPASS!'
-          : isCounter
-            ? 'COUNTER HOOK!'
-            : pressureDrained > 0
-              ? 'PSI DRAIN!'
-              : 'BODY HOOK!',
+          : traitEval.outcome === 'weak' && traitEval.callout
+            ? traitEval.callout
+            : isCounter
+              ? 'COUNTER HOOK!'
+              : pressureDrained > 0
+                ? 'PSI DRAIN!'
+                : 'BODY HOOK!',
         subParts.join(' • '),
         impactX,
         248,
-        '#5EEAD4',
+        traitEval.outcome === 'weak' ? '#FEF08A' : '#5EEAD4',
         '#115E59',
-        bypassedBlock ? 1.12 : 1.02,
+        bypassedBlock || traitEval.outcome === 'weak' ? 1.14 : 1.02,
       );
     } else if (kind === 'flurry') {
       const stepNum = (flurryHitIndex || 1) as 1 | 2 | 3;

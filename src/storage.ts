@@ -121,6 +121,15 @@ export function resetCircuitSave(stats: SavedStats): SavedStats {
   return next;
 }
 
+export function resetCharactersSave(stats: SavedStats): SavedStats {
+  const next: SavedStats = {
+    ...stats,
+    unlockedBots: ['robo-boxer', 'kangaroo-bot'],
+  };
+  saveStats(next);
+  return next;
+}
+
 export function recordCircuitWin(stats: SavedStats, starterId: BotId, totalSec: number): SavedStats {
   const belts = stats.championshipBelts.includes(starterId)
     ? stats.championshipBelts
