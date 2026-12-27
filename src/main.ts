@@ -13,6 +13,7 @@ import {
   CANVAS_W,
   PORTRAIT_H,
   PORTRAIT_W,
+  drawBotPortrait,
   drawBotPreview,
   renderMatch,
 } from './renderer';
@@ -44,6 +45,31 @@ import type {
   SavedStats,
   ScreenId,
 } from './types';
+
+const SHORT_BOT_NAMES: Record<BotId, string> = {
+  'robo-boxer': 'Robo',
+  'kangaroo-bot': 'Kanga',
+  'toast-o-tron': 'Toast',
+  'plunger-pal': 'Plunger',
+  'cactus-jack': 'Cactus',
+  'sponge-slinger': 'Sponge',
+  'drill-bit': 'Drill',
+  'fan-fury': 'Fan',
+  'blender-bruiser': 'Blender',
+  'lamp-champ': 'Lamp',
+  'claw-cruncher': 'Claw',
+  'magnet-head': 'Magnet',
+  'espresso-bot': 'Espresso',
+  'clock-knocker': 'Clock',
+  'gumball-bot': 'Gumball',
+  'microwave-mike': 'Micro',
+  'fridge-freezer': 'Fridge',
+  'weird-guy-mech': 'Weird',
+  'pressure-king': 'P-King',
+  'mega-hydron': 'Hydron',
+};
+
+const BOSS_BOT_IDS: readonly BotId[] = ['weird-guy-mech', 'pressure-king', 'mega-hydron'];
 
 class WeirdGuyBoxingApp {
   private root: HTMLElement;
@@ -78,6 +104,12 @@ class WeirdGuyBoxingApp {
   private p2Chassis: BotId = 'kangaroo-bot';
   private p2Head: BotId = 'kangaroo-bot';
   private selectedArena: ArenaId = 'workbench';
+  private randomArena = false;
+  private blindPick = false;
+  private bossesAllowed = true;
+  private localActiveSide: 0 | 1 = 0;
+  private mobileInspectTab: 'left' | 'right' = 'left';
+  private lastBouncedSide: 'left' | 'right' | null = null;
 
   // Online 2P (WebRTC Room Code) state — fully isolated from local 1P/2P modes
   private net: OnlineNetClient;
@@ -519,6 +551,62 @@ class WeirdGuyBoxingApp {
         }
       }
 
+      if (this.screen === 'select' && this.mode === 'versus' && !this.showHelpModal && !e.repeat) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          if (code === 'KeyA') {
+            this.moveSelectCursor(0, -1, 0);
+            return;
+          }
+          if (code === 'KeyD') {
+            this.moveSelectCursor(0, 1, 0);
+            return;
+          }
+          if (code === 'KeyW') {
+            this.moveSelectCursor(0, 0, -1);
+            return;
+          }
+          if (code === 'KeyS') {
+            this.moveSelectCursor(0, 0, 1);
+            return;
+          }
+          if (code === 'Space') {
+            e.preventDefault();
+            this.toggleLocalOrOnlineLock(0);
+            return;
+          }
+          if (code === 'ArrowLeft') {
+            e.preventDefault();
+            this.moveSelectCursor(1, -1, 0);
+            return;
+          }
+          if (code === 'ArrowRight') {
+            e.preventDefault();
+            this.moveSelectCursor(1, 1, 0);
+            return;
+          }
+          if (code === 'ArrowUp') {
+            e.preventDefault();
+            this.moveSelectCursor(1, 0, -1);
+            return;
+          }
+          if (code === 'ArrowDown') {
+            e.preventDefault();
+            this.moveSelectCursor(1, 0, 1);
+            return;
+          }
+          if (code === 'Enter') {
+            e.preventDefault();
+            if (this.p1Ready && this.p2Ready) {
+              this.startSelectedMode();
+            } else {
+              this.toggleLocalOrOnlineLock(1);
+            }
+            return;
+          }
+        }
+      }
+
       if (this.screen !== 'fight' || this.paused) return;
 
       this.heldKeys.add(code);
@@ -713,6 +801,10 @@ class WeirdGuyBoxingApp {
       this.p2Ready = false;
       this.p1Rematch = false;
       this.p2Rematch = false;
+      this.blindPick = false;
+      this.bossesAllowed = true;
+      this.randomArena = false;
+      this.mobileInspectTab = 'left';
       this.mode = 'online';
       this.screen = 'select';
       this.engine.state.arenaId = this.selectedArena;
@@ -745,6 +837,9 @@ class WeirdGuyBoxingApp {
         head: this.p1Head,
         ready: this.p1Ready,
         arenaId: this.selectedArena,
+        randomArena: this.randomArena,
+        blindPick: this.blindPick,
+        bossesAllowed: this.bossesAllowed,
       });
     } else if (this.net.role === 'guest') {
       this.net.send({
@@ -838,16 +933,44 @@ class WeirdGuyBoxingApp {
     switch (msg.type) {
       case 'select_sync': {
         if (this.net.role === 'host') {
+          const prevReady = this.p2Ready;
           this.p2Chassis = msg.chassis;
           this.p2Head = msg.head;
           this.p2Ready = msg.ready;
+          if (!this.bossesAllowed && this.isBossBot(this.p2Chassis)) {
+            this.p2Chassis = 'kangaroo-bot';
+            this.p2Head = 'kangaroo-bot';
+            this.p2Ready = false;
+          }
+          if (this.p2Ready && !prevReady) {
+            sound.playUiConfirm();
+          }
         } else {
+          const prevReady = this.p1Ready;
           this.p1Chassis = msg.chassis;
           this.p1Head = msg.head;
           this.p1Ready = msg.ready;
           if (msg.arenaId) {
             this.selectedArena = msg.arenaId;
             this.engine.state.arenaId = msg.arenaId;
+          }
+          if (typeof msg.randomArena === 'boolean') {
+            this.randomArena = msg.randomArena;
+          }
+          if (typeof msg.blindPick === 'boolean') {
+            this.blindPick = msg.blindPick;
+          }
+          if (typeof msg.bossesAllowed === 'boolean') {
+            this.bossesAllowed = msg.bossesAllowed;
+            if (!this.bossesAllowed && this.isBossBot(this.p2Chassis)) {
+              this.p2Chassis = 'kangaroo-bot';
+              this.p2Head = 'kangaroo-bot';
+              this.p2Ready = false;
+              this.sendOnlineSelectSync();
+            }
+          }
+          if (this.p1Ready && !prevReady) {
+            sound.playUiConfirm();
           }
         }
         if (this.screen === 'select') {
@@ -958,8 +1081,172 @@ class WeirdGuyBoxingApp {
     }
   }
 
+  private isBossBot(id: BotId): boolean {
+    return BOSS_BOT_IDS.includes(id);
+  }
+
+  private getAllowedMultiplayerBots(): BotId[] {
+    return this.bossesAllowed
+      ? [...ALL_BOT_IDS]
+      : ALL_BOT_IDS.filter((id) => !this.isBossBot(id));
+  }
+
+  private enforceBossRule(): void {
+    if (this.bossesAllowed) return;
+    if (this.isBossBot(this.p1Chassis)) {
+      this.p1Chassis = 'robo-boxer';
+      this.p1Head = 'robo-boxer';
+      this.p1Ready = false;
+    }
+    if (this.isBossBot(this.p2Chassis)) {
+      this.p2Chassis = 'kangaroo-bot';
+      this.p2Head = 'kangaroo-bot';
+      this.p2Ready = false;
+    }
+  }
+
+  private resolveLaunchArena(): ArenaId {
+    if (this.randomArena) {
+      const picked = ALL_ARENA_IDS[Math.floor(Math.random() * ALL_ARENA_IDS.length)];
+      this.selectedArena = picked;
+      return picked;
+    }
+    return this.selectedArena;
+  }
+
+  private visualWingForSide(side: 0 | 1): 'left' | 'right' {
+    if (this.mode === 'online' && this.net.role === 'guest') {
+      return side === 1 ? 'left' : 'right';
+    }
+    return side === 0 ? 'left' : 'right';
+  }
+
+  private pickBotForSide(side: 0 | 1, id: BotId): void {
+    if (!this.bossesAllowed && this.isBossBot(id)) return;
+    sound.playUiClick();
+    this.confirmResetChars = false;
+    if (side === 0) {
+      const wasStock = this.p1Head === this.p1Chassis;
+      this.p1Chassis = id;
+      if (wasStock) this.p1Head = id;
+      this.p1Ready = false;
+    } else {
+      const wasStock = this.p2Head === this.p2Chassis;
+      this.p2Chassis = id;
+      if (wasStock) this.p2Head = id;
+      this.p2Ready = false;
+    }
+    const wing = this.visualWingForSide(side);
+    this.lastBouncedSide = wing;
+    if (this.portraitMode) this.mobileInspectTab = wing;
+    if (this.mode === 'online') this.sendOnlineSelectSync();
+    this.renderOverlay();
+  }
+
+  private pickRandomBotForSide(side: 0 | 1): void {
+    const allowed = this.getAllowedMultiplayerBots();
+    const current = side === 0 ? this.p1Chassis : this.p2Chassis;
+    const pool = allowed.length > 1 ? allowed.filter((id) => id !== current) : allowed;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    sound.playHeadSwap();
+    this.confirmResetChars = false;
+    if (side === 0) {
+      this.p1Chassis = picked;
+      this.p1Head = picked;
+      this.p1Ready = false;
+    } else {
+      this.p2Chassis = picked;
+      this.p2Head = picked;
+      this.p2Ready = false;
+    }
+    const wing = this.visualWingForSide(side);
+    this.lastBouncedSide = wing;
+    if (this.portraitMode) this.mobileInspectTab = wing;
+    if (this.mode === 'online') this.sendOnlineSelectSync();
+    this.renderOverlay();
+  }
+
+  private cycleHeadForSide(side: 0 | 1, delta: number): void {
+    sound.playHeadSwap();
+    this.confirmResetChars = false;
+    const cur = side === 0 ? this.p1Head : this.p2Head;
+    const idx = ALL_BOT_IDS.indexOf(cur);
+    const nextId = ALL_BOT_IDS[(idx + delta + ALL_BOT_IDS.length) % ALL_BOT_IDS.length];
+    if (side === 0) {
+      this.p1Head = nextId;
+      this.p1Ready = false;
+    } else {
+      this.p2Head = nextId;
+      this.p2Ready = false;
+    }
+    this.lastBouncedSide = this.visualWingForSide(side);
+    if (this.mode === 'online') this.sendOnlineSelectSync();
+    this.renderOverlay();
+  }
+
+  private pickRandomHeadForSide(side: 0 | 1): void {
+    sound.playHeadSwap();
+    this.confirmResetChars = false;
+    const cur = side === 0 ? this.p1Head : this.p2Head;
+    const pool = ALL_BOT_IDS.filter((id) => id !== cur);
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    if (side === 0) {
+      this.p1Head = picked;
+      this.p1Ready = false;
+    } else {
+      this.p2Head = picked;
+      this.p2Ready = false;
+    }
+    this.lastBouncedSide = this.visualWingForSide(side);
+    if (this.mode === 'online') this.sendOnlineSelectSync();
+    this.renderOverlay();
+  }
+
+  private toggleLocalOrOnlineLock(side: 0 | 1): void {
+    if (side === 0) {
+      this.p1Ready = !this.p1Ready;
+      if (this.p1Ready) {
+        sound.playUiConfirm();
+        this.lastBouncedSide = this.visualWingForSide(0);
+      } else {
+        sound.playUiClick();
+      }
+    } else {
+      this.p2Ready = !this.p2Ready;
+      if (this.p2Ready) {
+        sound.playUiConfirm();
+        this.lastBouncedSide = this.visualWingForSide(1);
+      } else {
+        sound.playUiClick();
+      }
+    }
+    if (this.mode === 'online') this.sendOnlineSelectSync();
+    this.renderOverlay();
+  }
+
+  private moveSelectCursor(side: 0 | 1, dx: number, dy: number): void {
+    const cols = 5;
+    const current = side === 0 ? this.p1Chassis : this.p2Chassis;
+    let idx = Math.max(0, ALL_BOT_IDS.indexOf(current));
+    const total = ALL_BOT_IDS.length;
+    for (let step = 0; step < total; step++) {
+      if (dx !== 0) {
+        idx = (idx + dx + total) % total;
+      } else if (dy !== 0) {
+        idx = (idx + dy * cols + total) % total;
+      }
+      const cand = ALL_BOT_IDS[idx];
+      if (this.bossesAllowed || !this.isBossBot(cand)) {
+        this.localActiveSide = side;
+        this.pickBotForSide(side, cand);
+        return;
+      }
+    }
+  }
+
   private launchOnlineBoutAsHost(): void {
     if (this.net.role !== 'host' || !this.net.isConnected()) return;
+    const arenaId = this.resolveLaunchArena();
     this.p1Ready = false;
     this.p2Ready = false;
     this.p1Rematch = false;
@@ -982,15 +1269,9 @@ class WeirdGuyBoxingApp {
       p1Head: this.p1Head,
       p2Chassis: this.p2Chassis,
       p2Head: this.p2Head,
-      arenaId: this.selectedArena,
+      arenaId,
     });
-    this.prepareBout(
-      this.p1Chassis,
-      this.p1Head,
-      this.p2Chassis,
-      this.p2Head,
-      this.selectedArena,
-    );
+    this.prepareBout(this.p1Chassis, this.p1Head, this.p2Chassis, this.p2Head, arenaId);
   }
 
   private goToTitle(): void {
@@ -1009,6 +1290,11 @@ class WeirdGuyBoxingApp {
     this.p2Ready = false;
     this.p1Rematch = false;
     this.p2Rematch = false;
+    this.blindPick = false;
+    this.bossesAllowed = true;
+    this.randomArena = false;
+    this.localActiveSide = 0;
+    this.mobileInspectTab = 'left';
     this.screen = 'title';
     this.paused = false;
     this.mode = 'arcade';
@@ -1030,6 +1316,7 @@ class WeirdGuyBoxingApp {
     sound.startMusic('menu');
     sound.setEventTap(null);
     this.confirmResetChars = false;
+    this.mobileInspectTab = 'left';
     const cameFromArcadeWin =
       mode === 'arcade' &&
       this.screen === 'match-over' &&
@@ -1056,6 +1343,10 @@ class WeirdGuyBoxingApp {
       this.net.send({ type: 'return_select' });
       this.sendOnlineSelectSync();
     } else {
+      this.p1Ready = false;
+      this.p2Ready = false;
+      this.localActiveSide = 0;
+      this.enforceBossRule();
       this.engine.state.arenaId = this.selectedArena;
     }
     this.renderOverlay();
@@ -1090,18 +1381,19 @@ class WeirdGuyBoxingApp {
       if (this.net.role === 'host') {
         this.launchOnlineBoutAsHost();
       } else if (this.net.role === 'guest') {
-        this.p2Ready = !this.p2Ready;
-        this.sendOnlineSelectSync();
-        this.renderOverlay();
+        this.toggleLocalOrOnlineLock(1);
       }
     } else {
+      const arenaId = this.resolveLaunchArena();
+      this.p1Ready = false;
+      this.p2Ready = false;
       this.circuit = null;
       this.prepareBout(
         this.p1Chassis,
         this.p1Head,
         this.p2Chassis,
         this.p2Head,
-        this.selectedArena,
+        arenaId,
       );
     }
   }
@@ -1654,16 +1946,10 @@ class WeirdGuyBoxingApp {
   }
 
   private renderSelectOverlay(): void {
-    const isOnline = this.mode === 'online';
-    const isTwoPlayer = this.mode === 'versus' || isOnline;
-    const isHost = !isOnline || this.net.role === 'host';
-    const isGuest = isOnline && this.net.role === 'guest';
-
-    const title = isOnline
-      ? `🌐 ROOM ${this.net.roomCode} — PICK YOUR FIGHTER`
-      : isTwoPlayer
-        ? `2P VERSUS — ${ALL_BOT_IDS.length} FIGHTERS, HEAD SWAPPER & ARENA`
-        : '1P ARCADE — PICK FIGHTER & SWAP HEAD';
+    if (this.mode === 'online' || this.mode === 'versus') {
+      this.renderMultiplayerSmashSelectOverlay();
+      return;
+    }
 
     const savedBoutIdx = this.circuit?.currentBoutIndex ?? this.stats.activeBoutIndex;
     const clearedCount = this.circuit?.completedBouts.length ?? this.stats.defeatedBouts.length;
@@ -1672,74 +1958,24 @@ class WeirdGuyBoxingApp {
         ? `CONTINUE CIRCUIT (BOUT ${savedBoutIdx + 1}/${ALL_BOT_IDS.length - 1}) →`
         : 'VIEW 3-LEVEL CIRCUIT LADDER →';
 
-    const onlineCtaLabel = isHost
-      ? this.p2Ready
-        ? 'RING THE BELL! (OPPONENT READY ✓)'
-        : 'RING THE BELL! (START ONLINE MATCH)'
-      : this.p2Ready
-        ? '✓ READY — WAITING FOR HOST...'
-        : 'READY UP FOR MATCH! ✓';
-
-    const selectedArenaIdx = Math.max(0, ALL_ARENA_IDS.indexOf(this.selectedArena));
-    const arenaPickerHtml = isTwoPlayer
-      ? isGuest
-        ? `
-          <div class="arena-picker arena-picker-readonly">
-            <span class="arena-picker-label">Arena (Host):</span>
-            <span class="arena-selected-pill">Lvl ${selectedArenaIdx + 1}: ${ARENAS[this.selectedArena].name}</span>
-          </div>
-        `
-        : `
-          <div class="arena-picker">
-            <span class="arena-picker-label">Arena:</span>
-            ${ALL_ARENA_IDS.map((aid, idx) => {
-              const a = ARENAS[aid];
-              return `<button class="arena-btn ${aid === this.selectedArena ? 'selected' : ''}" data-arena="${aid}">Lvl ${idx + 1}: ${a.name}</button>`;
-            }).join('')}
-          </div>
-        `
-      : '';
-
-    const mySide: 0 | 1 = isOnline && isGuest ? 1 : 0;
-    const oppSide: 0 | 1 = isOnline && isGuest ? 0 : 1;
-
-    const gridClass = isOnline
-      ? 'select-grid online-split'
-      : isTwoPlayer
-        ? 'select-grid two-col'
-        : 'select-grid';
-
-    const gridContent = isOnline
-      ? `
-          ${this.buildFighterPickerHtml(mySide, true, false, 0)}
-          ${this.buildOnlineOpponentCardHtml(oppSide)}
-        `
-      : `
-          ${this.buildFighterPickerHtml(0, isTwoPlayer, false, 0)}
-          ${isTwoPlayer ? this.buildFighterPickerHtml(1, true, false, 1) : ''}
-        `;
-
     this.overlay.innerHTML = `
-      <div class="panel select-panel ${isOnline ? 'online-select-panel' : ''}">
+      <div class="panel select-panel">
         <div class="panel-header">
-          <h2 class="panel-title">${title}</h2>
-          <button id="btn-back-title" class="btn btn-sm">${isOnline ? 'Leave Room' : !isTwoPlayer && this.circuit ? 'Back to Ladder' : 'Back'}</button>
+          <h2 class="panel-title">1P ARCADE — PICK FIGHTER &amp; SWAP HEAD</h2>
+          <button id="btn-back-title" class="btn btn-sm">${this.circuit ? 'Back to Ladder' : 'Back'}</button>
         </div>
 
         <div class="select-scroll-body">
-          <div class="${gridClass}">
-            ${gridContent}
+          <div class="select-grid">
+            ${this.buildFighterPickerHtml(0, false, false, 0)}
           </div>
-          ${arenaPickerHtml}
         </div>
 
         <div class="select-footer">
           <div class="cta-row">
-            <button id="btn-confirm-select" class="btn ${isOnline ? (isGuest && this.p2Ready ? 'btn-green' : 'btn-teal') : isTwoPlayer ? 'btn-orange' : 'btn-primary'}">
-              ${isOnline ? onlineCtaLabel : isTwoPlayer ? 'RING THE BELL! (START 2P MATCH)' : arcadeCtaLabel}
-            </button>
+            <button id="btn-confirm-select" class="btn btn-primary">${arcadeCtaLabel}</button>
             ${
-              !isTwoPlayer && this.stats.unlockedBots.length > 2
+              this.stats.unlockedBots.length > 2
                 ? `<button id="btn-select-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
                 : ''
             }
@@ -1751,7 +1987,7 @@ class WeirdGuyBoxingApp {
     document.getElementById('btn-back-title')!.addEventListener('click', () => {
       sound.playUiClick();
       this.confirmResetChars = false;
-      if (!isTwoPlayer && this.circuit) {
+      if (this.circuit) {
         this.screen = 'ladder';
         this.renderOverlay();
       } else {
@@ -1765,77 +2001,602 @@ class WeirdGuyBoxingApp {
       this.handleResetCharactersClick();
     });
 
-    if (isTwoPlayer && isHost) {
-      document.querySelectorAll<HTMLButtonElement>('.arena-btn').forEach((btn) => {
+    this.wireFighterPickerEvents(0, false, false, 1);
+  }
+
+  private renderMultiplayerSmashSelectOverlay(): void {
+    const isOnline = this.mode === 'online';
+    const isHost = !isOnline || this.net.role === 'host';
+    const isGuest = isOnline && this.net.role === 'guest';
+
+    const leftSide: 0 | 1 = isOnline && isGuest ? 1 : 0;
+    const rightSide: 0 | 1 = isOnline && isGuest ? 0 : 1;
+
+    const leftChassisId = leftSide === 0 ? this.p1Chassis : this.p2Chassis;
+    const leftHeadId = leftSide === 0 ? this.p1Head : this.p2Head;
+    const rightChassisId = rightSide === 0 ? this.p1Chassis : this.p2Chassis;
+    const rightHeadId = rightSide === 0 ? this.p1Head : this.p2Head;
+
+    const leftReady = leftSide === 0 ? this.p1Ready : this.p2Ready;
+    const rightReady = rightSide === 0 ? this.p1Ready : this.p2Ready;
+    const bothReady = this.p1Ready && this.p2Ready;
+    const hideOpp = isOnline && this.blindPick && !bothReady;
+
+    const bounced = this.lastBouncedSide;
+    this.lastBouncedSide = null;
+
+    const leftBot = BOT_ROSTER[leftChassisId];
+    const rightBot = BOT_ROSTER[rightChassisId];
+
+    const leftTokenLabel = isOnline ? 'YOU' : 'P1';
+    const rightTokenLabel = isOnline ? 'OPP' : 'P2';
+    const oppCornerTitle = isOnline ? (isGuest ? 'HOST' : 'FRIEND') : 'P2';
+
+    const rosterTilesHtml = ALL_BOT_IDS.map((id) => {
+      const bot = BOT_ROSTER[id];
+      const boss = this.isBossBot(id);
+      const disabled = !this.bossesAllowed && boss;
+      const isLeft = leftChassisId === id;
+      const isRight = !hideOpp && rightChassisId === id;
+      const isMirror = isLeft && isRight;
+      const stateCls = isMirror
+        ? 'pick-mirror'
+        : isLeft
+          ? 'pick-blue'
+          : isRight
+            ? 'pick-orange'
+            : boss && !disabled
+              ? 'boss-tile'
+              : '';
+      const bossMark = disabled
+        ? '<span class="smash-boss-mark" aria-hidden="true">🔒</span>'
+        : boss
+          ? `<span class="smash-boss-mark" aria-hidden="true">${id === 'weird-guy-mech' ? '⚡' : '👑'}</span>`
+          : '';
+      return `
+        <button
+          type="button"
+          class="smash-portrait-tile ${stateCls} ${disabled ? 'is-locked' : ''}"
+          data-bot="${id}"
+          title="${bot.name}${disabled ? ' (Disabled in Fair Play)' : ''}"
+          ${disabled ? 'disabled' : ''}
+        >
+          ${isLeft ? `<span class="smash-token blue">${leftTokenLabel}</span>` : ''}
+          ${isRight ? `<span class="smash-token orange">${rightTokenLabel}</span>` : ''}
+          ${bossMark}
+          <canvas class="smash-tile-canvas" data-portrait-bot="${id}" width="72" height="72"></canvas>
+          <span class="smash-tile-name">${SHORT_BOT_NAMES[id]}</span>
+        </button>
+      `;
+    }).join('');
+
+    const arenaShortLabel = (aid: ArenaId): string =>
+      aid === 'workbench' ? 'Garage' : aid === 'breakroom' ? 'Breakroom' : 'Hydro-Lab';
+
+    const selectedArenaDisplay = this.randomArena
+      ? 'Random Arena 🎲'
+      : ARENAS[this.selectedArena].name;
+
+    const arenaControlsHtml = isGuest
+      ? `
+          <div class="smash-arena-strip">
+            <span class="smash-arena-label">Arena:</span>
+            <span class="arena-selected-pill">${this.randomArena ? '🎲 Random' : arenaShortLabel(this.selectedArena)}</span>
+          </div>
+        `
+      : `
+          <div class="smash-arena-strip">
+            <span class="smash-arena-label">Arena:</span>
+            ${ALL_ARENA_IDS.map(
+              (aid) =>
+                `<button type="button" class="smash-arena-btn ${!this.randomArena && aid === this.selectedArena ? 'selected' : ''}" data-arena="${aid}">${arenaShortLabel(aid)}</button>`,
+            ).join('')}
+            <button type="button" class="smash-arena-btn ${this.randomArena ? 'selected' : ''}" data-arena="random" title="Random Arena">🎲</button>
+          </div>
+        `;
+
+    const gridHint = isOnline
+      ? this.blindPick
+        ? 'Blind ON — hidden until both lock in'
+        : 'YOU = Blue • OPP = Orange'
+      : `Cursor: ${this.localActiveSide === 0 ? 'P1 (WASD)' : 'P2 (Arrows)'}`;
+
+    const footerCtaHtml = bothReady
+      ? `
+          <div class="smash-ready-banner">
+            <div class="smash-ready-banner-text">
+              <div class="smash-ready-banner-title">🔥 READY TO FIGHT!</div>
+              <div class="smash-ready-banner-sub">${leftBot.name} (Blue) vs ${rightBot.name} (Orange) • ${selectedArenaDisplay}</div>
+            </div>
+            <div class="smash-ready-banner-actions">
+              <button type="button" id="btn-smash-unlock" class="btn btn-sm smash-banner-change">Change</button>
+              ${
+                isHost
+                  ? `<button type="button" id="btn-confirm-select" class="btn btn-amber smash-ring-bell-btn">RING THE BELL! 🔔</button>`
+                  : `<span class="smash-waiting-host-pill">WAITING FOR HOST 🔔</span>`
+              }
+            </div>
+          </div>
+        `
+      : `
+          <div class="smash-footer-bar">
+            ${arenaControlsHtml}
+            <div class="smash-footer-right">
+              ${
+                isOnline
+                  ? `
+                      <span class="smash-footer-hint">
+                        ${
+                          leftReady
+                            ? 'Locked in! Waiting for opponent...'
+                            : rightReady
+                              ? 'Opponent READY ✓ — lock in!'
+                              : 'Both lock in to start!'
+                        }
+                      </span>
+                      <button type="button" id="btn-confirm-select" class="btn ${leftReady ? 'btn-green' : 'btn-primary'} smash-lock-btn">
+                        ${leftReady ? '✓ LOCKED IN (CHANGE)' : rightReady ? 'LOCK IN &amp; FIGHT! ✓' : 'LOCK IN FIGHTER ✓'}
+                      </button>
+                    `
+                  : `
+                      <span class="smash-footer-hint">Space / Enter to lock corners</span>
+                      <button type="button" id="btn-confirm-select" class="btn btn-orange smash-lock-btn">
+                        RING THE BELL! 🔔
+                      </button>
+                    `
+              }
+            </div>
+          </div>
+        `;
+
+    this.overlay.innerHTML = `
+      <div class="panel select-panel multiplayer-smash-panel">
+        <div class="smash-header">
+          <div class="smash-header-left">
+            <span class="smash-room-badge ${isOnline ? 'online' : 'versus'}">${isOnline ? `ROOM ${this.net.roomCode}` : '2P VERSUS'}</span>
+            <h2 class="panel-title smash-title">FIGHTER SELECT</h2>
+          </div>
+          <div class="smash-header-controls">
+            ${
+              isOnline
+                ? `<button type="button" id="btn-toggle-blind" class="smash-rule-pill ${this.blindPick ? 'active-blind' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Blind Pick' : 'Hide opponent fighter until both players lock in'}">🕶 Blind: ${this.blindPick ? 'ON' : 'OFF'}</button>`
+                : ''
+            }
+            <button type="button" id="btn-toggle-bosses" class="smash-rule-pill ${this.bossesAllowed ? 'active-boss' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Boss fighters' : 'Allow or ban Boss fighters (Weird Guy Mech, Pressure-King, Mega-Hydron)'}">👑 ${this.bossesAllowed ? 'Bosses: ON' : 'No Bosses'}</button>
+            ${
+              !isOnline
+                ? `
+                  <div class="smash-cursor-toggle" role="group" aria-label="Active click cursor">
+                    <button type="button" id="btn-cursor-p1" class="smash-cursor-btn ${this.localActiveSide === 0 ? 'active-p1' : ''}">P1</button>
+                    <button type="button" id="btn-cursor-p2" class="smash-cursor-btn ${this.localActiveSide === 1 ? 'active-p2' : ''}">P2</button>
+                  </div>
+                `
+                : ''
+            }
+            <button type="button" id="btn-back-title" class="btn btn-sm smash-leave-btn">${isOnline ? 'Leave' : 'Back'}</button>
+          </div>
+        </div>
+
+        <div class="smash-wings-stage">
+          <!-- LEFT WING: YOU / P1 (BLUE) -->
+          ${this.buildSmashWingCardHtml({
+            wing: 'left',
+            side: leftSide,
+            cornerLabel: isOnline ? '★ YOU' : 'P1',
+            chassisId: leftChassisId,
+            headId: leftHeadId,
+            ready: leftReady,
+            editableHead: true,
+            showLocalLock: !isOnline,
+            hiddenBlind: false,
+            bounced: bounced === 'left',
+            activeMobileTab: this.mobileInspectTab === 'left',
+            isFocusedLocal: !isOnline && this.localActiveSide === 0,
+          })}
+
+          <!-- CENTER: SHARED 20-BOT PORTRAIT ROSTER + RANDOM + MOBILE DUAL TABS -->
+          <div class="smash-center-col">
+            <div class="smash-roster-meta">
+              <span class="smash-roster-count">${ALL_BOT_IDS.length} FIGHTERS</span>
+              <span class="smash-roster-hint">${gridHint}</span>
+            </div>
+            <div class="smash-roster-grid">
+              ${rosterTilesHtml}
+              <button type="button" id="btn-random-mobile" class="smash-portrait-tile smash-random-tile-mobile" title="Random Fighter">
+                <span class="smash-random-dice" aria-hidden="true">🎲</span>
+              </button>
+            </div>
+            <button type="button" id="btn-random-fighter" class="smash-random-bar">
+              <span>🎲</span>
+              <span>RANDOM FIGHTER</span>
+            </button>
+
+            <!-- Phone Portrait Dual Corner Switcher (Zero-scroll full opponent inspection!) -->
+            <div class="smash-mobile-tabs" role="tablist" aria-label="Inspect Fighter Corner">
+              <button
+                type="button"
+                id="smash-tab-left"
+                role="tab"
+                aria-selected="${this.mobileInspectTab === 'left'}"
+                class="smash-mobile-tab blue"
+              >
+                <canvas id="smash-tab-canvas-left" class="smash-tab-canvas" width="56" height="56"></canvas>
+                <span class="smash-tab-meta">
+                  <span class="smash-tab-head">
+                    <span class="smash-tab-corner blue">${isOnline ? '★ YOU' : 'P1'}</span>
+                    ${leftReady ? '<span class="smash-tab-check">✓</span>' : ''}
+                  </span>
+                  <span class="smash-tab-name">${leftBot.name}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                id="smash-tab-right"
+                role="tab"
+                aria-selected="${this.mobileInspectTab === 'right'}"
+                class="smash-mobile-tab orange"
+              >
+                ${
+                  hideOpp
+                    ? '<span class="smash-tab-blind-q" aria-hidden="true">?</span>'
+                    : '<canvas id="smash-tab-canvas-right" class="smash-tab-canvas" width="56" height="56"></canvas>'
+                }
+                <span class="smash-tab-meta">
+                  <span class="smash-tab-head">
+                    <span class="smash-tab-corner orange">${oppCornerTitle}</span>
+                    ${rightReady ? '<span class="smash-tab-check">✓</span>' : ''}
+                  </span>
+                  <span class="smash-tab-name">${hideOpp ? 'Secret Pick' : rightBot.name}</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- RIGHT WING: FRIEND / HOST / P2 (ORANGE) -->
+          ${this.buildSmashWingCardHtml({
+            wing: 'right',
+            side: rightSide,
+            cornerLabel: oppCornerTitle,
+            chassisId: rightChassisId,
+            headId: rightHeadId,
+            ready: rightReady,
+            editableHead: !isOnline,
+            showLocalLock: !isOnline,
+            hiddenBlind: hideOpp,
+            bounced: bounced === 'right',
+            activeMobileTab: this.mobileInspectTab === 'right',
+            isFocusedLocal: !isOnline && this.localActiveSide === 1,
+          })}
+        </div>
+
+        <div class="smash-footer">
+          ${footerCtaHtml}
+        </div>
+      </div>
+    `;
+
+    // Paint all 20 real-art bot portraits on the grid (once per render, super fast!)
+    document.querySelectorAll<HTMLCanvasElement>('.smash-tile-canvas').forEach((c) => {
+      const botId = c.dataset.portraitBot as BotId | undefined;
+      const pctx = c.getContext('2d');
+      if (botId && pctx) drawBotPortrait(pctx, botId);
+    });
+
+    const tabLeftCanvas = document.getElementById('smash-tab-canvas-left') as HTMLCanvasElement | null;
+    if (tabLeftCanvas) {
+      const ctx = tabLeftCanvas.getContext('2d');
+      if (ctx) drawBotPortrait(ctx, leftChassisId);
+    }
+    const tabRightCanvas = document.getElementById('smash-tab-canvas-right') as HTMLCanvasElement | null;
+    if (tabRightCanvas && !hideOpp) {
+      const ctx = tabRightCanvas.getContext('2d');
+      if (ctx) drawBotPortrait(ctx, rightChassisId);
+    }
+
+    // Register animated side-wing fighter previews
+    const leftPreview = document.getElementById('smash-preview-left') as HTMLCanvasElement | null;
+    if (leftPreview) {
+      this.previewCanvases.push({
+        canvas: leftPreview,
+        chassis: leftChassisId,
+        head: leftHeadId,
+        facing: 1,
+      });
+    }
+    const rightPreview = document.getElementById('smash-preview-right') as HTMLCanvasElement | null;
+    if (rightPreview && !hideOpp) {
+      this.previewCanvases.push({
+        canvas: rightPreview,
+        chassis: rightChassisId,
+        head: rightHeadId,
+        facing: -1,
+      });
+    }
+
+    // Wire header actions
+    document.getElementById('btn-back-title')!.addEventListener('click', () => {
+      sound.playUiClick();
+      this.goToTitle();
+    });
+
+    if (isHost) {
+      document.getElementById('btn-toggle-blind')?.addEventListener('click', () => {
+        sound.playUiClick();
+        this.blindPick = !this.blindPick;
+        if (isOnline) this.sendOnlineSelectSync();
+        this.renderOverlay();
+      });
+
+      document.getElementById('btn-toggle-bosses')?.addEventListener('click', () => {
+        sound.playUiClick();
+        this.bossesAllowed = !this.bossesAllowed;
+        this.enforceBossRule();
+        if (isOnline) this.sendOnlineSelectSync();
+        this.renderOverlay();
+      });
+
+      document.querySelectorAll<HTMLButtonElement>('.smash-arena-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           sound.playUiClick();
-          this.selectedArena = btn.dataset.arena as ArenaId;
-          this.engine.state.arenaId = this.selectedArena;
+          const val = btn.dataset.arena;
+          if (val === 'random') {
+            this.randomArena = true;
+          } else if (val) {
+            this.randomArena = false;
+            this.selectedArena = val as ArenaId;
+            this.engine.state.arenaId = this.selectedArena;
+          }
           if (isOnline) this.sendOnlineSelectSync();
           this.renderOverlay();
         });
       });
     }
 
-    if (isOnline) {
-      this.wireFighterPickerEvents(mySide, true, false, 1);
-      const oppCanvas = document.getElementById('preview-canvas-opp') as HTMLCanvasElement | null;
-      if (oppCanvas) {
-        this.previewCanvases.push({
-          canvas: oppCanvas,
-          chassis: oppSide === 0 ? this.p1Chassis : this.p2Chassis,
-          head: oppSide === 0 ? this.p1Head : this.p2Head,
-          facing: -1,
-        });
-      }
-    } else {
-      this.wireFighterPickerEvents(0, isTwoPlayer, false, 1);
-      if (isTwoPlayer) {
-        this.wireFighterPickerEvents(1, true, false, -1);
-      }
+    if (!isOnline) {
+      document.getElementById('btn-cursor-p1')?.addEventListener('click', () => {
+        sound.playUiClick();
+        this.localActiveSide = 0;
+        this.mobileInspectTab = 'left';
+        this.renderOverlay();
+      });
+      document.getElementById('btn-cursor-p2')?.addEventListener('click', () => {
+        sound.playUiClick();
+        this.localActiveSide = 1;
+        this.mobileInspectTab = 'right';
+        this.renderOverlay();
+      });
+      document.getElementById('smash-wing-left')?.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        if (this.localActiveSide !== 0) {
+          this.localActiveSide = 0;
+          this.renderOverlay();
+        }
+      });
+      document.getElementById('smash-wing-right')?.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        if (this.localActiveSide !== 1) {
+          this.localActiveSide = 1;
+          this.renderOverlay();
+        }
+      });
     }
+
+    // Wire shared portrait grid clicks
+    const activeTargetSide: 0 | 1 = isOnline ? leftSide : this.localActiveSide;
+    document.querySelectorAll<HTMLButtonElement>('.smash-portrait-tile[data-bot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.bot as BotId;
+        this.pickBotForSide(activeTargetSide, id);
+      });
+    });
+
+    const triggerRandom = () => this.pickRandomBotForSide(activeTargetSide);
+    document.getElementById('btn-random-fighter')?.addEventListener('click', triggerRandom);
+    document.getElementById('btn-random-mobile')?.addEventListener('click', triggerRandom);
+
+    // Wire Mobile Portrait dual switcher tabs
+    document.getElementById('smash-tab-left')?.addEventListener('click', () => {
+      sound.playUiClick();
+      this.mobileInspectTab = 'left';
+      if (!isOnline) this.localActiveSide = 0;
+      this.renderOverlay();
+    });
+    document.getElementById('smash-tab-right')?.addEventListener('click', () => {
+      sound.playUiClick();
+      this.mobileInspectTab = 'right';
+      if (!isOnline) this.localActiveSide = 1;
+      this.renderOverlay();
+    });
+
+    // Wire Head Swappers
+    document.getElementById('smash-head-prev-left')?.addEventListener('click', () => {
+      this.cycleHeadForSide(leftSide, -1);
+    });
+    document.getElementById('smash-head-next-left')?.addEventListener('click', () => {
+      this.cycleHeadForSide(leftSide, 1);
+    });
+    document.getElementById('smash-head-rand-left')?.addEventListener('click', () => {
+      this.pickRandomHeadForSide(leftSide);
+    });
+    if (!isOnline) {
+      document.getElementById('smash-head-prev-right')?.addEventListener('click', () => {
+        this.cycleHeadForSide(rightSide, -1);
+      });
+      document.getElementById('smash-head-next-right')?.addEventListener('click', () => {
+        this.cycleHeadForSide(rightSide, 1);
+      });
+      document.getElementById('smash-head-rand-right')?.addEventListener('click', () => {
+        this.pickRandomHeadForSide(rightSide);
+      });
+      document.getElementById('btn-lock-wing-left')?.addEventListener('click', () => {
+        this.toggleLocalOrOnlineLock(0);
+      });
+      document.getElementById('btn-lock-wing-right')?.addEventListener('click', () => {
+        this.toggleLocalOrOnlineLock(1);
+      });
+    }
+
+    // Wire footer CTA & Ready Banner actions
+    document.getElementById('btn-smash-unlock')?.addEventListener('click', () => {
+      sound.playUiClick();
+      if (isOnline) {
+        if (leftSide === 0) this.p1Ready = false;
+        else this.p2Ready = false;
+        this.sendOnlineSelectSync();
+      } else {
+        this.p1Ready = false;
+        this.p2Ready = false;
+      }
+      this.renderOverlay();
+    });
+
+    document.getElementById('btn-confirm-select')?.addEventListener('click', () => {
+      if (isOnline) {
+        if (bothReady && isHost) {
+          this.launchOnlineBoutAsHost();
+        } else {
+          this.toggleLocalOrOnlineLock(leftSide);
+        }
+      } else {
+        this.startSelectedMode();
+      }
+    });
   }
 
-  private buildOnlineOpponentCardHtml(oppSide: 0 | 1): string {
-    const chassisId = oppSide === 0 ? this.p1Chassis : this.p2Chassis;
-    const headId = oppSide === 0 ? this.p1Head : this.p2Head;
-    const chassis = BOT_ROSTER[chassisId];
-    const head = BOT_ROSTER[headId];
-    const s = chassis.stats;
-    const speedRating = Math.round(((230 - s.jabWindupMs) / 90) * 10);
-    const powerRating = Math.round((s.uppercutDamage / 27) * 10);
-    const oppLabel = this.net.role === 'guest' ? 'HOST' : 'FRIEND';
-    const oppReadyBadge =
-      oppSide === 1
-        ? `<span class="ready-badge ${this.p2Ready ? '' : 'waiting'}">${this.p2Ready ? 'READY ✓' : 'PICKING...'}</span>`
-        : `<span class="ready-badge waiting">HOSTING</span>`;
+  private buildSmashWingCardHtml(opts: {
+    wing: 'left' | 'right';
+    side: 0 | 1;
+    cornerLabel: string;
+    chassisId: BotId;
+    headId: BotId;
+    ready: boolean;
+    editableHead: boolean;
+    showLocalLock: boolean;
+    hiddenBlind: boolean;
+    bounced: boolean;
+    activeMobileTab: boolean;
+    isFocusedLocal: boolean;
+  }): string {
+    const bot = BOT_ROSTER[opts.chassisId];
+    const head = BOT_ROSTER[opts.headId];
+    const s = bot.stats;
+    const hpPct = Math.min(100, Math.round((s.maxHp / 195) * 100));
+    const spdVal = Math.max(1, Math.min(10, Math.round(((230 - s.jabWindupMs) / 90) * 10)));
+    const pwrVal = Math.max(1, Math.min(10, Math.round((s.uppercutDamage / 27) * 10)));
+
+    const badge =
+      opts.chassisId === 'mega-hydron'
+        ? 'Final Boss 👑'
+        : opts.chassisId === 'weird-guy-mech'
+          ? 'Mech Boss ⚡'
+          : opts.chassisId === 'pressure-king'
+            ? 'Boss 👑'
+            : bot.kitOfficial
+              ? 'Kit Bot'
+              : 'Weird Bot';
+
+    const cornerCls = opts.wing === 'left' ? 'blue-corner' : 'orange-corner';
+    const bounceCls = opts.bounced ? (opts.wing === 'left' ? 'punch-right' : 'punch-left') : '';
+    const mobileHiddenCls = opts.activeMobileTab ? '' : 'mobile-hidden';
+    const localFocusCls = opts.isFocusedLocal ? 'local-cursor-focus' : '';
+    const headShort = SHORT_BOT_NAMES[opts.headId];
+    const headSwapped = opts.headId !== opts.chassisId;
+
+    const readyStamp = opts.ready
+      ? `
+          <div class="smash-ready-overlay" aria-hidden="true">
+            <span class="smash-ready-stamp">READY ✓</span>
+          </div>
+        `
+      : '';
+
+    const blindBody = `
+      <div class="smash-blind-body">
+        <div class="smash-blind-q">?</div>
+        <div class="smash-blind-title">SECRET FIGHTER</div>
+        <p class="smash-blind-note">
+          ${opts.ready ? 'Opponent is LOCKED IN! Lock in yours to reveal both corners!' : 'Blind Pick is ON — reveals once both players lock in!'}
+        </p>
+      </div>
+    `;
+
+    const visibleBody = `
+      <div class="smash-wing-body">
+        <div class="smash-wing-hero">
+          <div class="smash-preview-box ${cornerCls}">
+            <canvas id="smash-preview-${opts.wing}" class="smash-preview-canvas" width="160" height="154"></canvas>
+          </div>
+          <div class="smash-wing-title-wrap">
+            <div class="smash-wing-name">${bot.name}</div>
+            <span class="kit-tag smash-wing-badge">${badge}</span>
+          </div>
+        </div>
+
+        <div class="smash-stat-bars">
+          <div class="smash-stat-row">
+            <span class="smash-stat-lbl">HP</span>
+            <div class="smash-stat-track"><div class="smash-stat-fill hp" style="width:${hpPct}%"></div></div>
+            <span class="smash-stat-num">${s.maxHp}</span>
+          </div>
+          <div class="smash-stat-row">
+            <span class="smash-stat-lbl">SPD</span>
+            <div class="smash-stat-track"><div class="smash-stat-fill spd" style="width:${spdVal * 10}%"></div></div>
+            <span class="smash-stat-num">${spdVal}</span>
+          </div>
+          <div class="smash-stat-row">
+            <span class="smash-stat-lbl">PWR</span>
+            <div class="smash-stat-track"><div class="smash-stat-fill pwr" style="width:${pwrVal * 10}%"></div></div>
+            <span class="smash-stat-num">${pwrVal}</span>
+          </div>
+        </div>
+
+        <div class="smash-traits">
+          <div class="smash-trait-line strong" title="Strong vs ${bot.trait.strongAgainst}">🛡 ${bot.trait.strongAgainst}</div>
+          <div class="smash-trait-line weak" title="Weak vs ${bot.trait.weakAgainst}">⚡ ${bot.trait.weakAgainst}</div>
+        </div>
+
+        <p class="smash-wing-desc">${bot.trait.description}</p>
+      </div>
+
+      <div class="smash-wing-bottom">
+        <div class="smash-head-bar" title="Head: ${head.name} (${head.headGagLabel})">
+          ${
+            opts.editableHead
+              ? `<button type="button" id="smash-head-prev-${opts.wing}" class="smash-head-btn" aria-label="Previous head">◀</button>`
+              : ''
+          }
+          <span class="smash-head-label">Head: ${headShort}${headSwapped ? '*' : ''}</span>
+          ${
+            opts.editableHead
+              ? `
+                <button type="button" id="smash-head-rand-${opts.wing}" class="smash-head-btn" title="Random Head" aria-label="Random head">🎲</button>
+                <button type="button" id="smash-head-next-${opts.wing}" class="smash-head-btn" aria-label="Next head">▶</button>
+              `
+              : ''
+          }
+        </div>
+        ${
+          opts.showLocalLock
+            ? `<button type="button" id="btn-lock-wing-${opts.wing}" class="btn btn-sm smash-wing-lock ${opts.ready ? 'btn-green' : opts.wing === 'left' ? 'btn-primary' : 'btn-orange'}">${opts.ready ? `✓ ${opts.cornerLabel} LOCKED` : `${opts.cornerLabel} LOCK IN ✓`}</button>`
+            : ''
+        }
+      </div>
+    `;
 
     return `
-      <div class="picker-box orange-corner opponent-summary-card">
-        <div class="opp-card-head">
-          <span class="corner-pill orange-corner">${oppLabel} • ORANGE</span>
-          ${oppReadyBadge}
+      <section
+        id="smash-wing-${opts.wing}"
+        class="picker-box ${cornerCls} smash-wing-card ${bounceCls} ${mobileHiddenCls} ${localFocusCls}"
+        role="tabpanel"
+        aria-labelledby="smash-tab-${opts.wing}"
+      >
+        ${readyStamp}
+        <div class="smash-wing-head">
+          <span class="corner-pill ${cornerCls}">${opts.cornerLabel}</span>
+          <span class="ready-badge ${opts.ready ? '' : 'waiting'}">${opts.ready ? 'READY ✓' : 'PICKING'}</span>
         </div>
-        <div class="opp-card-body">
-          <div class="preview-wrap opp-preview-wrap">
-            <canvas id="preview-canvas-opp" class="preview-canvas" width="256" height="244"></canvas>
-          </div>
-          <div class="bot-meta">
-            <div class="bot-name">${chassis.name}</div>
-            <div class="head-swap-gag">Head: ${head.name}${headId !== chassisId ? ' (Swapped!)' : ' (Stock)'}</div>
-            <div class="trait-pills">
-              <span class="trait-pill strong">🛡 ${chassis.trait.strongAgainst}</span>
-              <span class="trait-pill weak">⚡ ${chassis.trait.weakAgainst}</span>
-            </div>
-            <div class="stat-bars">
-              <div class="stat-chip">HP ${s.maxHp}</div>
-              <div class="stat-chip">SPD ${Math.max(1, Math.min(10, speedRating))}/10</div>
-              <div class="stat-chip">PWR ${Math.max(1, Math.min(10, powerRating))}/10</div>
-            </div>
-          </div>
-        </div>
-        <p class="opp-live-note">Live opponent selection — you always fight on the <strong>Left (Blue)</strong> corner!</p>
-      </div>
+        ${opts.hiddenBlind ? blindBody : visibleBody}
+      </section>
     `;
   }
 

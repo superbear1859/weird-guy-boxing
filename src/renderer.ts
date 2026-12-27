@@ -1146,6 +1146,76 @@ export function drawBotPreview(
   drawHydraulicBot(ctx, dummy, facing, timeMs, scale);
 }
 
+const PORTRAIT_DUMMY_BASE: Omit<FighterState, 'chassisId' | 'headId'> = {
+  side: 0,
+  isAi: false,
+  hp: 100,
+  maxHp: 100,
+  pressure: 45,
+  headPopsScored: 0,
+  action: 'idle',
+  actionTimerMs: 0,
+  actionDurationMs: 0,
+  actionHitApplied: false,
+  flurryHitsApplied: 0,
+  flurryStep: 0,
+  dodgeCooldownMs: 0,
+  perfectDodgeTimerMs: 0,
+  nextAttackUndodgeable: false,
+  currentAttackUndodgeable: false,
+  counterWindowMs: 0,
+  comboCount: 0,
+  comboDecayMs: 0,
+  lastAttackKind: null,
+  repeatAttackCount: 0,
+  repeatDecayMs: 0,
+  currentAttackStale: 0,
+  currentAttackMixup: false,
+  blockHeldMs: 0,
+  parryCooldownMs: 0,
+  extraRecoverMs: 0,
+  consecutiveHitsTaken: 0,
+  hitstunDecayMs: 0,
+  hurtFlashMs: 0,
+  resistFlashMs: 0,
+  telegraphFlashMs: 0,
+  telegraphKind: 'none',
+  waistLean: 0,
+  guardRaise: 0,
+  armJabExt: 0,
+  armHookExt: 0,
+  armCrossExt: 0,
+  armSweepExt: 0,
+  armUpperExt: 0,
+  armHammerExt: 0,
+  headTilt: 0,
+  headSpringVel: 0,
+  fluidPulse: 0.3,
+  bobPhase: 0,
+  gagTimerMs: 0,
+};
+
+export function drawBotPortrait(
+  ctx: CanvasRenderingContext2D,
+  botId: BotId,
+  timeMs = 0,
+): void {
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  const dummy: FighterState = {
+    ...PORTRAIT_DUMMY_BASE,
+    chassisId: botId,
+    headId: botId,
+  };
+  const scale = Math.min(w / 84, h / 92);
+  ctx.save();
+  ctx.translate(w * 0.5, h * 0.87);
+  ctx.scale(scale, scale);
+  drawInterchangeableHead(ctx, botId, dummy, timeMs, BOT_ROSTER[botId].palette);
+  ctx.restore();
+}
+
 function drawHydraulicBot(
   ctx: CanvasRenderingContext2D,
   f: FighterState,
@@ -1894,8 +1964,9 @@ function drawInterchangeableHead(
   headId: BotId,
   f: FighterState,
   timeMs: number,
+  paletteOverride?: (typeof CORNER_PALETTES)[number],
 ): void {
-  const cornerPal = CORNER_PALETTES[f.side];
+  const cornerPal = paletteOverride ?? CORNER_PALETTES[f.side];
   const isPopped = f.action === 'head_popped';
   const isHurt = f.hurtFlashMs > 0 || f.action === 'hitstun' || f.action === 'guard_break';
 

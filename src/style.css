@@ -1850,3 +1850,1115 @@ body.in-fight-lock {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* =====================================================================
+   SMASH-STYLE SIDE-WING MULTIPLAYER FIGHTER SELECT (Online 2P & 2P Local)
+   ===================================================================== */
+@keyframes smashStampPop {
+  0% {
+    transform: scale(1.38) rotate(-14deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(0.95) rotate(-8deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-10deg);
+    opacity: 1;
+  }
+}
+
+@keyframes smashBannerSlam {
+  0% {
+    transform: translateY(8px) scale(0.97);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes smashPunchRight {
+  0% {
+    transform: translateX(0);
+  }
+  35% {
+    transform: translateX(6px) scale(1.015);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes smashPunchLeft {
+  0% {
+    transform: translateX(0);
+  }
+  35% {
+    transform: translateX(-6px) scale(1.015);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.multiplayer-smash-panel {
+  width: min(942px, 99%);
+  padding: 8px 11px;
+  gap: 6px;
+}
+
+.smash-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 2.5px solid var(--ink);
+  padding-bottom: 5px;
+  flex-shrink: 0;
+}
+
+.smash-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.smash-room-badge {
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 7px;
+  border: 2px solid var(--ink);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.smash-room-badge.online {
+  background: #0d9488;
+}
+
+.smash-room-badge.versus {
+  background: var(--orange);
+}
+
+.smash-title {
+  font-size: clamp(0.88rem, 1.6vw, 1.08rem);
+}
+
+.smash-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.smash-rule-pill {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.72rem;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.smash-rule-pill:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.smash-rule-pill:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.smash-rule-pill.active-blind {
+  background: #ede9fe;
+  border-color: #6d28d9;
+  color: #4c1d95;
+}
+
+.smash-rule-pill.active-boss {
+  background: #fef9c3;
+  border-color: #ca8a04;
+  color: #854d0e;
+}
+
+.smash-cursor-toggle {
+  display: inline-flex;
+  background: #e2e8f0;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  padding: 1px;
+  gap: 2px;
+}
+
+.smash-cursor-btn {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.7rem;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+}
+
+.smash-cursor-btn.active-p1 {
+  background: var(--blue);
+  color: #ffffff;
+}
+
+.smash-cursor-btn.active-p2 {
+  background: var(--orange);
+  color: #ffffff;
+}
+
+.smash-leave-btn {
+  padding: 4px 10px;
+  font-size: 0.72rem;
+}
+
+/* 3-Column Side-Wing Grid (Left Blue Wing | Center 5x4 Roster | Right Orange Wing) */
+.smash-wings-stage {
+  display: grid;
+  grid-template-columns: minmax(186px, 204px) minmax(0, 1fr) minmax(186px, 204px);
+  grid-template-areas: 'left center right';
+  gap: 8px;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#smash-wing-left {
+  grid-area: left;
+}
+
+.smash-center-col {
+  grid-area: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  min-inline-size: 0;
+}
+
+#smash-wing-right {
+  grid-area: right;
+}
+
+/* Slim Side Wing Fighter Card */
+.smash-wing-card {
+  position: relative;
+  padding: 6px 7px;
+  gap: 4px;
+  justify-content: space-between;
+  overflow: clip;
+  min-inline-size: 0;
+}
+
+.smash-wing-card.local-cursor-focus.blue-corner {
+  box-shadow: 0 0 0 2.5px rgba(30, 120, 214, 0.35), inset 0 0 0 1.5px rgba(30, 120, 214, 0.3);
+}
+
+.smash-wing-card.local-cursor-focus.orange-corner {
+  box-shadow: 0 0 0 2.5px rgba(242, 106, 27, 0.35), inset 0 0 0 1.5px rgba(242, 106, 27, 0.3);
+}
+
+.smash-wing-card.punch-right {
+  animation: smashPunchRight 0.2s ease-out;
+}
+
+.smash-wing-card.punch-left {
+  animation: smashPunchLeft 0.2s ease-out;
+}
+
+.smash-wing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.smash-wing-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.smash-wing-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+}
+
+.smash-preview-box {
+  width: 68px;
+  height: 64px;
+  border-radius: 10px;
+  border: 2.5px solid var(--ink);
+  background: radial-gradient(circle at 50% 60%, #1c594f 0%, #0f302b 100%);
+  overflow: clip;
+  flex-shrink: 0;
+}
+
+.smash-preview-box.blue-corner {
+  border-color: var(--blue-dark);
+}
+
+.smash-preview-box.orange-corner {
+  border-color: var(--orange-dark);
+}
+
+.smash-preview-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.smash-wing-title-wrap {
+  min-inline-size: 0;
+  width: 100%;
+}
+
+.smash-wing-name {
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.78rem;
+  line-height: 1.1;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.smash-wing-badge {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 0.6rem;
+  padding: 1px 6px;
+}
+
+/* Slim Visual Stat Bars */
+.smash-stat-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.smash-stat-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.67rem;
+  font-weight: 700;
+}
+
+.smash-stat-lbl {
+  width: 24px;
+  color: #475569;
+  flex-shrink: 0;
+}
+
+.smash-stat-track {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  border: 1.5px solid var(--ink);
+  overflow: clip;
+}
+
+.smash-stat-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.smash-stat-fill.hp {
+  background: #22c55e;
+}
+
+.smash-stat-fill.spd {
+  background: #38bdf8;
+}
+
+.smash-stat-fill.pwr {
+  background: #f97316;
+}
+
+.smash-stat-num {
+  width: 24px;
+  text-align: right;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+/* Compact Strong/Weak + Trait Description */
+.smash-traits {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.smash-trait-line {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.64rem;
+  line-height: 1.18;
+  padding: 2px 5px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.smash-trait-line.strong {
+  background: #dbeafe;
+  color: #1e3a8a;
+}
+
+.smash-trait-line.weak {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.smash-wing-desc {
+  margin: 0;
+  font-size: 0.62rem;
+  line-height: 1.22;
+  color: #334155;
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  line-clamp: 4;
+  overflow: clip;
+}
+
+.smash-wing-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: relative;
+  z-index: 3;
+}
+
+.smash-head-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  background: #ffffff;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  padding: 2px 4px;
+}
+
+.smash-head-label {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  text-align: center;
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.66rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.smash-head-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper-warm);
+  color: var(--ink);
+  font-size: 0.66rem;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.smash-head-btn:hover {
+  background: #fde68a;
+}
+
+.smash-wing-lock {
+  width: 100%;
+  padding: 4px 8px;
+  font-size: 0.68rem;
+}
+
+/* Ready Stamp Overlay */
+.smash-ready-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 50px;
+  background: rgba(22, 163, 74, 0.05);
+}
+
+.smash-ready-stamp {
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.88rem;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+  background: #16a34a;
+  border: 2.5px solid #14532d;
+  border-radius: 10px;
+  padding: 3px 11px;
+  box-shadow: 0 3px 0 rgba(20, 83, 45, 0.45);
+  animation: smashStampPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Blind Pick Mystery State */
+.smash-blind-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 12px 6px;
+}
+
+.smash-blind-q {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  border: 3px dashed var(--orange);
+  background: #ffffff;
+  color: var(--orange);
+  font-family: 'Bungee', sans-serif;
+  font-size: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.smash-blind-title {
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.smash-blind-note {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: #475569;
+  font-weight: 600;
+}
+
+/* Center Roster Grid (5x4 on Desktop + Random Bar) */
+.smash-roster-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #475569;
+  padding: 0 2px;
+}
+
+.smash-roster-count {
+  letter-spacing: 0.05em;
+  color: var(--ink);
+}
+
+.smash-roster-hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.smash-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  flex: 1 1 auto;
+  align-content: center;
+}
+
+.smash-portrait-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 3px 3px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+  min-inline-size: 0;
+  transition: transform 0.1s ease, border-color 0.1s ease, background 0.1s ease;
+}
+
+.smash-portrait-tile:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: #f8fafc;
+}
+
+.smash-portrait-tile:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.smash-portrait-tile.boss-tile {
+  border-color: #ca8a04;
+  background: linear-gradient(180deg, #fefce8 0%, #fef08a 100%);
+}
+
+.smash-portrait-tile.pick-blue {
+  border-color: var(--blue);
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(30, 120, 214, 0.35);
+}
+
+.smash-portrait-tile.pick-orange {
+  border-color: var(--orange);
+  background: #fff7ed;
+  box-shadow: 0 0 0 2px rgba(242, 106, 27, 0.35);
+}
+
+.smash-portrait-tile.pick-mirror {
+  border-color: #7c3aed;
+  background: linear-gradient(135deg, #dbeafe 0%, #dbeafe 50%, #ffedd5 50%, #ffedd5 100%);
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.38);
+}
+
+.smash-portrait-tile.is-locked {
+  opacity: 0.38;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}
+
+.smash-tile-canvas {
+  display: block;
+  width: 38px;
+  height: 38px;
+  pointer-events: none;
+}
+
+.smash-tile-name {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.67rem;
+  line-height: 1.05;
+  width: 100%;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.smash-token {
+  position: absolute;
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.54rem;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  color: #ffffff;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.smash-token.blue {
+  top: -6px;
+  left: -4px;
+  background: var(--blue);
+}
+
+.smash-token.orange {
+  bottom: -6px;
+  right: -4px;
+  background: var(--orange);
+}
+
+.smash-boss-mark {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  font-size: 0.62rem;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.smash-random-tile-mobile {
+  display: none;
+}
+
+.smash-random-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 2px dashed #0d9488;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.1s ease;
+}
+
+.smash-random-bar:hover {
+  background: #ccfbf1;
+  transform: translateY(-1px);
+}
+
+/* Mobile Dual Corner Switcher Tabs (hidden on Desktop) */
+.smash-mobile-tabs {
+  display: none;
+}
+
+/* Unified Single-Row Bottom Footer & Smash READY TO FIGHT Banner */
+.smash-footer {
+  flex-shrink: 0;
+  border-top: 2px dashed #cbd5e1;
+  padding-top: 6px;
+  background: var(--paper);
+}
+
+.smash-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.smash-arena-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.smash-arena-label {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: #475569;
+  margin-right: 2px;
+}
+
+.smash-arena-btn {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.71rem;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.smash-arena-btn.selected {
+  background: var(--orange);
+  color: #ffffff;
+}
+
+.smash-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.smash-footer-hint {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.72rem;
+  color: #475569;
+}
+
+.smash-lock-btn {
+  font-size: 0.82rem;
+  padding: 7px 14px;
+  border-width: 2.5px;
+  border-radius: 10px;
+}
+
+.smash-ready-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 2.5px solid var(--ink);
+  background: linear-gradient(90deg, #1e78d6 0%, #0d9488 52%, #f26a1b 100%);
+  color: #ffffff;
+  box-shadow: 0 3px 0 rgba(24, 34, 48, 0.35);
+  animation: smashBannerSlam 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.smash-ready-banner-text {
+  min-inline-size: 0;
+}
+
+.smash-ready-banner-title {
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+}
+
+.smash-ready-banner-sub {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.73rem;
+  opacity: 0.96;
+}
+
+.smash-ready-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.smash-banner-change {
+  background: rgba(15, 23, 42, 0.42);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.65);
+  padding: 5px 10px;
+  font-size: 0.72rem;
+}
+
+.smash-banner-change:hover {
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.smash-ring-bell-btn {
+  padding: 6px 14px;
+  font-size: 0.84rem;
+  border-width: 2.5px;
+}
+
+.smash-waiting-host-pill {
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.72rem;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 2px solid #ffffff;
+  background: rgba(15, 23, 42, 0.45);
+  color: #fef08a;
+}
+
+/* =====================================================================
+   PHONE PORTRAIT & NARROW SCREENS: Zero-Scroll 7x3 Grid + Dual Tab Card
+   ===================================================================== */
+.stage-shell.portrait-mode .multiplayer-smash-panel {
+  width: 100%;
+  padding: 8px 10px;
+  gap: 6px;
+}
+
+.stage-shell.portrait-mode .smash-wings-stage {
+  grid-template-columns: 1fr;
+  grid-template-areas:
+    'center'
+    'wing';
+  gap: 6px;
+}
+
+.stage-shell.portrait-mode #smash-wing-left,
+.stage-shell.portrait-mode #smash-wing-right {
+  grid-area: wing;
+}
+
+.stage-shell.portrait-mode .smash-wing-card.mobile-hidden {
+  display: none;
+}
+
+.stage-shell.portrait-mode .smash-roster-meta,
+.stage-shell.portrait-mode .smash-tile-name,
+.stage-shell.portrait-mode .smash-random-bar,
+.stage-shell.portrait-mode .smash-footer-hint {
+  display: none;
+}
+
+.stage-shell.portrait-mode .smash-roster-grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.stage-shell.portrait-mode .smash-portrait-tile {
+  padding: 3px 2px;
+  border-radius: 8px;
+}
+
+.stage-shell.portrait-mode .smash-tile-canvas {
+  width: 34px;
+  height: 34px;
+}
+
+.stage-shell.portrait-mode .smash-random-tile-mobile {
+  display: flex;
+  border-style: dashed;
+  border-color: #0d9488;
+  background: #f0fdfa;
+}
+
+.stage-shell.portrait-mode .smash-random-dice {
+  font-size: 1.2rem;
+  line-height: 34px;
+}
+
+.stage-shell.portrait-mode .smash-mobile-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.smash-mobile-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 10px;
+  border: 2px solid #cbd5e1;
+  background: var(--paper-warm);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  min-inline-size: 0;
+  opacity: 0.82;
+}
+
+.smash-mobile-tab[aria-selected='true'] {
+  opacity: 1;
+  background: #ffffff;
+}
+
+.smash-mobile-tab.blue[aria-selected='true'] {
+  border-color: var(--blue);
+}
+
+.smash-mobile-tab.orange[aria-selected='true'] {
+  border-color: var(--orange);
+}
+
+.smash-mobile-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 8px 0;
+  border-block-end: 3px solid currentColor;
+  border-radius: 3px;
+}
+
+.smash-mobile-tab.blue[aria-selected='true']::after {
+  border-color: var(--blue);
+}
+
+.smash-mobile-tab.orange[aria-selected='true']::after {
+  border-color: var(--orange);
+}
+
+.smash-tab-canvas {
+  display: block;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  border: 1.5px solid var(--ink);
+  background: #123c35;
+  flex-shrink: 0;
+}
+
+.smash-tab-blind-q {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  border: 2px dashed var(--orange);
+  background: #ffffff;
+  color: var(--orange);
+  font-family: 'Bungee', sans-serif;
+  font-size: 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.smash-tab-meta {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+
+.smash-tab-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.smash-tab-corner {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 800;
+  font-size: 0.66rem;
+  text-transform: uppercase;
+}
+
+.smash-tab-corner.blue {
+  color: var(--blue);
+}
+
+.smash-tab-corner.orange {
+  color: var(--orange);
+}
+
+.smash-tab-check {
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #16a34a;
+}
+
+.smash-tab-name {
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.7rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-shell.portrait-mode .smash-wing-hero {
+  flex-direction: row;
+  text-align: left;
+  gap: 8px;
+}
+
+.stage-shell.portrait-mode .smash-wing-desc {
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+  font-size: 0.7rem;
+}
+
+.stage-shell.portrait-mode .smash-ready-overlay {
+  justify-content: flex-end;
+  padding: 36px 14px 0;
+}
+
+.stage-shell.portrait-mode .smash-footer {
+  position: sticky;
+  bottom: -8px;
+  z-index: 5;
+  margin: 2px -10px -10px;
+  padding: 7px 10px max(9px, env(safe-area-inset-bottom, 0px));
+  border-top: 2.5px solid var(--ink);
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 -4px 12px rgba(24, 34, 48, 0.14);
+}
+
+.stage-shell.portrait-mode .smash-footer-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.stage-shell.portrait-mode .smash-arena-strip {
+  justify-content: center;
+}
+
+.stage-shell.portrait-mode .smash-footer-right {
+  margin-inline-start: 0;
+}
+
+.stage-shell.portrait-mode .smash-lock-btn {
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 0.86rem;
+}
+
+@media (max-width: 780px) {
+  .smash-wings-stage {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      'center'
+      'wing';
+  }
+  #smash-wing-left,
+  #smash-wing-right {
+    grid-area: wing;
+  }
+  .smash-wing-card.mobile-hidden {
+    display: none;
+  }
+  .smash-mobile-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .smash-roster-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .smash-tile-name,
+  .smash-random-bar {
+    display: none;
+  }
+  .smash-random-tile-mobile {
+    display: flex;
+    border-style: dashed;
+    border-color: #0d9488;
+    background: #f0fdfa;
+  }
+  .smash-random-dice {
+    font-size: 1.2rem;
+    line-height: 34px;
+  }
+  .smash-wing-hero {
+    flex-direction: row;
+    text-align: left;
+    gap: 8px;
+  }
+  .smash-ready-overlay {
+    justify-content: flex-end;
+    padding: 36px 14px 0;
+  }
+}
+

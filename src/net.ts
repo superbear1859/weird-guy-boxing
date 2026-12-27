@@ -16,7 +16,16 @@ export type NetStatus =
 export type NetMessage =
   | { type: 'ping'; sentAt: number }
   | { type: 'pong'; sentAt: number }
-  | { type: 'select_sync'; chassis: BotId; head: BotId; ready: boolean; arenaId?: ArenaId }
+  | {
+      type: 'select_sync';
+      chassis: BotId;
+      head: BotId;
+      ready: boolean;
+      arenaId?: ArenaId;
+      randomArena?: boolean;
+      blindPick?: boolean;
+      bossesAllowed?: boolean;
+    }
   | {
       type: 'start_bout';
       p1Chassis: BotId;
