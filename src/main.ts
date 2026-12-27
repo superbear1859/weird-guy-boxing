@@ -32,7 +32,7 @@ import {
   resetCircuitSave,
   saveStats,
   setActiveBout,
-  unlockBot,
+  unlockBots,
 } from './storage';
 import type {
   ArenaId,
@@ -106,6 +106,7 @@ class WeirdGuyBoxingApp {
   private lastSentGuestBlock = false;
 
   private circuit: CircuitProgress | null = null;
+  private lastNewlyUnlockedBots: BotId[] = [];
   private engine: MatchEngine;
   private previewCanvases: Array<{
     canvas: HTMLCanvasElement;
@@ -1197,6 +1198,7 @@ class WeirdGuyBoxingApp {
   private handleMatchEnded(finishedState: MatchState): void {
     this.paused = false;
     this.showHelpModal = false;
+    this.lastNewlyUnlockedBots = [];
     sound.setMusicPaused(false);
     sound.setEventTap(null);
     const res = finishedState.result;
@@ -1213,10 +1215,13 @@ class WeirdGuyBoxingApp {
             (a, b) => a - b,
           );
         }
-        const defeated = this.circuit.bouts[boutIdx].opponentId;
-        const wasAlreadyUnlocked = this.stats.unlockedBots.includes(defeated);
-        this.stats = unlockBot(this.stats, defeated);
-        if (!wasAlreadyUnlocked && this.stats.unlockedBots.includes(defeated)) {
+        const upToBoutIds = Array.from(
+          new Set(this.circuit.bouts.slice(0, boutIdx + 1).map((b) => b.opponentId)),
+        );
+        const newlyUnlocked = upToBoutIds.filter((id) => !this.stats.unlockedBots.includes(id));
+        this.lastNewlyUnlockedBots = newlyUnlocked;
+        if (newlyUnlocked.length > 0) {
+          this.stats = unlockBots(this.stats, newlyUnlocked);
           setTimeout(() => sound.playUnlockChime(), 520);
         }
         this.stats = recordBoutCleared(this.stats, boutIdx, this.circuit.bouts.length);
@@ -2254,6 +2259,20 @@ class WeirdGuyBoxingApp {
         ? this.circuit.bouts[this.circuit.currentBoutIndex + 1]
         : null;
 
+    const newlyUnlocked = this.lastNewlyUnlockedBots;
+    const unlockPrefix =
+      newlyUnlocked.length > 1
+        ? `🔓 Unlocked <strong>${newlyUnlocked.length} fighters</strong>: ${newlyUnlocked.map((id) => `<strong>${BOT_ROSTER[id].name}</strong>`).join(', ')}!`
+        : newlyUnlocked.length === 1
+          ? `🔓 <strong>${BOT_ROSTER[newlyUnlocked[0]].name}</strong> unlocked!`
+          : `✅ <strong>${p2.name}</strong> defeated!`;
+    const arcadeTipHtml =
+      isArcade && p1Won && !isCircuitComplete && nextBoutInfo
+        ? `<div class="tip-box match-over-tip">${unlockPrefix} Next up: <strong>${BOT_ROSTER[nextBoutInfo.opponentId].name}</strong> at <strong>${ARENAS[nextBoutInfo.arenaId].name}</strong>!</div>`
+        : isCircuitComplete
+          ? `<div class="tip-box match-over-tip">🎉 You conquered all 3 Arena Levels and ${this.circuit?.bouts.length ?? ALL_BOT_IDS.length - 1} Challengers in <strong>${this.circuit?.totalTimeSec}s</strong> and claimed the World Championship Belt for <strong>${p1.name}</strong>!${newlyUnlocked.length > 1 ? ` 🔓 Unlocked <strong>${newlyUnlocked.length} fighters</strong> (full roster unlocked)!` : ''}</div>`
+          : '';
+
     const st0 = res.boutStats[leftIdx];
     const st1 = res.boutStats[rightIdx];
     const leftScore = res.scores[leftIdx];
@@ -2370,13 +2389,7 @@ class WeirdGuyBoxingApp {
           </div>
         </div>
 
-        ${
-          isArcade && p1Won && !isCircuitComplete && nextBoutInfo
-            ? `<div class="tip-box match-over-tip">🔓 <strong>${p2.name}</strong> unlocked! Next up: <strong>${BOT_ROSTER[nextBoutInfo.opponentId].name}</strong> at <strong>${ARENAS[nextBoutInfo.arenaId].name}</strong>!</div>`
-            : isCircuitComplete
-              ? `<div class="tip-box match-over-tip">🎉 You conquered all 3 Arena Levels and ${this.circuit?.bouts.length ?? ALL_BOT_IDS.length - 1} Challengers in <strong>${this.circuit?.totalTimeSec}s</strong> and claimed the World Championship Belt for <strong>${p1.name}</strong>!</div>`
-              : ''
-        }
+        ${arcadeTipHtml}
 
         <div class="cta-row">
           ${

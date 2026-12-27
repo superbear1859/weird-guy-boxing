@@ -72,14 +72,21 @@ export function saveStats(stats: SavedStats): void {
   }
 }
 
-export function unlockBot(stats: SavedStats, id: BotId): SavedStats {
-  if (stats.unlockedBots.includes(id)) return stats;
+export function unlockBots(stats: SavedStats, ids: BotId[]): SavedStats {
+  const toAdd = ids.filter(
+    (id, idx) => ids.indexOf(id) === idx && !stats.unlockedBots.includes(id),
+  );
+  if (toAdd.length === 0) return stats;
   const next: SavedStats = {
     ...stats,
-    unlockedBots: [...stats.unlockedBots, id],
+    unlockedBots: [...stats.unlockedBots, ...toAdd],
   };
   saveStats(next);
   return next;
+}
+
+export function unlockBot(stats: SavedStats, id: BotId): SavedStats {
+  return unlockBots(stats, [id]);
 }
 
 export function recordBoutCleared(
