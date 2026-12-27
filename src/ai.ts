@@ -45,7 +45,7 @@ export class PunchOutAI {
 
     const profile = BOT_ROSTER[me.chassisId];
     const diff = profile.difficulty;
-    const intensity = 1 + (match.round - 1) * 0.12 + opp.headPopsScored * 0.08;
+    const intensity = 1 + (match.round - 1) * 0.12 + opp.headPopsScored * 0.04;
 
     this.reactionCooldownMs = Math.max(0, this.reactionCooldownMs - dtMs);
 

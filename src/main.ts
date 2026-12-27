@@ -1,6 +1,6 @@
 import './style.css';
 import { sound, type SfxEvent } from './audio';
-import { createMatch, MatchEngine } from './engine';
+import { createMatch, HEAD_POPS_FOR_TKO, MatchEngine } from './engine';
 import {
   buildInviteUrl,
   normalizeRoomCode,
@@ -2008,7 +2008,7 @@ class WeirdGuyBoxingApp {
           </div>
           <div class="help-box">
             <h3>🏆 20 Bots • 3 Arena Levels • Final Boss</h3>
-            <div>Left corner is always <strong>BLUE</strong> and right corner is always <strong>ORANGE</strong>! Check each bot's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> badges—including newcomers <strong>Fan-Fury</strong>, <strong>Clock-Knocker</strong>, <strong>Fridge-Freezer</strong>, and the 500-PSI Final Boss <strong>Mega-Hydron</strong>! First to <strong>3 Head-Pops (TKO)</strong> wins!</div>
+            <div>Left corner is always <strong>BLUE</strong> and right corner is always <strong>ORANGE</strong>! Check each bot's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> badges—including newcomers <strong>Fan-Fury</strong>, <strong>Clock-Knocker</strong>, <strong>Fridge-Freezer</strong>, and the 500-PSI Final Boss <strong>Mega-Hydron</strong>! First to <strong>${HEAD_POPS_FOR_TKO} Head-Pops (TKO)</strong> wins!</div>
           </div>
         </div>
         <div class="cta-row">
@@ -3071,7 +3071,7 @@ class WeirdGuyBoxingApp {
       <div class="panel intro-panel">
         <div class="panel-header">
           <h2 class="panel-title">${boutLabel}</h2>
-          <span class="kit-tag">First to 3 Head-Pops (TKO)</span>
+          <span class="kit-tag">First to ${HEAD_POPS_FOR_TKO} Head-Pops (TKO)</span>
         </div>
 
         <div class="vs-row">

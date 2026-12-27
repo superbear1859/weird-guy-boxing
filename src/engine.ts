@@ -15,7 +15,7 @@ import type {
 
 export const ROUND_DURATION_MS = 60_000;
 export const MAX_ROUNDS = 3;
-export const HEAD_POPS_FOR_TKO = 3;
+export const HEAD_POPS_FOR_TKO = 6;
 
 function createEmptyBoutStats(): FighterBoutStats {
   return {
