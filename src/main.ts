@@ -1,6 +1,13 @@
 import './style.css';
-import { sound } from './audio';
+import { sound, type SfxEvent } from './audio';
 import { createMatch, MatchEngine } from './engine';
+import {
+  buildInviteUrl,
+  normalizeRoomCode,
+  OnlineNetClient,
+  type NetMessage,
+  type NetStatus,
+} from './net';
 import { CANVAS_H, CANVAS_W, drawBotPreview, renderMatch } from './renderer';
 import {
   ALL_ARENA_IDS,
@@ -39,6 +46,7 @@ class WeirdGuyBoxingApp {
   private touchDeck!: HTMLElement;
   private touchJabBtn!: HTMLButtonElement;
   private touchUpperBtn!: HTMLButtonElement;
+  private onlinePill!: HTMLElement;
   private muteBtn!: HTMLButtonElement;
   private touchToggleBtn!: HTMLButtonElement;
   private pauseBtn!: HTMLButtonElement;
@@ -59,6 +67,32 @@ class WeirdGuyBoxingApp {
   private p2Chassis: BotId = 'kangaroo-bot';
   private p2Head: BotId = 'kangaroo-bot';
   private selectedArena: ArenaId = 'workbench';
+
+  // Online 2P (WebRTC Room Code) state — fully isolated from local 1P/2P modes
+  private net: OnlineNetClient;
+  private onlineJoinCode = '';
+  private onlineNotice = '';
+  private onlineCopyFeedback = false;
+  private p1Ready = false;
+  private p2Ready = false;
+  private p1Rematch = false;
+  private p2Rematch = false;
+  private remoteP2Queued = {
+    jab: false,
+    hook: false,
+    cross: false,
+    sweep: false,
+    uppercut: false,
+    hammer: false,
+    dodge: false,
+  };
+  private remoteP2BlockHeld = false;
+  private pendingSfxEvents: SfxEvent[] = [];
+  private hostSyncAccumMs = 0;
+  private hostSyncSeq = 0;
+  private lastRecvSeq = -1;
+  private guestInputSendAccumMs = 0;
+  private lastSentGuestBlock = false;
 
   private circuit: CircuitProgress | null = null;
   private engine: MatchEngine;
@@ -96,11 +130,26 @@ class WeirdGuyBoxingApp {
     this.root = root;
     sound.setMuted(this.stats.muted);
 
+    this.net = new OnlineNetClient({
+      onStatusChange: (status, detail) => this.handleNetStatusChange(status, detail),
+      onMessage: (msg) => this.handleNetMessage(msg),
+      onPingUpdate: () => this.updateOnlinePill(),
+    });
+
     this.engine = this.createAttractMatch('workbench');
 
     this.buildShell();
     this.bindGlobalEvents();
+
+    const roomParam = new URLSearchParams(window.location.search).get('room');
+    if (roomParam && normalizeRoomCode(roomParam).length >= 3) {
+      this.onlineJoinCode = normalizeRoomCode(roomParam);
+      this.mode = 'online';
+      this.screen = 'online-lobby';
+    }
+
     this.renderOverlay();
+    this.updateOnlinePill();
 
     requestAnimationFrame((t) => this.loop(t));
   }
@@ -129,6 +178,7 @@ class WeirdGuyBoxingApp {
             <span class="brand-mini-tag">8 Attacks • ${ALL_BOT_IDS.length} Bots • 3 Arena Levels • Blue vs Orange</span>
           </div>
           <div class="topbar-actions">
+            <span id="online-pill" class="online-pill" style="display:none;"></span>
             <button id="btn-pause" class="btn btn-sm" style="display:none;" title="Pause / Resume Match (Esc)">⏸ Pause</button>
             <button id="btn-touch-toggle" class="btn btn-sm" title="Toggle On-Screen Touch Controls">Touch Pad</button>
             <button id="btn-mute" class="btn btn-sm" title="Toggle Audio">${this.stats.muted ? 'Sound: OFF' : 'Sound: ON'}</button>
@@ -184,6 +234,7 @@ class WeirdGuyBoxingApp {
     this.touchDeck = document.getElementById('touch-deck') as HTMLElement;
     this.touchJabBtn = document.getElementById('touch-jab') as HTMLButtonElement;
     this.touchUpperBtn = document.getElementById('touch-upper') as HTMLButtonElement;
+    this.onlinePill = document.getElementById('online-pill') as HTMLElement;
     this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
     this.touchToggleBtn = document.getElementById('btn-touch-toggle') as HTMLButtonElement;
     this.pauseBtn = document.getElementById('btn-pause') as HTMLButtonElement;
@@ -262,6 +313,14 @@ class WeirdGuyBoxingApp {
     window.addEventListener('resize', () => this.setupCanvasResolution());
 
     window.addEventListener('keydown', (e) => {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+        if (e.code === 'Escape') {
+          (document.activeElement as HTMLElement).blur();
+        }
+        return;
+      }
+
       const code = e.code;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
         e.preventDefault();
@@ -296,11 +355,11 @@ class WeirdGuyBoxingApp {
           return;
         }
         if (this.screen === 'intro') {
-          this.beginFightFromIntro();
+          this.requestBeginFightFromIntro();
           return;
         }
         if (this.screen === 'round-break') {
-          this.resumeNextRound();
+          this.requestResumeNextRound();
           return;
         }
       }
@@ -318,7 +377,7 @@ class WeirdGuyBoxingApp {
       if (code === 'KeyW') this.p1Queued.uppercut = true;
       if (code === 'KeyQ') this.p1Queued.hammer = true;
 
-      if (this.mode === 'arcade') {
+      if (this.mode === 'arcade' || this.mode === 'online') {
         if (code === 'ArrowLeft') this.p1Queued.dodge = true;
         if (code === 'ArrowRight') this.p1Queued.jab = true;
         if (code === 'KeyZ') this.p1Queued.hook = true;
@@ -397,10 +456,19 @@ class WeirdGuyBoxingApp {
       hammer: false,
       dodge: false,
     };
+    this.remoteP2Queued = {
+      jab: false,
+      hook: false,
+      cross: false,
+      sweep: false,
+      uppercut: false,
+      hammer: false,
+      dodge: false,
+    };
   }
 
   private setPaused(next: boolean): void {
-    if (this.screen !== 'fight' || this.paused === next) return;
+    if (this.screen !== 'fight' || this.mode === 'online' || this.paused === next) return;
     this.paused = next;
     this.showHelpModal = false;
     this.clearQueuedInputs();
@@ -417,19 +485,359 @@ class WeirdGuyBoxingApp {
   }
 
   private togglePause(): void {
-    if (this.screen !== 'fight') return;
+    if (this.screen !== 'fight' || this.mode === 'online') return;
     this.setPaused(!this.paused);
   }
 
+  private updateOnlinePill(): void {
+    if (!this.onlinePill) return;
+    if (this.mode !== 'online' || this.net.status === 'idle') {
+      this.onlinePill.style.display = 'none';
+      return;
+    }
+    this.onlinePill.style.display = 'inline-block';
+    this.onlinePill.className = 'online-pill';
+    if (this.net.status === 'connected') {
+      const roleTag = this.net.role === 'host' ? 'P1 HOST' : 'P2 GUEST';
+      const pingTag = this.net.pingMs !== null ? ` • ${this.net.pingMs}ms` : '';
+      this.onlinePill.textContent = `🌐 ${this.net.roomCode} (${roleTag})${pingTag}`;
+    } else if (this.net.status === 'waiting' || this.net.status === 'creating' || this.net.status === 'joining') {
+      this.onlinePill.classList.add('warn');
+      this.onlinePill.textContent = this.net.roomCode
+        ? `🌐 ${this.net.roomCode} • Waiting...`
+        : '🌐 Connecting...';
+    } else {
+      this.onlinePill.classList.add('err');
+      this.onlinePill.textContent = '🌐 Disconnected';
+    }
+  }
+
+  private openOnlineLobby(notice = ''): void {
+    sound.playUiConfirm();
+    this.paused = false;
+    this.showHelpModal = false;
+    sound.setMusicPaused(false);
+    sound.startMusic('menu');
+    sound.setEventTap(null);
+    this.confirmResetChars = false;
+    this.onlineNotice = notice;
+    this.onlineCopyFeedback = false;
+    this.mode = 'online';
+    this.screen = 'online-lobby';
+    this.updateOnlinePill();
+    this.renderOverlay();
+  }
+
+  private handleNetStatusChange(status: NetStatus, detail = ''): void {
+    this.updateOnlinePill();
+
+    if (status === 'connected') {
+      sound.playUiConfirm();
+      this.onlineNotice = '';
+      this.p1Ready = false;
+      this.p2Ready = false;
+      this.p1Rematch = false;
+      this.p2Rematch = false;
+      this.mode = 'online';
+      this.screen = 'select';
+      this.engine.state.arenaId = this.selectedArena;
+      this.sendOnlineSelectSync();
+      this.renderOverlay();
+      return;
+    }
+
+    if (status === 'disconnected' || status === 'error') {
+      sound.setEventTap(null);
+      this.onlineNotice = detail || 'Connection closed.';
+      if (this.mode === 'online' && this.screen !== 'title') {
+        this.screen = 'online-lobby';
+        this.renderOverlay();
+      }
+      return;
+    }
+
+    if (this.screen === 'online-lobby') {
+      this.renderOverlay();
+    }
+  }
+
+  private sendOnlineSelectSync(): void {
+    if (this.mode !== 'online' || !this.net.isConnected()) return;
+    if (this.net.role === 'host') {
+      this.net.send({
+        type: 'select_sync',
+        chassis: this.p1Chassis,
+        head: this.p1Head,
+        ready: this.p1Ready,
+        arenaId: this.selectedArena,
+      });
+    } else if (this.net.role === 'guest') {
+      this.net.send({
+        type: 'select_sync',
+        chassis: this.p2Chassis,
+        head: this.p2Head,
+        ready: this.p2Ready,
+      });
+    }
+  }
+
+  private buildCompactSyncState(): MatchState {
+    const s = this.engine.state;
+    const r1 = (n: number) => Math.round(n * 10) / 10;
+    const r3 = (n: number) => Math.round(n * 1000) / 1000;
+    const compactFighter = (f: MatchState['fighters'][0]) => ({
+      ...f,
+      hp: Math.round(f.hp),
+      pressure: r1(f.pressure),
+      actionTimerMs: Math.round(f.actionTimerMs),
+      dodgeCooldownMs: Math.round(f.dodgeCooldownMs),
+      perfectDodgeTimerMs: Math.round(f.perfectDodgeTimerMs),
+      counterWindowMs: Math.round(f.counterWindowMs),
+      comboDecayMs: Math.round(f.comboDecayMs),
+      hurtFlashMs: Math.round(f.hurtFlashMs),
+      resistFlashMs: Math.round(f.resistFlashMs),
+      telegraphFlashMs: Math.round(f.telegraphFlashMs),
+      waistLean: r3(f.waistLean),
+      guardRaise: r3(f.guardRaise),
+      armJabExt: r3(f.armJabExt),
+      armHookExt: r3(f.armHookExt),
+      armCrossExt: r3(f.armCrossExt),
+      armSweepExt: r3(f.armSweepExt),
+      armUpperExt: r3(f.armUpperExt),
+      armHammerExt: r3(f.armHammerExt),
+      headTilt: r3(f.headTilt),
+      headSpringVel: r3(f.headSpringVel),
+      fluidPulse: r3(f.fluidPulse),
+      bobPhase: r3(f.bobPhase),
+      gagTimerMs: Math.round(f.gagTimerMs),
+    });
+
+    return {
+      ...s,
+      roundTimeMs: Math.round(s.roundTimeMs),
+      phaseTimerMs: Math.round(s.phaseTimerMs),
+      hitStopMs: Math.round(s.hitStopMs),
+      slowMoMs: Math.round(s.slowMoMs),
+      shakeMs: Math.round(s.shakeMs),
+      flashAlpha: r3(s.flashAlpha),
+      totalElapsedMs: Math.round(s.totalElapsedMs),
+      fighters: [compactFighter(s.fighters[0]), compactFighter(s.fighters[1])],
+      particles: s.particles.slice(-32).map((p) => ({
+        ...p,
+        x: r1(p.x),
+        y: r1(p.y),
+        vx: r1(p.vx),
+        vy: r1(p.vy),
+        size: r1(p.size),
+        alpha: r3(p.alpha),
+        lifeMs: Math.round(p.lifeMs),
+        rotation: r3(p.rotation),
+        vRot: r3(p.vRot),
+      })),
+      callouts: s.callouts.slice(-8).map((c) => ({
+        ...c,
+        x: r1(c.x),
+        y: r1(c.y),
+        lifeMs: Math.round(c.lifeMs),
+        scale: r3(c.scale),
+      })),
+    };
+  }
+
+  private flushHostStateSync(): void {
+    if (this.mode !== 'online' || this.net.role !== 'host' || !this.net.isConnected()) return;
+    const sfx = this.pendingSfxEvents.length > 0 ? this.pendingSfxEvents.splice(0) : [];
+    this.hostSyncSeq += 1;
+    this.net.send({
+      type: 'state_sync',
+      state: this.buildCompactSyncState(),
+      sfx,
+      seq: this.hostSyncSeq,
+    });
+    this.hostSyncAccumMs = 0;
+  }
+
+  private handleNetMessage(msg: NetMessage): void {
+    if (this.mode !== 'online') return;
+
+    switch (msg.type) {
+      case 'select_sync': {
+        if (this.net.role === 'host') {
+          this.p2Chassis = msg.chassis;
+          this.p2Head = msg.head;
+          this.p2Ready = msg.ready;
+        } else {
+          this.p1Chassis = msg.chassis;
+          this.p1Head = msg.head;
+          this.p1Ready = msg.ready;
+          if (msg.arenaId) {
+            this.selectedArena = msg.arenaId;
+            this.engine.state.arenaId = msg.arenaId;
+          }
+        }
+        if (this.screen === 'select') {
+          this.renderOverlay();
+        }
+        break;
+      }
+
+      case 'start_bout': {
+        this.p1Chassis = msg.p1Chassis;
+        this.p1Head = msg.p1Head;
+        this.p2Chassis = msg.p2Chassis;
+        this.p2Head = msg.p2Head;
+        this.selectedArena = msg.arenaId;
+        this.p1Ready = false;
+        this.p2Ready = false;
+        this.p1Rematch = false;
+        this.p2Rematch = false;
+        this.lastRecvSeq = -1;
+        this.prepareBout(msg.p1Chassis, msg.p1Head, msg.p2Chassis, msg.p2Head, msg.arenaId);
+        break;
+      }
+
+      case 'begin_fight': {
+        if (this.screen === 'intro') {
+          if (this.net.role === 'host') {
+            this.net.send({ type: 'begin_fight' });
+          }
+          this.beginFightFromIntro();
+        }
+        break;
+      }
+
+      case 'resume_round': {
+        if (this.screen === 'round-break') {
+          if (this.net.role === 'host') {
+            this.net.send({ type: 'resume_round' });
+          }
+          this.resumeNextRound();
+        }
+        break;
+      }
+
+      case 'guest_input': {
+        if (this.net.role === 'host') {
+          if (msg.jab) this.remoteP2Queued.jab = true;
+          if (msg.hook) this.remoteP2Queued.hook = true;
+          if (msg.cross) this.remoteP2Queued.cross = true;
+          if (msg.sweep) this.remoteP2Queued.sweep = true;
+          if (msg.uppercut) this.remoteP2Queued.uppercut = true;
+          if (msg.hammer) this.remoteP2Queued.hammer = true;
+          if (msg.dodge) this.remoteP2Queued.dodge = true;
+          this.remoteP2BlockHeld = msg.blockHeld;
+        }
+        break;
+      }
+
+      case 'state_sync': {
+        if (this.net.role !== 'guest') return;
+        if (msg.seq <= this.lastRecvSeq) return;
+        this.lastRecvSeq = msg.seq;
+        this.engine.state = msg.state;
+
+        for (const ev of msg.sfx) {
+          sound.replaySfxEvent(ev);
+        }
+
+        if (msg.state.phase === 'round_end' && this.screen === 'fight') {
+          this.screen = 'round-break';
+          this.renderOverlay();
+        } else if (msg.state.phase === 'match_end' && this.screen !== 'match-over') {
+          this.handleMatchEnded(msg.state);
+        } else if (msg.state.phase === 'fighting' && this.screen === 'round-break') {
+          this.screen = 'fight';
+          this.renderOverlay();
+        }
+        break;
+      }
+
+      case 'rematch_vote': {
+        if (this.net.role === 'host') {
+          this.p2Rematch = msg.ready;
+          if (this.p1Rematch && this.p2Rematch) {
+            this.launchOnlineBoutAsHost();
+            return;
+          }
+        } else {
+          this.p1Rematch = msg.ready;
+        }
+        if (this.screen === 'match-over') {
+          this.renderOverlay();
+        }
+        break;
+      }
+
+      case 'return_select': {
+        this.p1Ready = false;
+        this.p2Ready = false;
+        this.p1Rematch = false;
+        this.p2Rematch = false;
+        sound.setEventTap(null);
+        sound.startMusic('menu');
+        this.screen = 'select';
+        this.engine.state.arenaId = this.selectedArena;
+        this.renderOverlay();
+        break;
+      }
+    }
+  }
+
+  private launchOnlineBoutAsHost(): void {
+    if (this.net.role !== 'host' || !this.net.isConnected()) return;
+    this.p1Ready = false;
+    this.p2Ready = false;
+    this.p1Rematch = false;
+    this.p2Rematch = false;
+    this.hostSyncSeq = 0;
+    this.pendingSfxEvents = [];
+    this.remoteP2Queued = {
+      jab: false,
+      hook: false,
+      cross: false,
+      sweep: false,
+      uppercut: false,
+      hammer: false,
+      dodge: false,
+    };
+    this.remoteP2BlockHeld = false;
+    this.net.send({
+      type: 'start_bout',
+      p1Chassis: this.p1Chassis,
+      p1Head: this.p1Head,
+      p2Chassis: this.p2Chassis,
+      p2Head: this.p2Head,
+      arenaId: this.selectedArena,
+    });
+    this.prepareBout(
+      this.p1Chassis,
+      this.p1Head,
+      this.p2Chassis,
+      this.p2Head,
+      this.selectedArena,
+    );
+  }
+
   private goToTitle(): void {
+    sound.setEventTap(null);
+    if (this.net.status !== 'idle') {
+      this.net.disconnect();
+    }
+    this.onlineNotice = '';
+    this.p1Ready = false;
+    this.p2Ready = false;
+    this.p1Rematch = false;
+    this.p2Rematch = false;
     this.screen = 'title';
     this.paused = false;
+    this.mode = 'arcade';
     this.showHelpModal = false;
     this.confirmResetChars = false;
     this.circuit = null;
     sound.setMusicPaused(false);
     this.engine = this.createAttractMatch('workbench');
     sound.startMusic('menu');
+    this.updateOnlinePill();
     this.renderOverlay();
   }
 
@@ -439,6 +847,7 @@ class WeirdGuyBoxingApp {
     this.showHelpModal = false;
     sound.setMusicPaused(false);
     sound.startMusic('menu');
+    sound.setEventTap(null);
     this.confirmResetChars = false;
     const cameFromArcadeWin =
       mode === 'arcade' &&
@@ -457,6 +866,14 @@ class WeirdGuyBoxingApp {
       if (this.circuit) {
         this.engine.state.arenaId = this.circuit.bouts[this.circuit.currentBoutIndex].arenaId;
       }
+    } else if (mode === 'online') {
+      this.p1Ready = false;
+      this.p2Ready = false;
+      this.p1Rematch = false;
+      this.p2Rematch = false;
+      this.engine.state.arenaId = this.selectedArena;
+      this.net.send({ type: 'return_select' });
+      this.sendOnlineSelectSync();
     } else {
       this.engine.state.arenaId = this.selectedArena;
     }
@@ -488,6 +905,14 @@ class WeirdGuyBoxingApp {
       this.engine.state.arenaId = bouts[preservedIdx].arenaId;
       this.screen = 'ladder';
       this.renderOverlay();
+    } else if (this.mode === 'online') {
+      if (this.net.role === 'host') {
+        this.launchOnlineBoutAsHost();
+      } else if (this.net.role === 'guest') {
+        this.p2Ready = !this.p2Ready;
+        this.sendOnlineSelectSync();
+        this.renderOverlay();
+      }
     } else {
       this.circuit = null;
       this.prepareBout(
@@ -527,14 +952,29 @@ class WeirdGuyBoxingApp {
     this.engine = new MatchEngine(match);
     this.engine.onRoundBreak = () => {
       this.paused = false;
+      this.flushHostStateSync();
       this.screen = 'round-break';
       this.renderOverlay();
     };
     this.engine.onMatchEnd = (finishedState) => {
+      this.flushHostStateSync();
       this.handleMatchEnded(finishedState);
     };
     this.screen = 'intro';
     this.renderOverlay();
+  }
+
+  private requestBeginFightFromIntro(): void {
+    if (this.mode === 'online') {
+      if (!this.net.isConnected()) return;
+      if (this.net.role === 'guest') {
+        sound.playUiClick();
+        this.net.send({ type: 'begin_fight' });
+        return;
+      }
+      this.net.send({ type: 'begin_fight' });
+    }
+    this.beginFightFromIntro();
   }
 
   private beginFightFromIntro(): void {
@@ -546,9 +986,33 @@ class WeirdGuyBoxingApp {
     this.screen = 'fight';
     this.clearQueuedInputs();
     this.lastFrameTime = performance.now();
+    this.remoteP2BlockHeld = false;
+    this.pendingSfxEvents = [];
+    this.hostSyncAccumMs = 0;
+
+    if (this.mode === 'online' && this.net.role === 'host') {
+      sound.setEventTap((ev) => this.pendingSfxEvents.push(ev));
+    } else {
+      sound.setEventTap(null);
+    }
+
     const isWorldLevel = this.engine.state.arenaId === 'hydro-lab';
     sound.startMusic(isWorldLevel ? 'intense' : 'fight');
+    this.flushHostStateSync();
     this.renderOverlay();
+  }
+
+  private requestResumeNextRound(): void {
+    if (this.mode === 'online') {
+      if (!this.net.isConnected()) return;
+      if (this.net.role === 'guest') {
+        sound.playUiClick();
+        this.net.send({ type: 'resume_round' });
+        return;
+      }
+      this.net.send({ type: 'resume_round' });
+    }
+    this.resumeNextRound();
   }
 
   private resumeNextRound(): void {
@@ -559,7 +1023,10 @@ class WeirdGuyBoxingApp {
     this.screen = 'fight';
     this.clearQueuedInputs();
     this.lastFrameTime = performance.now();
-    this.engine.startNextRound();
+    if (this.mode !== 'online' || this.net.role === 'host') {
+      this.engine.startNextRound();
+      this.flushHostStateSync();
+    }
     this.renderOverlay();
   }
 
@@ -567,10 +1034,11 @@ class WeirdGuyBoxingApp {
     this.paused = false;
     this.showHelpModal = false;
     sound.setMusicPaused(false);
+    sound.setEventTap(null);
     const res = finishedState.result;
     if (res) {
       this.stats.totalHeadPops += res.scores[0] + res.scores[1];
-      if (this.mode === 'versus') {
+      if (this.mode === 'versus' || this.mode === 'online') {
         this.stats.versusMatches += 1;
         saveStats(this.stats);
       } else if (this.circuit && res.winnerSide === 0) {
@@ -601,6 +1069,8 @@ class WeirdGuyBoxingApp {
       }
     }
 
+    this.p1Rematch = false;
+    this.p2Rematch = false;
     this.screen = 'match-over';
     this.renderOverlay();
   }
@@ -621,7 +1091,7 @@ class WeirdGuyBoxingApp {
     this.menuBtn.style.display = this.screen === 'title' ? 'none' : 'inline-block';
 
     const inFight = this.screen === 'fight';
-    this.pauseBtn.style.display = inFight ? 'inline-block' : 'none';
+    this.pauseBtn.style.display = inFight && this.mode !== 'online' ? 'inline-block' : 'none';
     this.pauseBtn.textContent = this.paused ? '▶ Resume' : '⏸ Pause';
     this.pauseBtn.classList.toggle('btn-amber', this.paused);
 
@@ -647,6 +1117,9 @@ class WeirdGuyBoxingApp {
     switch (this.screen) {
       case 'title':
         this.renderTitleOverlay();
+        break;
+      case 'online-lobby':
+        this.renderOnlineLobbyOverlay();
         break;
       case 'select':
         this.renderSelectOverlay();
@@ -733,6 +1206,119 @@ class WeirdGuyBoxingApp {
     });
   }
 
+  private renderOnlineLobbyOverlay(): void {
+    const isHosting = this.net.role === 'host' && (this.net.status === 'creating' || this.net.status === 'waiting');
+    const isJoining = this.net.role === 'guest' && this.net.status === 'joining';
+    const hasErr = this.net.status === 'error' || this.net.status === 'disconnected' || Boolean(this.onlineNotice);
+    const statusText = this.onlineNotice || this.net.statusDetail;
+
+    this.overlay.innerHTML = `
+      <div class="panel online-lobby-panel">
+        <div class="panel-header">
+          <h2 class="panel-title">🌐 ONLINE 2P — ROOM CODE LOBBY</h2>
+          <button id="btn-online-back" class="btn btn-sm">Back</button>
+        </div>
+
+        <div class="online-lobby-grid">
+          <div class="online-card">
+            <h3>1. Host a Room (P1 • Blue)</h3>
+            ${
+              isHosting
+                ? `
+                  <p>Share this room code or invite link with your friend:</p>
+                  <div class="room-code-box">${this.net.roomCode}</div>
+                  <div class="cta-row">
+                    <button id="btn-copy-invite" class="btn btn-amber btn-sm">
+                      ${this.onlineCopyFeedback ? '✓ Invite Link Copied!' : 'Copy Invite Link'}
+                    </button>
+                    <button id="btn-new-room" class="btn btn-sm">New Code</button>
+                  </div>
+                `
+                : `
+                  <p>Create a private 4-letter WebRTC room. All ${ALL_BOT_IDS.length} fighters, heads &amp; 3 arenas unlocked—no login required!</p>
+                  <button id="btn-create-room" class="btn btn-teal">Create Online Room</button>
+                `
+            }
+          </div>
+
+          <div class="online-card">
+            <h3>2. Join a Friend (P2 • Orange)</h3>
+            <p>Enter your friend's 4-letter room code (or open their invite link directly):</p>
+            <input
+              id="input-room-code"
+              class="room-code-input"
+              type="text"
+              maxlength="8"
+              placeholder="CODE"
+              value="${this.onlineJoinCode}"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="btn-join-room" class="btn btn-orange" ${isJoining ? 'disabled' : ''}>
+              ${isJoining ? `Joining ${this.net.roomCode}...` : 'Join Room →'}
+            </button>
+          </div>
+        </div>
+
+        ${
+          statusText
+            ? `<div class="online-status-bar ${hasErr ? 'err' : ''}">${statusText}</div>`
+            : `<div class="online-status-bar">Both players use comfortable 1P controls (WASD + Q/E/R/F or Arrows + Z/C/V/X, or Touch Pad) on their own device!</div>`
+        }
+      </div>
+    `;
+
+    document.getElementById('btn-online-back')!.addEventListener('click', () => {
+      sound.playUiClick();
+      this.goToTitle();
+    });
+
+    document.getElementById('btn-create-room')?.addEventListener('click', () => {
+      sound.unlock();
+      sound.playUiConfirm();
+      this.onlineNotice = '';
+      this.onlineCopyFeedback = false;
+      this.net.hostRoom();
+    });
+
+    document.getElementById('btn-new-room')?.addEventListener('click', () => {
+      sound.playUiClick();
+      this.onlineNotice = '';
+      this.onlineCopyFeedback = false;
+      this.net.hostRoom();
+    });
+
+    document.getElementById('btn-copy-invite')?.addEventListener('click', () => {
+      sound.playUiClick();
+      const inviteUrl = buildInviteUrl(this.net.roomCode);
+      navigator.clipboard?.writeText(inviteUrl).catch(() => {});
+      this.onlineCopyFeedback = true;
+      this.renderOverlay();
+    });
+
+    const inputEl = document.getElementById('input-room-code') as HTMLInputElement;
+    inputEl.addEventListener('input', () => {
+      this.onlineJoinCode = normalizeRoomCode(inputEl.value);
+      inputEl.value = this.onlineJoinCode;
+    });
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sound.unlock();
+        sound.playUiConfirm();
+        this.onlineNotice = '';
+        this.net.joinRoom(this.onlineJoinCode);
+      }
+    });
+
+    document.getElementById('btn-join-room')!.addEventListener('click', () => {
+      sound.unlock();
+      sound.playUiConfirm();
+      this.onlineNotice = '';
+      this.net.joinRoom(this.onlineJoinCode);
+    });
+  }
+
   private renderTitleOverlay(): void {
     const beltsText =
       this.stats.championshipBelts.length > 0
@@ -751,6 +1337,7 @@ class WeirdGuyBoxingApp {
         <div class="cta-stack">
           <button id="btn-start-arcade" class="btn btn-primary">1P Arcade Circuit (3 Levels • ${ALL_BOT_IDS.length - 1} Bouts)</button>
           <button id="btn-start-versus" class="btn btn-orange">2P Local Versus (All ${ALL_BOT_IDS.length} Fighters &amp; 3 Arenas)</button>
+          <button id="btn-start-online" class="btn btn-teal">🌐 Online 2P (Room Code / Invite Link)</button>
           <div class="cta-row">
             <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; 8-Attack Guide</button>
             ${
@@ -774,6 +1361,9 @@ class WeirdGuyBoxingApp {
     });
     document.getElementById('btn-start-versus')!.addEventListener('click', () => {
       this.openSelect('versus');
+    });
+    document.getElementById('btn-start-online')!.addEventListener('click', () => {
+      this.openOnlineLobby();
     });
     document.getElementById('btn-how-to-play')!.addEventListener('click', () => {
       sound.playUiClick();
@@ -837,10 +1427,16 @@ class WeirdGuyBoxingApp {
   }
 
   private renderSelectOverlay(): void {
-    const isVersus = this.mode === 'versus';
-    const title = isVersus
-      ? `2P VERSUS — ${ALL_BOT_IDS.length} FIGHTERS, HEAD SWAPPER & ARENA`
-      : '1P ARCADE — PICK FIGHTER & SWAP HEAD';
+    const isOnline = this.mode === 'online';
+    const isTwoPlayer = this.mode === 'versus' || isOnline;
+    const isHost = !isOnline || this.net.role === 'host';
+    const isGuest = isOnline && this.net.role === 'guest';
+
+    const title = isOnline
+      ? `🌐 ONLINE ROOM ${this.net.roomCode} — PICK FIGHTER & HEAD`
+      : isTwoPlayer
+        ? `2P VERSUS — ${ALL_BOT_IDS.length} FIGHTERS, HEAD SWAPPER & ARENA`
+        : '1P ARCADE — PICK FIGHTER & SWAP HEAD';
 
     const savedBoutIdx = this.circuit?.currentBoutIndex ?? this.stats.activeBoutIndex;
     const clearedCount = this.circuit?.completedBouts.length ?? this.stats.defeatedBouts.length;
@@ -849,13 +1445,21 @@ class WeirdGuyBoxingApp {
         ? `CONTINUE CIRCUIT (BOUT ${savedBoutIdx + 1}/${ALL_BOT_IDS.length - 1}) →`
         : 'VIEW 3-LEVEL CIRCUIT LADDER →';
 
-    const arenaPickerHtml = isVersus
+    const onlineCtaLabel = isHost
+      ? this.p2Ready
+        ? 'RING THE BELL! (OPPONENT READY ✓)'
+        : 'RING THE BELL! (START ONLINE MATCH)'
+      : this.p2Ready
+        ? '✓ READY — WAITING FOR HOST...'
+        : 'READY UP FOR MATCH! ✓';
+
+    const arenaPickerHtml = isTwoPlayer
       ? `
         <div class="arena-picker">
-          <span class="arena-picker-label">Arena Level:</span>
+          <span class="arena-picker-label">${isGuest ? 'Arena (Host Picks):' : 'Arena Level:'}</span>
           ${ALL_ARENA_IDS.map((aid, idx) => {
             const a = ARENAS[aid];
-            return `<button class="arena-btn ${aid === this.selectedArena ? 'selected' : ''}" data-arena="${aid}">Lvl ${idx + 1}: ${a.name}</button>`;
+            return `<button class="arena-btn ${aid === this.selectedArena ? 'selected' : ''}" data-arena="${aid}" ${isGuest ? 'disabled' : ''}>Lvl ${idx + 1}: ${a.name}</button>`;
           }).join('')}
         </div>
       `
@@ -865,22 +1469,22 @@ class WeirdGuyBoxingApp {
       <div class="panel select-panel">
         <div class="panel-header">
           <h2 class="panel-title">${title}</h2>
-          <button id="btn-back-title" class="btn btn-sm">${!isVersus && this.circuit ? 'Back to Ladder' : 'Back'}</button>
+          <button id="btn-back-title" class="btn btn-sm">${isOnline ? 'Leave Room' : !isTwoPlayer && this.circuit ? 'Back to Ladder' : 'Back'}</button>
         </div>
 
-        <div class="select-grid ${isVersus ? 'two-col' : ''}">
-          ${this.buildFighterPickerHtml(0, isVersus)}
-          ${isVersus ? this.buildFighterPickerHtml(1, true) : ''}
+        <div class="select-grid ${isTwoPlayer ? 'two-col' : ''}">
+          ${this.buildFighterPickerHtml(0, isTwoPlayer, isGuest)}
+          ${isTwoPlayer ? this.buildFighterPickerHtml(1, true, isOnline && isHost) : ''}
         </div>
 
         ${arenaPickerHtml}
 
         <div class="cta-row">
-          <button id="btn-confirm-select" class="btn ${isVersus ? 'btn-orange' : 'btn-primary'}">
-            ${isVersus ? 'RING THE BELL! (START 2P MATCH)' : arcadeCtaLabel}
+          <button id="btn-confirm-select" class="btn ${isOnline ? (isGuest && this.p2Ready ? 'btn-green' : 'btn-teal') : isTwoPlayer ? 'btn-orange' : 'btn-primary'}">
+            ${isOnline ? onlineCtaLabel : isTwoPlayer ? 'RING THE BELL! (START 2P MATCH)' : arcadeCtaLabel}
           </button>
           ${
-            !isVersus && this.stats.unlockedBots.length > 2
+            !isTwoPlayer && this.stats.unlockedBots.length > 2
               ? `<button id="btn-select-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
               : ''
           }
@@ -891,7 +1495,7 @@ class WeirdGuyBoxingApp {
     document.getElementById('btn-back-title')!.addEventListener('click', () => {
       sound.playUiClick();
       this.confirmResetChars = false;
-      if (!isVersus && this.circuit) {
+      if (!isTwoPlayer && this.circuit) {
         this.screen = 'ladder';
         this.renderOverlay();
       } else {
@@ -905,29 +1509,31 @@ class WeirdGuyBoxingApp {
       this.handleResetCharactersClick();
     });
 
-    if (isVersus) {
+    if (isTwoPlayer && isHost) {
       document.querySelectorAll<HTMLButtonElement>('.arena-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           sound.playUiClick();
           this.selectedArena = btn.dataset.arena as ArenaId;
           this.engine.state.arenaId = this.selectedArena;
+          if (isOnline) this.sendOnlineSelectSync();
           this.renderOverlay();
         });
       });
     }
 
-    this.wireFighterPickerEvents(0, isVersus);
-    if (isVersus) {
-      this.wireFighterPickerEvents(1, true);
+    this.wireFighterPickerEvents(0, isTwoPlayer, isGuest);
+    if (isTwoPlayer) {
+      this.wireFighterPickerEvents(1, true, isOnline && isHost);
     }
   }
 
-  private buildFighterPickerHtml(side: 0 | 1, allUnlocked: boolean): string {
+  private buildFighterPickerHtml(side: 0 | 1, allUnlocked: boolean, readOnly = false): string {
     const chassisId = side === 0 ? this.p1Chassis : this.p2Chassis;
     const headId = side === 0 ? this.p1Head : this.p2Head;
     const chassis = BOT_ROSTER[chassisId];
     const head = BOT_ROSTER[headId];
     const s = chassis.stats;
+    const isOnline = this.mode === 'online';
 
     const speedRating = Math.round(((230 - s.jabWindupMs) / 90) * 10);
     const powerRating = Math.round((s.uppercutDamage / 27) * 10);
@@ -942,7 +1548,8 @@ class WeirdGuyBoxingApp {
           class="chassis-btn ${selected ? 'selected' : ''} ${!unlocked ? 'locked' : ''} ${isMechBoss ? 'boss-btn' : ''}"
           data-side="${side}"
           data-chassis="${id}"
-          ${!unlocked ? 'disabled title="Defeat in Arcade Circuit to unlock!"' : ''}
+          ${!unlocked || readOnly ? 'disabled' : ''}
+          ${!unlocked ? 'title="Defeat in Arcade Circuit to unlock!"' : ''}
         >
           ${unlocked ? (isMechBoss ? '⚡ Weird Guy' : bot.name) : `🔒 ${bot.name}`}
         </button>
@@ -959,17 +1566,35 @@ class WeirdGuyBoxingApp {
     const cornerClass = side === 0 ? 'blue-corner' : 'orange-corner';
     const cornerTag = side === 0 ? 'BLUE' : 'ORANGE';
 
+    const onlineRoleTag = isOnline
+      ? side === 0
+        ? this.net.role === 'host'
+          ? 'P1 (YOU)'
+          : 'P1 (HOST)'
+        : this.net.role === 'guest'
+          ? 'P2 (YOU)'
+          : 'P2 (FRIEND)'
+      : side === 0
+        ? 'P1'
+        : 'P2';
+
+    const readyBadge =
+      isOnline && side === 1
+        ? `<span class="ready-badge ${this.p2Ready ? '' : 'waiting'}">${this.p2Ready ? 'READY ✓' : 'PICKING...'}</span>`
+        : '';
+
     return `
-      <div class="picker-box ${cornerClass}">
+      <div class="picker-box ${cornerClass} ${readOnly ? 'remote-readonly' : ''}">
         <div class="picker-top">
           <div class="preview-wrap">
             <canvas id="preview-canvas-${side}" class="preview-canvas" width="296" height="284"></canvas>
           </div>
           <div class="bot-meta">
             <div class="bot-name-row">
-              <span class="bot-name">${side === 0 ? 'P1' : 'P2'}: ${chassis.name}</span>
+              <span class="bot-name">${onlineRoleTag}: ${chassis.name}</span>
               <span class="corner-pill ${cornerClass}">${cornerTag}</span>
               <span class="kit-tag">${fighterBadge}</span>
+              ${readyBadge}
             </div>
             <p class="bot-bio">${chassis.trait.description}</p>
             <div class="trait-pills">
@@ -987,24 +1612,24 @@ class WeirdGuyBoxingApp {
         <div class="chassis-list">${chassisButtons}</div>
 
         <div class="head-swapper">
-          <button class="btn btn-sm" id="head-prev-${side}" aria-label="Previous Head">◀</button>
+          <button class="btn btn-sm" id="head-prev-${side}" aria-label="Previous Head" ${readOnly ? 'disabled' : ''}>◀</button>
           <div class="head-swap-info">
             <span class="head-swap-label">Interchangeable Head (${ALL_BOT_IDS.length} Heads)</span>
             <span class="head-swap-name">${head.name} Head ${headId !== chassisId ? '(SWAPPED!)' : '(Stock)'}</span>
             <span class="head-swap-gag">Pop Gag: ${head.headGagLabel}</span>
           </div>
           ${
-            headId !== chassisId
+            headId !== chassisId && !readOnly
               ? `<button class="btn btn-sm" id="head-reset-${side}" title="Reset to stock ${chassis.name} head">Stock</button>`
               : ''
           }
-          <button class="btn btn-sm" id="head-next-${side}" aria-label="Next Head">▶</button>
+          <button class="btn btn-sm" id="head-next-${side}" aria-label="Next Head" ${readOnly ? 'disabled' : ''}>▶</button>
         </div>
       </div>
     `;
   }
 
-  private wireFighterPickerEvents(side: 0 | 1, allUnlocked: boolean): void {
+  private wireFighterPickerEvents(side: 0 | 1, allUnlocked: boolean, readOnly = false): void {
     const chassisId = side === 0 ? this.p1Chassis : this.p2Chassis;
     const headId = side === 0 ? this.p1Head : this.p2Head;
     const canvas = document.getElementById(`preview-canvas-${side}`) as HTMLCanvasElement;
@@ -1016,6 +1641,8 @@ class WeirdGuyBoxingApp {
         facing: side === 0 ? 1 : -1,
       });
     }
+
+    if (readOnly) return;
 
     document
       .querySelectorAll<HTMLButtonElement>(`.chassis-btn[data-side="${side}"]`)
@@ -1033,7 +1660,9 @@ class WeirdGuyBoxingApp {
             const wasStock = this.p2Head === this.p2Chassis;
             this.p2Chassis = id;
             if (wasStock) this.p2Head = id;
+            if (this.mode === 'online') this.p2Ready = false;
           }
+          if (this.mode === 'online') this.sendOnlineSelectSync();
           this.renderOverlay();
         });
       });
@@ -1046,6 +1675,7 @@ class WeirdGuyBoxingApp {
       const nextId = ALL_BOT_IDS[(idx + delta + ALL_BOT_IDS.length) % ALL_BOT_IDS.length];
       if (side === 0) this.p1Head = nextId;
       else this.p2Head = nextId;
+      if (this.mode === 'online') this.sendOnlineSelectSync();
       this.renderOverlay();
     };
 
@@ -1056,6 +1686,7 @@ class WeirdGuyBoxingApp {
       this.confirmResetChars = false;
       if (side === 0) this.p1Head = this.p1Chassis;
       else this.p2Head = this.p2Chassis;
+      if (this.mode === 'online') this.sendOnlineSelectSync();
       this.renderOverlay();
     });
   }
@@ -1168,11 +1799,24 @@ class WeirdGuyBoxingApp {
     const p1 = BOT_ROSTER[s.fighters[0].chassisId];
     const p2 = BOT_ROSTER[s.fighters[1].chassisId];
     const arena = ARENAS[s.arenaId];
+    const isOnline = this.mode === 'online';
 
-    const boutLabel =
-      this.mode === 'versus'
+    const boutLabel = isOnline
+      ? `🌐 ONLINE 2P (ROOM ${this.net.roomCode}) • ${arena.name.toUpperCase()}`
+      : this.mode === 'versus'
         ? `2P VERSUS • ${arena.name.toUpperCase()}`
         : `${arena.tierLabel} • ${arena.name.toUpperCase()}`;
+
+    const p1CornerLabel = isOnline
+      ? this.net.role === 'host'
+        ? 'LEFT CORNER • BLUE (YOU)'
+        : 'LEFT CORNER • BLUE (HOST)'
+      : 'LEFT CORNER • BLUE';
+    const p2CornerLabel = isOnline
+      ? this.net.role === 'guest'
+        ? 'RIGHT CORNER • ORANGE (YOU)'
+        : 'RIGHT CORNER • ORANGE (FRIEND)'
+      : 'RIGHT CORNER • ORANGE';
 
     this.overlay.innerHTML = `
       <div class="panel intro-panel">
@@ -1183,7 +1827,7 @@ class WeirdGuyBoxingApp {
 
         <div class="vs-row">
           <div class="corner-card blue-corner">
-            <span class="corner-pill blue-corner">LEFT CORNER • BLUE</span>
+            <span class="corner-pill blue-corner">${p1CornerLabel}</span>
             <div class="preview-wrap" style="width:128px;height:122px;">
               <canvas id="intro-canvas-0" class="preview-canvas" width="256" height="244"></canvas>
             </div>
@@ -1197,7 +1841,7 @@ class WeirdGuyBoxingApp {
           <div class="vs-badge">VS</div>
 
           <div class="corner-card orange-corner">
-            <span class="corner-pill orange-corner">RIGHT CORNER • ORANGE</span>
+            <span class="corner-pill orange-corner">${p2CornerLabel}</span>
             <div class="preview-wrap" style="width:128px;height:122px;">
               <canvas id="intro-canvas-1" class="preview-canvas" width="256" height="244"></canvas>
             </div>
@@ -1215,7 +1859,9 @@ class WeirdGuyBoxingApp {
         ${
           this.mode === 'arcade'
             ? `<div class="tip-box"><strong>SCOUTING TIP:</strong> ${p2.cornerTip}</div>`
-            : `<div class="tip-box"><strong>P1 (BLUE):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer &nbsp;•&nbsp; <strong>P2 (ORANGE):</strong> → Dodge / ↓ Block / ← Jab / U Hook / P Cross / ; Sweep / ↑ Upper / O Hammer</div>`
+            : isOnline
+              ? `<div class="tip-box"><strong>YOUR CONTROLS (${this.net.role === 'host' ? 'BLUE LEFT' : 'ORANGE RIGHT'}):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer (or Arrows + Z/C/V/X, or Touch Pad)</div>`
+              : `<div class="tip-box"><strong>P1 (BLUE):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer &nbsp;•&nbsp; <strong>P2 (ORANGE):</strong> → Dodge / ↓ Block / ← Jab / U Hook / P Cross / ; Sweep / ↑ Upper / O Hammer</div>`
         }
 
         <div class="cta-row">
@@ -1233,7 +1879,7 @@ class WeirdGuyBoxingApp {
     );
 
     document.getElementById('btn-ring-bell')!.addEventListener('click', () => {
-      this.beginFightFromIntro();
+      this.requestBeginFightFromIntro();
     });
     document.getElementById('btn-intro-switch')!.addEventListener('click', () => {
       this.openSelect(this.mode);
@@ -1273,7 +1919,7 @@ class WeirdGuyBoxingApp {
     `;
 
     document.getElementById('btn-next-round')!.addEventListener('click', () => {
-      this.resumeNextRound();
+      this.requestResumeNextRound();
     });
   }
 
@@ -1284,7 +1930,10 @@ class WeirdGuyBoxingApp {
     const p2 = BOT_ROSTER[s.fighters[1].chassisId];
     const winner = res.winnerSide === 0 ? p1 : p2;
     const isArcade = this.mode === 'arcade';
+    const isOnline = this.mode === 'online';
+    const localOnlineSide: 0 | 1 = this.net.role === 'guest' ? 1 : 0;
     const p1Won = res.winnerSide === 0;
+    const localOnlineWon = res.winnerSide === localOnlineSide;
     const isCircuitComplete =
       isArcade &&
       p1Won &&
@@ -1293,11 +1942,15 @@ class WeirdGuyBoxingApp {
 
     const headline = isCircuitComplete
       ? '🏆 200-PSI WORLD LAB CHAMPION! 🏆'
-      : isArcade
-        ? p1Won
-          ? `VICTORY BY ${res.method}!`
+      : isOnline
+        ? localOnlineWon
+          ? `🏆 YOU WIN BY ${res.method}!`
           : `DEFEATED BY ${res.method}`
-        : `PLAYER ${res.winnerSide + 1} (${winner.name.toUpperCase()}) WINS!`;
+        : isArcade
+          ? p1Won
+            ? `VICTORY BY ${res.method}!`
+            : `DEFEATED BY ${res.method}`
+          : `PLAYER ${res.winnerSide + 1} (${winner.name.toUpperCase()}) WINS!`;
 
     const nextBoutInfo =
       this.circuit && this.circuit.currentBoutIndex + 1 < this.circuit.bouts.length
@@ -1338,6 +1991,14 @@ class WeirdGuyBoxingApp {
 
     const metaBadge = `⏱ ${res.elapsedSec}s • R${res.roundsFought} • ${res.method}`;
 
+    const myRematch = localOnlineSide === 0 ? this.p1Rematch : this.p2Rematch;
+    const oppRematch = localOnlineSide === 0 ? this.p2Rematch : this.p1Rematch;
+    const onlineRematchLabel = myRematch
+      ? '✓ REMATCH READY (WAITING...)'
+      : oppRematch
+        ? 'ACCEPT REMATCH! ✓'
+        : 'REMATCH';
+
     this.overlay.innerHTML = `
       <div class="panel modal-panel match-over-panel">
         <div class="panel-header">
@@ -1346,11 +2007,11 @@ class WeirdGuyBoxingApp {
         </div>
 
         <div class="score-summary match-over-scores">
-          <span class="score-fighter-name left">P1 (BLUE): ${p1.name}</span>
+          <span class="score-fighter-name left">${isOnline && localOnlineSide === 0 ? 'YOU (BLUE)' : 'P1 (BLUE)'}: ${p1.name}</span>
           <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${res.scores[0]}</span>
           <span class="score-dash">–</span>
           <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${res.scores[1]}</span>
-          <span class="score-fighter-name right">${isArcade ? 'CPU' : 'P2'} (ORANGE): ${p2.name}</span>
+          <span class="score-fighter-name right">${isArcade ? 'CPU' : isOnline && localOnlineSide === 1 ? 'YOU' : 'P2'} (ORANGE): ${p2.name}</span>
         </div>
 
         <div class="quote-box match-over-quote"><strong>${winner.name}:</strong> "${winner.victoryQuote}"</div>
@@ -1422,10 +2083,10 @@ class WeirdGuyBoxingApp {
           ${
             isArcade && p1Won && !isCircuitComplete
               ? `<button id="btn-next-bout" class="btn btn-primary">NEXT CIRCUIT BOUT →</button>`
-              : `<button id="btn-rematch" class="btn btn-orange">REMATCH</button>`
+              : `<button id="btn-rematch" class="btn ${isOnline && myRematch ? 'btn-green' : 'btn-orange'}">${isOnline ? onlineRematchLabel : 'REMATCH'}</button>`
           }
           <button id="btn-to-select" class="btn btn-amber">Fighter Select</button>
-          <button id="btn-to-title" class="btn">Main Menu</button>
+          <button id="btn-to-title" class="btn">${isOnline ? 'Leave Room' : 'Main Menu'}</button>
         </div>
       </div>
     `;
@@ -1435,6 +2096,21 @@ class WeirdGuyBoxingApp {
     });
     document.getElementById('btn-rematch')?.addEventListener('click', () => {
       sound.playUiConfirm();
+      if (isOnline) {
+        if (this.net.role === 'host') {
+          this.p1Rematch = !this.p1Rematch;
+          this.net.send({ type: 'rematch_vote', ready: this.p1Rematch });
+          if (this.p1Rematch && this.p2Rematch) {
+            this.launchOnlineBoutAsHost();
+            return;
+          }
+        } else {
+          this.p2Rematch = !this.p2Rematch;
+          this.net.send({ type: 'rematch_vote', ready: this.p2Rematch });
+        }
+        this.renderOverlay();
+        return;
+      }
       this.prepareBout(
         s.fighters[0].chassisId,
         s.fighters[0].headId,
@@ -1455,10 +2131,12 @@ class WeirdGuyBoxingApp {
     const p1Block =
       this.heldKeys.has('KeyS') ||
       this.touchBlockHeld ||
-      (this.mode === 'arcade' && this.heldKeys.has('ArrowDown'));
+      ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowDown'));
 
     const p2Block =
-      this.mode === 'versus' && (this.heldKeys.has('ArrowDown') || this.heldKeys.has('KeyK'));
+      this.mode === 'online'
+        ? this.remoteP2BlockHeld
+        : this.mode === 'versus' && (this.heldKeys.has('ArrowDown') || this.heldKeys.has('KeyK'));
 
     const p1: FighterInput = {
       jabPressed: this.p1Queued.jab,
@@ -1470,14 +2148,16 @@ class WeirdGuyBoxingApp {
       dodgePressed: this.p1Queued.dodge,
       blockHeld: p1Block,
     };
+
+    const p2Source = this.mode === 'online' ? this.remoteP2Queued : this.p2Queued;
     const p2: FighterInput = {
-      jabPressed: this.p2Queued.jab,
-      hookPressed: this.p2Queued.hook,
-      crossPressed: this.p2Queued.cross,
-      sweepPressed: this.p2Queued.sweep,
-      uppercutPressed: this.p2Queued.uppercut,
-      hammerPressed: this.p2Queued.hammer,
-      dodgePressed: this.p2Queued.dodge,
+      jabPressed: p2Source.jab,
+      hookPressed: p2Source.hook,
+      crossPressed: p2Source.cross,
+      sweepPressed: p2Source.sweep,
+      uppercutPressed: p2Source.uppercut,
+      hammerPressed: p2Source.hammer,
+      dodgePressed: p2Source.dodge,
       blockHeld: p2Block,
     };
 
@@ -1488,13 +2168,13 @@ class WeirdGuyBoxingApp {
     this.p1Queued.uppercut = false;
     this.p1Queued.hammer = false;
     this.p1Queued.dodge = false;
-    this.p2Queued.jab = false;
-    this.p2Queued.hook = false;
-    this.p2Queued.cross = false;
-    this.p2Queued.sweep = false;
-    this.p2Queued.uppercut = false;
-    this.p2Queued.hammer = false;
-    this.p2Queued.dodge = false;
+    p2Source.jab = false;
+    p2Source.hook = false;
+    p2Source.cross = false;
+    p2Source.sweep = false;
+    p2Source.uppercut = false;
+    p2Source.hammer = false;
+    p2Source.dodge = false;
 
     return [p1, p2];
   }
@@ -1503,8 +2183,50 @@ class WeirdGuyBoxingApp {
     const dt = Math.min(40, now - this.lastFrameTime);
     this.lastFrameTime = now;
 
+    const isOnlineGuest = this.mode === 'online' && this.net.role === 'guest';
+    const isOnlineHost = this.mode === 'online' && this.net.role === 'host';
+
     if (this.screen === 'fight') {
-      if (!this.paused) {
+      if (isOnlineGuest) {
+        // Guest sends its comfortable 1P controls to Host immediately on press or block change
+        const guestBlock =
+          this.heldKeys.has('KeyS') || this.touchBlockHeld || this.heldKeys.has('ArrowDown');
+        const hasEdgePress =
+          this.p1Queued.jab ||
+          this.p1Queued.hook ||
+          this.p1Queued.cross ||
+          this.p1Queued.sweep ||
+          this.p1Queued.uppercut ||
+          this.p1Queued.hammer ||
+          this.p1Queued.dodge;
+        this.guestInputSendAccumMs += dt;
+        if (hasEdgePress || guestBlock !== this.lastSentGuestBlock || this.guestInputSendAccumMs >= 33) {
+          this.net.send({
+            type: 'guest_input',
+            jab: this.p1Queued.jab,
+            hook: this.p1Queued.hook,
+            cross: this.p1Queued.cross,
+            sweep: this.p1Queued.sweep,
+            uppercut: this.p1Queued.uppercut,
+            hammer: this.p1Queued.hammer,
+            dodge: this.p1Queued.dodge,
+            blockHeld: guestBlock,
+          });
+          this.p1Queued.jab = false;
+          this.p1Queued.hook = false;
+          this.p1Queued.cross = false;
+          this.p1Queued.sweep = false;
+          this.p1Queued.uppercut = false;
+          this.p1Queued.hammer = false;
+          this.p1Queued.dodge = false;
+          this.lastSentGuestBlock = guestBlock;
+          this.guestInputSendAccumMs = 0;
+        }
+        // Gentle local bob animation between 30Hz Host state sync frames
+        this.engine.state.fighters[0].bobPhase += dt * 0.0055;
+        this.engine.state.fighters[1].bobPhase += dt * 0.0055;
+      } else if (!this.paused) {
+        const prevPhase = this.engine.state.phase;
         if (this.engine.state.hitStopMs > 0) {
           const empty: FighterInput = {
             jabPressed: false,
@@ -1521,8 +2243,24 @@ class WeirdGuyBoxingApp {
           const [p1In, p2In] = this.consumeInputs();
           this.engine.step(dt, p1In, p2In);
         }
+
+        if (isOnlineHost) {
+          this.hostSyncAccumMs += dt;
+          if (
+            this.hostSyncAccumMs >= 33 ||
+            this.pendingSfxEvents.length > 0 ||
+            this.engine.state.phase !== prevPhase
+          ) {
+            this.flushHostStateSync();
+          }
+        }
       }
-    } else if (this.screen === 'title' || this.screen === 'select' || this.screen === 'ladder') {
+    } else if (
+      this.screen === 'title' ||
+      this.screen === 'online-lobby' ||
+      this.screen === 'select' ||
+      this.screen === 'ladder'
+    ) {
       const f0 = this.engine.state.fighters[0];
       const f1 = this.engine.state.fighters[1];
       f0.bobPhase += dt * 0.0055;
@@ -1535,9 +2273,10 @@ class WeirdGuyBoxingApp {
       f1.fluidPulse = f1.armUpperExt > 0.2 ? 0.8 : 0.2;
     }
 
-    const p1State = this.engine.state.fighters[0];
-    const flurryReady = this.screen === 'fight' && !this.paused && p1State.perfectDodgeTimerMs > 0;
-    const superReady = this.screen === 'fight' && !this.paused && p1State.pressure >= 100;
+    const localFighterState = this.engine.state.fighters[isOnlineGuest ? 1 : 0];
+    const flurryReady =
+      this.screen === 'fight' && !this.paused && localFighterState.perfectDodgeTimerMs > 0;
+    const superReady = this.screen === 'fight' && !this.paused && localFighterState.pressure >= 100;
     this.touchJabBtn.classList.toggle('flurry-ready', flurryReady);
     this.touchUpperBtn.classList.toggle('super-ready', superReady);
     const jabMain = this.touchJabBtn.firstElementChild;
@@ -1545,46 +2284,81 @@ class WeirdGuyBoxingApp {
     const upperMain = this.touchUpperBtn.firstElementChild;
     if (upperMain) upperMain.textContent = superReady ? 'SUPER!' : 'UPPER';
 
+    const localPadKeys = {
+      dodge:
+        this.heldKeys.has('KeyA') ||
+        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowLeft')),
+      block:
+        this.heldKeys.has('KeyS') ||
+        this.touchBlockHeld ||
+        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowDown')),
+      jab:
+        this.heldKeys.has('KeyD') ||
+        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowRight')),
+      hook:
+        this.heldKeys.has('KeyE') ||
+        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('KeyZ')),
+      cross:
+        this.heldKeys.has('KeyR') ||
+        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('KeyC')),
+      sweep:
+        this.heldKeys.has('KeyF') ||
+        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('KeyV')),
+      uppercut:
+        this.heldKeys.has('KeyW') ||
+        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowUp')),
+      hammer:
+        this.heldKeys.has('KeyQ') ||
+        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('KeyX')),
+    };
+
     const activeKeys = {
-      p1: {
-        dodge: this.heldKeys.has('KeyA') || (this.mode === 'arcade' && this.heldKeys.has('ArrowLeft')),
-        block:
-          this.heldKeys.has('KeyS') ||
-          this.touchBlockHeld ||
-          (this.mode === 'arcade' && this.heldKeys.has('ArrowDown')),
-        jab: this.heldKeys.has('KeyD') || (this.mode === 'arcade' && this.heldKeys.has('ArrowRight')),
-        hook: this.heldKeys.has('KeyE') || (this.mode === 'arcade' && this.heldKeys.has('KeyZ')),
-        cross: this.heldKeys.has('KeyR') || (this.mode === 'arcade' && this.heldKeys.has('KeyC')),
-        sweep: this.heldKeys.has('KeyF') || (this.mode === 'arcade' && this.heldKeys.has('KeyV')),
-        uppercut: this.heldKeys.has('KeyW') || (this.mode === 'arcade' && this.heldKeys.has('ArrowUp')),
-        hammer: this.heldKeys.has('KeyQ') || (this.mode === 'arcade' && this.heldKeys.has('KeyX')),
-      },
-      p2: {
-        dodge: this.heldKeys.has('ArrowRight') || this.heldKeys.has('KeyL'),
-        block: this.heldKeys.has('ArrowDown') || this.heldKeys.has('KeyK'),
-        jab: this.heldKeys.has('ArrowLeft') || this.heldKeys.has('KeyJ'),
-        hook:
-          this.heldKeys.has('KeyU') ||
-          this.heldKeys.has('Comma') ||
-          this.heldKeys.has('Numpad1'),
-        cross:
-          this.heldKeys.has('KeyP') ||
-          this.heldKeys.has('Slash') ||
-          this.heldKeys.has('Numpad3'),
-        sweep:
-          this.heldKeys.has('Semicolon') ||
-          this.heldKeys.has('KeyN') ||
-          this.heldKeys.has('Numpad0'),
-        uppercut: this.heldKeys.has('ArrowUp') || this.heldKeys.has('KeyI'),
-        hammer:
-          this.heldKeys.has('KeyO') ||
-          this.heldKeys.has('Period') ||
-          this.heldKeys.has('Numpad2'),
-      },
+      p1: isOnlineGuest
+        ? {
+            dodge: false,
+            block: false,
+            jab: false,
+            hook: false,
+            cross: false,
+            sweep: false,
+            uppercut: false,
+            hammer: false,
+          }
+        : localPadKeys,
+      p2: isOnlineGuest
+        ? localPadKeys
+        : {
+            dodge: this.heldKeys.has('ArrowRight') || this.heldKeys.has('KeyL'),
+            block: this.heldKeys.has('ArrowDown') || this.heldKeys.has('KeyK'),
+            jab: this.heldKeys.has('ArrowLeft') || this.heldKeys.has('KeyJ'),
+            hook:
+              this.heldKeys.has('KeyU') ||
+              this.heldKeys.has('Comma') ||
+              this.heldKeys.has('Numpad1'),
+            cross:
+              this.heldKeys.has('KeyP') ||
+              this.heldKeys.has('Slash') ||
+              this.heldKeys.has('Numpad3'),
+            sweep:
+              this.heldKeys.has('Semicolon') ||
+              this.heldKeys.has('KeyN') ||
+              this.heldKeys.has('Numpad0'),
+            uppercut: this.heldKeys.has('ArrowUp') || this.heldKeys.has('KeyI'),
+            hammer:
+              this.heldKeys.has('KeyO') ||
+              this.heldKeys.has('Period') ||
+              this.heldKeys.has('Numpad2'),
+          },
     };
 
     const renderNow = this.screen === 'fight' && this.paused ? this.pausedAtMs : now;
-    renderMatch(this.ctx, this.engine.state, renderNow, activeKeys);
+    renderMatch(
+      this.ctx,
+      this.engine.state,
+      renderNow,
+      activeKeys,
+      this.mode === 'online' ? (isOnlineGuest ? 1 : 0) : undefined,
+    );
 
     for (const item of this.previewCanvases) {
       const pctx = item.canvas.getContext('2d');

@@ -1866,7 +1866,7 @@ export class MatchEngine {
       ],
     };
     sound.stopMusic();
-    if (winnerSide === 0 || s.mode === 'versus') {
+    if (winnerSide === 0 || s.mode === 'versus' || s.mode === 'online') {
       sound.playVictoryFanfare();
     } else {
       sound.playDefeatJingle();

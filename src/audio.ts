@@ -2,6 +2,35 @@ import type { BotId } from './types';
 
 export type MusicTrack = 'none' | 'menu' | 'fight' | 'intense';
 
+export type SfxEvent =
+  | { t: 'hiss'; s: 'light' | 'heavy' | 'super' }
+  | { t: 'tele'; k: 'jab' | 'hook' | 'cross' | 'sweep' | 'uppercut' | 'hammer' | 'super' }
+  | { t: 'jab' }
+  | { t: 'cross'; i: boolean }
+  | { t: 'sweep'; c: boolean }
+  | { t: 'hook'; b: boolean }
+  | { t: 'upper' }
+  | { t: 'hammer'; p: boolean }
+  | { t: 'flurryStart' }
+  | { t: 'flurryHit'; n: 1 | 2 | 3 }
+  | { t: 'superHit' }
+  | { t: 'blockClank' }
+  | { t: 'resist' }
+  | { t: 'guardBreak' }
+  | { t: 'perfectDodge' }
+  | { t: 'whiff' }
+  | { t: 'counter' }
+  | { t: 'weakness' }
+  | { t: 'combo'; c: number }
+  | { t: 'superReady' }
+  | { t: 'countdown'; s: number }
+  | { t: 'fightHorn' }
+  | { t: 'headPop'; id: BotId }
+  | { t: 'bell'; r: number }
+  | { t: 'victory' }
+  | { t: 'defeat' }
+  | { t: 'music'; m: MusicTrack };
+
 // MIDI note -> frequency helper
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -20,6 +49,101 @@ class SoundEngine {
   private stepIndex = 0;
   private nextStepTime = 0;
   private schedulerId: number | null = null;
+  private eventTap: ((ev: SfxEvent) => void) | null = null;
+
+  public setEventTap(tap: ((ev: SfxEvent) => void) | null): void {
+    this.eventTap = tap;
+  }
+
+  private tap(ev: SfxEvent): void {
+    this.eventTap?.(ev);
+  }
+
+  public replaySfxEvent(ev: SfxEvent): void {
+    switch (ev.t) {
+      case 'hiss':
+        this.playHydraulicHiss(ev.s);
+        break;
+      case 'tele':
+        this.playTelegraphKind(ev.k);
+        break;
+      case 'jab':
+        this.playJabHit();
+        break;
+      case 'cross':
+        this.playCrossHit(ev.i);
+        break;
+      case 'sweep':
+        this.playSweepHit(ev.c);
+        break;
+      case 'hook':
+        this.playHookHit(ev.b);
+        break;
+      case 'upper':
+        this.playUppercutHit();
+        break;
+      case 'hammer':
+        this.playHammerHit(ev.p);
+        break;
+      case 'flurryStart':
+        this.playFlurryStart();
+        break;
+      case 'flurryHit':
+        this.playFlurryHit(ev.n);
+        break;
+      case 'superHit':
+        this.playSuperHit();
+        break;
+      case 'blockClank':
+        this.playBlockClank();
+        break;
+      case 'resist':
+        this.playResistDeflect();
+        break;
+      case 'guardBreak':
+        this.playGuardBreak();
+        break;
+      case 'perfectDodge':
+        this.playPerfectDodge();
+        break;
+      case 'whiff':
+        this.playWhiff();
+        break;
+      case 'counter':
+        this.playCounterPing();
+        break;
+      case 'weakness':
+        this.playWeaknessCrit();
+        break;
+      case 'combo':
+        this.playComboChime(ev.c);
+        break;
+      case 'superReady':
+        this.playSuperReady();
+        break;
+      case 'countdown':
+        this.playCountdownTick(ev.s);
+        break;
+      case 'fightHorn':
+        this.playFightHorn();
+        break;
+      case 'headPop':
+        this.playHeadPop(ev.id);
+        break;
+      case 'bell':
+        this.playBell(ev.r);
+        break;
+      case 'victory':
+        this.playVictoryFanfare();
+        break;
+      case 'defeat':
+        this.playDefeatJingle();
+        break;
+      case 'music':
+        this.startMusic(ev.m);
+        break;
+    }
+  }
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
@@ -157,6 +281,7 @@ class SoundEngine {
   }
 
   public playHydraulicHiss(strength: 'light' | 'heavy' | 'super' = 'light'): void {
+    this.tap({ t: 'hiss', s: strength });
     if (strength === 'light') {
       this.playNoise(0.095, 2800, 1200, 1.8, 0.2);
       this.playTone(220, 140, 0.05, 'triangle', 0.12);
@@ -177,6 +302,7 @@ class SoundEngine {
   public playTelegraphKind(
     kind: 'jab' | 'hook' | 'cross' | 'sweep' | 'uppercut' | 'hammer' | 'super',
   ): void {
+    this.tap({ t: 'tele', k: kind });
     switch (kind) {
       case 'hook':
         this.playTone(300, 520, 0.085, 'sawtooth', 0.16, 0);
@@ -210,12 +336,15 @@ class SoundEngine {
   }
 
   public playJabHit(): void {
+    this.tap({ t: 'jab' });
+    // Hollow plastic toy THWACK
     this.playTone(250, 75, 0.09, 'triangle', 0.45);
     this.playTone(540, 220, 0.05, 'square', 0.18);
     this.playNoise(0.065, 1600, 500, 1.4, 0.34);
   }
 
   public playCrossHit(interrupted: boolean): void {
+    this.tap({ t: 'cross', i: interrupted });
     // High-velocity hydraulic jet lunge punch!
     this.playTone(310, 68, 0.13, 'triangle', 0.56);
     this.playTone(680, 220, 0.08, 'sawtooth', 0.24);
@@ -226,6 +355,7 @@ class SoundEngine {
   }
 
   public playSweepHit(caughtDodge: boolean): void {
+    this.tap({ t: 'sweep', c: caughtDodge });
     // Wide whipping slap + electric catch zing!
     this.playNoise(0.14, 3400, 850, 1.4, 0.44);
     this.playTone(220, 74, 0.14, 'triangle', 0.5);
@@ -235,6 +365,8 @@ class SoundEngine {
   }
 
   public playHookHit(bypassedBlock: boolean): void {
+    this.tap({ t: 'hook', b: bypassedBlock });
+    // Deep gut-thud + pressurized fluid drain hiss!
     this.playTone(170, 52, 0.15, 'triangle', 0.52);
     this.playTone(310, 110, 0.11, 'sawtooth', 0.24);
     this.playNoise(0.22, 3400, 720, 2.2, 0.36, 0.03, 'bandpass');
@@ -244,12 +376,15 @@ class SoundEngine {
   }
 
   public playUppercutHit(): void {
+    this.tap({ t: 'upper' });
     this.playTone(190, 48, 0.18, 'triangle', 0.55);
     this.playTone(420, 140, 0.12, 'sawtooth', 0.24);
     this.playNoise(0.13, 2100, 380, 1.2, 0.45);
   }
 
   public playHammerHit(piercedArmor: boolean): void {
+    this.tap({ t: 'hammer', p: piercedArmor });
+    // Massive two-fisted overhead hydraulic anvil slam!
     this.playTone(135, 34, 0.26, 'triangle', 0.65);
     this.playTone(290, 72, 0.19, 'sawtooth', 0.3);
     this.playNoise(0.2, 2400, 320, 1.1, 0.5);
@@ -260,12 +395,14 @@ class SoundEngine {
   }
 
   public playFlurryStart(): void {
+    this.tap({ t: 'flurryStart' });
     // Overdrive pneumatic burst before the 3-hit piston combo!
     this.playNoise(0.1, 3600, 1600, 2.4, 0.24);
     this.playTone(520, 1040, 0.09, 'triangle', 0.24);
   }
 
   public playFlurryHit(step: 1 | 2 | 3): void {
+    this.tap({ t: 'flurryHit', n: step });
     if (step === 1) {
       this.playTone(300, 95, 0.08, 'triangle', 0.46);
       this.playTone(620, 280, 0.045, 'square', 0.2);
@@ -284,6 +421,7 @@ class SoundEngine {
   }
 
   public playSuperHit(): void {
+    this.tap({ t: 'superHit' });
     this.playTone(150, 34, 0.34, 'triangle', 0.65);
     this.playTone(620, 110, 0.24, 'sawtooth', 0.32);
     this.playNoise(0.28, 3200, 320, 1.0, 0.55);
@@ -291,12 +429,14 @@ class SoundEngine {
   }
 
   public playBlockClank(): void {
+    this.tap({ t: 'blockClank' });
     this.playTone(840, 520, 0.07, 'square', 0.22);
     this.playTone(1260, 940, 0.055, 'triangle', 0.18);
     this.playNoise(0.05, 3600, 1800, 3.0, 0.2);
   }
 
   public playResistDeflect(): void {
+    this.tap({ t: 'resist' });
     // Distinctive metallic/bouncy "resisted!" ping
     this.playTone(980, 1420, 0.09, 'triangle', 0.28);
     this.playTone(490, 340, 0.11, 'sine', 0.24, 0.02);
@@ -304,12 +444,14 @@ class SoundEngine {
   }
 
   public playGuardBreak(): void {
+    this.tap({ t: 'guardBreak' });
     this.playNoise(0.2, 2400, 420, 1.5, 0.45);
     this.playTone(500, 150, 0.22, 'sawtooth', 0.28);
     this.playTone(320, 110, 0.24, 'square', 0.2, 0.06);
   }
 
   public playPerfectDodge(): void {
+    this.tap({ t: 'perfectDodge' });
     // Classic Punch-Out!! sparkle chime
     this.playNoise(0.08, 3000, 1500, 2.0, 0.18);
     this.playTone(659.25, 659.25, 0.07, 'triangle', 0.28, 0);
@@ -318,18 +460,21 @@ class SoundEngine {
   }
 
   public playWhiff(): void {
+    this.tap({ t: 'whiff' });
     // Crisp pneumatic glove whoosh past a dodging bot
     this.playNoise(0.11, 2200, 520, 1.4, 0.22);
     this.playTone(320, 140, 0.075, 'sine', 0.12);
   }
 
   public playCounterPing(): void {
+    this.tap({ t: 'counter' });
     // Punchy arcade counter-hit SHING!
     this.playTone(987.77, 1479.98, 0.09, 'triangle', 0.24, 0);
     this.playTone(1479.98, 1975.53, 0.11, 'sine', 0.2, 0.03);
   }
 
   public playWeaknessCrit(): void {
+    this.tap({ t: 'weakness' });
     // Distinct glassy/electric weakness-exploit crunch!
     this.playTone(1174.66, 880, 0.06, 'square', 0.18, 0);
     this.playTone(1567.98, 2093, 0.12, 'triangle', 0.22, 0.045);
@@ -337,6 +482,7 @@ class SoundEngine {
   }
 
   public playComboChime(comboCount: number): void {
+    this.tap({ t: 'combo', c: comboCount });
     // Ascending pitch arcade combo chime (3x, 4x, 5x+)
     const step = Math.min(8, Math.max(0, comboCount - 3));
     const base = midiToFreq(72 + step * 2);
@@ -345,6 +491,7 @@ class SoundEngine {
   }
 
   public playSuperReady(): void {
+    this.tap({ t: 'superReady' });
     // Pressurized turbine charge-up chime when Hydraulic Pressure hits 100%!
     this.playNoise(0.16, 1400, 4400, 2.4, 0.2, 0);
     this.playTone(440, 880, 0.12, 'sawtooth', 0.16, 0);
@@ -361,6 +508,7 @@ class SoundEngine {
   }
 
   public playCountdownTick(secsLeft: number): void {
+    this.tap({ t: 'countdown', s: secsLeft });
     // Urgent boxing clock tick in final 10 seconds
     const urgent = secsLeft <= 3;
     this.playTone(urgent ? 1120 : 820, urgent ? 960 : 700, 0.055, 'square', urgent ? 0.18 : 0.12);
@@ -368,6 +516,7 @@ class SoundEngine {
   }
 
   public playFightHorn(): void {
+    this.tap({ t: 'fightHorn' });
     // Energetic arena brass horn stab when FIGHT! flashes
     this.playTone(392, 392, 0.24, 'sawtooth', 0.16, 0);
     this.playTone(493.88, 493.88, 0.24, 'sawtooth', 0.14, 0);
@@ -422,6 +571,7 @@ class SoundEngine {
   }
 
   public playHeadPop(headId: BotId): void {
+    this.tap({ t: 'headPop', id: headId });
     // Big springy mechanical BOING + flip-card flap
     this.playTone(170, 520, 0.18, 'sawtooth', 0.28, 0);
     this.playTone(520, 260, 0.14, 'triangle', 0.26, 0.16);
@@ -512,6 +662,7 @@ class SoundEngine {
   }
 
   public playBell(rings = 2): void {
+    this.tap({ t: 'bell', r: rings });
     for (let i = 0; i < rings; i++) {
       const d = i * 0.26;
       this.playTone(1180, 1175, 0.55, 'sine', 0.32, d);
@@ -521,6 +672,7 @@ class SoundEngine {
   }
 
   public playVictoryFanfare(): void {
+    this.tap({ t: 'victory' });
     const notes = [60, 64, 67, 72, 67, 72];
     const times = [0, 0.11, 0.22, 0.34, 0.5, 0.62];
     const durs = [0.1, 0.1, 0.1, 0.15, 0.1, 0.42];
@@ -532,6 +684,7 @@ class SoundEngine {
   }
 
   public playDefeatJingle(): void {
+    this.tap({ t: 'defeat' });
     const notes = [62, 61, 60, 55];
     const times = [0, 0.18, 0.36, 0.56];
     const durs = [0.16, 0.16, 0.18, 0.45];
@@ -570,6 +723,7 @@ class SoundEngine {
   public startMusic(track: MusicTrack): void {
     if (this.currentTrack === track && !this.musicPaused) return;
     this.musicPaused = false;
+    this.tap({ t: 'music', m: track });
     this.currentTrack = track;
     if (this.schedulerId !== null) {
       window.clearInterval(this.schedulerId);

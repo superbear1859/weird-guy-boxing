@@ -36,8 +36,11 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
 - **Strict Blue vs Orange Corners**: The bot on the **left** always fights in **Cobalt Blue** (chassis, gloves, hydraulic tubes, handheld controller, ring corner post, HUD, and scoreboard) and the bot on the **right** always fights in **Vibrant Orange**.
 - **1P Arcade Circuit (3 Levels • 15 Bouts)**: Climb all 15 bouts (5 per Arena Level) or click any bout on the Circuit Ladder—switching fighters preserves your level progress.
 - **2P Local Versus**: All 16 fighters, all 16 swappable heads/cockpits, and all 3 arena venues unlocked right away on a shared keyboard.
-- **Interchangeable Head-Swapper**: Mix and match any of the 16 heads onto any chassis, complete with custom Head-Pop gags and Reset Characters / Stock Head controls.
+- **🌐 Online 2P (WebRTC Room Code / Invite Link)**: Create a 4-letter private room or open a `?room=XXXX` invite link to battle a friend online directly from GitHub Pages—with live-synced Fighter Select & Head-Swapper, ping indicator, mirrored SFX, synced Official Bout Stats, and Rematch voting (both players use comfortable 1P controls on their own device).
+- **Interchangeable Head-Swapper**: Mix and match any of the 16 heads—including Weird Guy's glass mech cockpit—onto any chassis, complete with custom Head-Pop gags and Reset Characters / Stock Head controls.
 - **Official Post-Bout Scorecard**: Tracks accuracy, Damage Dealt, Counters & Weakness Crits, Best Combo, Perfect Dodges & Blocks, PSI Drained, Guard Cracks, and per-move hit breakdown across all 8 attack types.
+- **Procedural Web Audio SFX Engine**: Synthesized punch impacts, whiff whooshes, counter pings, weakness crit stings, rising combo milestone chimes, Hydro-Super ready turbine chime, character-specific AI taunts, 10-second countdown ticks, FIGHT! brass horn, mechanical scoreboard flip clacks, unlock fanfares, and custom head-pop gags for all 16 heads.
+- **Hybrid Head-Pop Scoring**: Drain Chassis HP or land an unblocked full-pressure **Hydro-Super Uppercut** to snap your opponent's head backward (+1 on the mechanical flip scoreboard). First to **3 Head-Pops (TKO)** or most points across 3 rounds wins.
 
 ## Controls
 | Action | Player 1 — Blue Corner (and 1P Mode) | Player 2 — Orange Corner (2P Versus) |

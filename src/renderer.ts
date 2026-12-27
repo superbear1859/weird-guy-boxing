@@ -29,6 +29,7 @@ export function renderMatch(
   state: MatchState,
   timeMs: number,
   activeKeys?: { p1: Record<string, boolean>; p2: Record<string, boolean> },
+  localOnlineSide?: 0 | 1,
 ): void {
   ctx.save();
 
@@ -68,7 +69,7 @@ export function renderMatch(
 
   ctx.restore();
 
-  drawHud(ctx, state, timeMs, activeKeys);
+  drawHud(ctx, state, timeMs, activeKeys, localOnlineSide);
   if (state.phase === 'ready_banner') {
     drawCenterBanner(ctx, state.bannerText, state.bannerSubtext, timeMs);
   }
@@ -3150,23 +3151,28 @@ function drawHud(
   state: MatchState,
   timeMs: number,
   activeKeys?: { p1: Record<string, boolean>; p2: Record<string, boolean> },
+  localOnlineSide?: 0 | 1,
 ): void {
   drawFighterHudPanel(ctx, state.fighters[0], 18, 12, false, timeMs);
   drawFighterHudPanel(ctx, state.fighters[1], CANVAS_W - 356, 12, true, timeMs);
 
-  const p1FlurryReady = state.fighters[0].perfectDodgeTimerMs > 0;
-  const p1SuperReady = state.fighters[0].pressure >= 100;
+  const isVersus = state.mode === 'versus';
+  const isOnline = state.mode === 'online';
+  const localIdx: 0 | 1 = isOnline && localOnlineSide === 1 ? 1 : 0;
+  const p1FlurryReady = state.fighters[localIdx].perfectDodgeTimerMs > 0;
+  const p1SuperReady = state.fighters[localIdx].pressure >= 100;
   const p2FlurryReady = state.fighters[1].perfectDodgeTimerMs > 0;
   const p2SuperReady = state.fighters[1].pressure >= 100;
+  const localKeys = localIdx === 1 ? activeKeys?.p2 : activeKeys?.p1;
 
   ctx.save();
-  const isVersus = state.mode === 'versus';
   const p1BoxX = isVersus ? 8 : 10;
   const p1BoxW = isVersus ? 468 : 644;
   const p1StepW = isVersus ? 53 : 75;
+  const localCornerPalette = CORNER_PALETTES[localIdx];
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-  ctx.strokeStyle = CORNER_PALETTES[0].primary;
+  ctx.strokeStyle = localCornerPalette.primary;
   ctx.lineWidth = 1.6;
   roundRect(ctx, p1BoxX, CANVAS_H - 36, p1BoxW, 28, 8);
   ctx.fill();
@@ -3175,47 +3181,47 @@ function drawHud(
     ctx,
     p1BoxX + 7,
     CANVAS_H - 22,
-    isVersus ? 'P1' : 'BLUE',
-    CORNER_PALETTES[0].primaryLight,
+    isVersus ? 'P1' : isOnline ? (localIdx === 0 ? 'BLUE' : 'ORNG') : 'BLUE',
+    localCornerPalette.primaryLight,
     [
-      { key: 'A', label: isVersus ? 'DDG' : 'DODGE', active: Boolean(activeKeys?.p1.dodge) },
-      { key: 'S', label: isVersus ? 'BLK' : 'BLOCK', active: Boolean(activeKeys?.p1.block) },
+      { key: 'A', label: isVersus ? 'DDG' : 'DODGE', active: Boolean(localKeys?.dodge) },
+      { key: 'S', label: isVersus ? 'BLK' : 'BLOCK', active: Boolean(localKeys?.block) },
       {
         key: 'D',
         label: p1FlurryReady ? 'FLRY!' : 'JAB',
-        active: Boolean(activeKeys?.p1.jab),
+        active: Boolean(localKeys?.jab),
         highlight: p1FlurryReady,
         highlightColor: '#38BDF8',
       },
       {
         key: 'E',
         label: isVersus ? 'HOK' : 'HOOK',
-        active: Boolean(activeKeys?.p1.hook),
+        active: Boolean(localKeys?.hook),
         accentColor: '#5EEAD4',
       },
       {
         key: 'R',
         label: isVersus ? 'CRS' : 'CROSS',
-        active: Boolean(activeKeys?.p1.cross),
+        active: Boolean(localKeys?.cross),
         accentColor: '#67E8F9',
       },
       {
         key: 'F',
         label: isVersus ? 'SWP' : 'SWEEP',
-        active: Boolean(activeKeys?.p1.sweep),
+        active: Boolean(localKeys?.sweep),
         accentColor: '#F9A8D4',
       },
       {
         key: 'W',
         label: p1SuperReady ? 'SUPR!' : isVersus ? 'UPR' : 'UPPER',
-        active: Boolean(activeKeys?.p1.uppercut),
+        active: Boolean(localKeys?.uppercut),
         highlight: p1SuperReady,
         highlightColor: '#FACC15',
       },
       {
         key: 'Q',
         label: isVersus ? 'HMR' : 'HAMMR',
-        active: Boolean(activeKeys?.p1.hammer),
+        active: Boolean(localKeys?.hammer),
         accentColor: '#D8B4FE',
       },
     ],
@@ -3291,7 +3297,9 @@ function drawHud(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
-      'R CROSS=INTERRUPT • F SWEEP=ANTI-DODGE',
+      isOnline
+        ? `ONLINE 2P (${localIdx === 0 ? 'BLUE LEFT' : 'ORANGE RIGHT'}) • R CROSS / F SWEEP`
+        : 'R CROSS=INTERRUPT • F SWEEP=ANTI-DODGE',
       806,
       CANVAS_H - 22,
       276,

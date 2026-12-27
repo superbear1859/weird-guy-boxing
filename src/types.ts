@@ -20,10 +20,11 @@ export type ArenaId = 'workbench' | 'breakroom' | 'hydro-lab';
 
 export type CircuitTier = 'minor' | 'major' | 'world';
 
-export type GameMode = 'arcade' | 'versus';
+export type GameMode = 'arcade' | 'versus' | 'online';
 
 export type ScreenId =
   | 'title'
+  | 'online-lobby'
   | 'select'
   | 'ladder'
   | 'intro'
