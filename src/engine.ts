@@ -843,6 +843,39 @@ export class MatchEngine {
     }
   }
 
+  private isLavaRageActive(f: FighterState): boolean {
+    return f.chassisId === 'weird-guy-mech' && f.hp > 0 && f.hp <= f.maxHp * 0.4;
+  }
+
+  private checkLavaRageTrigger(defender: FighterState, prevHp: number): void {
+    const threshold = defender.maxHp * 0.4;
+    if (
+      defender.chassisId === 'weird-guy-mech' &&
+      prevHp > threshold &&
+      defender.hp > 0 &&
+      defender.hp <= threshold
+    ) {
+      const fxX = defender.side === 0 ? 355 : 605;
+      this.spawnBurst(fxX, 240, '#F97316', 18, 'spark');
+      this.spawnBurst(fxX, 230, '#FACC15', 12, 'star');
+      this.spawnCallout(
+        '🔥 LAVA RAGE!',
+        'NOT WEIRD! +15% DMG & SPEED!',
+        fxX,
+        180,
+        '#FED7AA',
+        '#9A3412',
+        1.14,
+      );
+    }
+  }
+
+  private computeAttackWindup(f: FighterState, baseWindupMs: number, kind: PunchKind): number {
+    const penalty = this.prepareAttackLaunch(f, kind);
+    const rageScale = this.isLavaRageActive(f) ? 0.9 : 1;
+    return Math.round(baseWindupMs * rageScale) + penalty;
+  }
+
   private prepareAttackLaunch(f: FighterState, kind: PunchKind): number {
     const isDodgeCounter = f.perfectDodgeTimerMs > 0 || f.whiffDodgeTimerMs > 0;
     this.exitBlock(f);
@@ -864,6 +897,8 @@ export class MatchEngine {
     }
 
     // Hydraulic Overheat & PSI Venting: nonstop 3+ punch mashing vents pressure and slows rapid pistons
+    // Weird Guy Mech's Water Tank cools his hydraulics (delays overheat to 4th swing & halves PSI vent!)
+    const waterCooled = f.chassisId === 'weird-guy-mech';
     let windupPenaltyMs = 0;
     if (isDodgeCounter) {
       f.rapidSwingCount = 1;
@@ -872,16 +907,27 @@ export class MatchEngine {
     } else {
       f.rapidSwingCount = f.rapidSwingDecayMs > 0 ? Math.min(6, f.rapidSwingCount + 1) : 1;
       f.rapidSwingDecayMs = 1350;
-      f.currentAttackOverheat =
-        f.rapidSwingCount >= 4 ? 2 : f.rapidSwingCount === 3 ? 1 : 0;
+      f.currentAttackOverheat = waterCooled
+        ? f.rapidSwingCount >= 5
+          ? 2
+          : f.rapidSwingCount === 4
+            ? 1
+            : 0
+        : f.rapidSwingCount >= 4
+          ? 2
+          : f.rapidSwingCount === 3
+            ? 1
+            : 0;
       if (f.currentAttackOverheat > 0) {
-        const ventCost = f.currentAttackOverheat >= 2 ? 14 : 8;
+        const rawVentCost = f.currentAttackOverheat >= 2 ? 14 : 8;
+        const ventCost = waterCooled ? Math.round(rawVentCost * 0.5) : rawVentCost;
         f.pressure = Math.max(0, f.pressure - ventCost);
         const lowPsi = f.pressure < 20;
-        const lowPsiSputter = lowPsi ? 60 : 0;
-        f.extraRecoverMs = (f.currentAttackOverheat >= 2 ? 105 : 45) + lowPsiSputter;
+        const lowPsiSputter = lowPsi ? (waterCooled ? 30 : 60) : 0;
+        const baseRec = f.currentAttackOverheat >= 2 ? 105 : 45;
+        f.extraRecoverMs = (waterCooled ? Math.round(baseRec * 0.6) : baseRec) + lowPsiSputter;
         if (kind !== 'uppercut' && kind !== 'hammer') {
-          windupPenaltyMs =
+          const rawWindupPen =
             f.currentAttackOverheat >= 2
               ? lowPsi
                 ? 85
@@ -889,13 +935,22 @@ export class MatchEngine {
               : lowPsi
                 ? 55
                 : 25;
+          windupPenaltyMs = waterCooled ? Math.round(rawWindupPen * 0.5) : rawWindupPen;
         }
         const ventX = f.side === 0 ? 350 : 610;
-        this.spawnPuff(ventX, 275, lowPsi ? '#FCA5A5' : '#CBD5E1');
+        this.spawnPuff(ventX, 275, waterCooled ? '#67E8F9' : lowPsi ? '#FCA5A5' : '#CBD5E1');
         if (lowPsi) {
           this.spawnCallout('LOW PSI!', 'SLOW PISTONS!', ventX, 210, '#FECACA', '#991B1B', 0.85);
         } else if (f.currentAttackOverheat >= 2) {
-          this.spawnCallout('VENTING!', `-${ventCost} PSI`, ventX, 215, '#E2E8F0', '#334155', 0.8);
+          this.spawnCallout(
+            waterCooled ? 'WATER COOL!' : 'VENTING!',
+            `-${ventCost} PSI`,
+            ventX,
+            215,
+            waterCooled ? '#A5F3FC' : '#E2E8F0',
+            waterCooled ? '#0E7490' : '#334155',
+            0.8,
+          );
         }
       }
     }
@@ -940,7 +995,7 @@ export class MatchEngine {
 
   private startJab(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    const windup = stats.jabWindupMs + this.prepareAttackLaunch(f, 'jab');
+    const windup = this.computeAttackWindup(f, stats.jabWindupMs, 'jab');
     f.action = 'jab_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -954,7 +1009,7 @@ export class MatchEngine {
 
   private startBodyHook(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    const windup = stats.hookWindupMs + this.prepareAttackLaunch(f, 'hook');
+    const windup = this.computeAttackWindup(f, stats.hookWindupMs, 'hook');
     f.action = 'hook_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -968,9 +1023,11 @@ export class MatchEngine {
 
   private startPistonCross(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    const windup =
-      Math.max(175, Math.round(stats.jabWindupMs * 1.18)) +
-      this.prepareAttackLaunch(f, 'cross');
+    const windup = this.computeAttackWindup(
+      f,
+      Math.max(175, Math.round(stats.jabWindupMs * 1.18)),
+      'cross',
+    );
     f.action = 'cross_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -984,9 +1041,11 @@ export class MatchEngine {
 
   private startHydroSweep(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    const windup =
-      Math.max(255, Math.round(stats.hookWindupMs * 1.15)) +
-      this.prepareAttackLaunch(f, 'sweep');
+    const windup = this.computeAttackWindup(
+      f,
+      Math.max(255, Math.round(stats.hookWindupMs * 1.15)),
+      'sweep',
+    );
     f.action = 'sweep_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -1000,12 +1059,12 @@ export class MatchEngine {
 
   private startUppercut(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    this.prepareAttackLaunch(f, 'uppercut');
+    const windup = this.computeAttackWindup(f, stats.uppercutWindupMs, 'uppercut');
     f.action = 'uppercut_windup';
     f.actionTimerMs = 0;
-    f.actionDurationMs = stats.uppercutWindupMs;
+    f.actionDurationMs = windup;
     f.actionHitApplied = false;
-    f.telegraphFlashMs = stats.uppercutWindupMs;
+    f.telegraphFlashMs = windup;
     f.telegraphKind = 'uppercut';
     f.fluidPulse = 1;
     sound.playHydraulicHiss('heavy');
@@ -1014,12 +1073,12 @@ export class MatchEngine {
 
   private startHammerSlam(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    this.prepareAttackLaunch(f, 'hammer');
+    const windup = this.computeAttackWindup(f, stats.hammerWindupMs, 'hammer');
     f.action = 'hammer_windup';
     f.actionTimerMs = 0;
-    f.actionDurationMs = stats.hammerWindupMs;
+    f.actionDurationMs = windup;
     f.actionHitApplied = false;
-    f.telegraphFlashMs = stats.hammerWindupMs;
+    f.telegraphFlashMs = windup;
     f.telegraphKind = 'hammer';
     f.fluidPulse = 1;
     sound.playHydraulicHiss('heavy');
@@ -1430,12 +1489,18 @@ export class MatchEngine {
       } else {
         // Uppercut, Overhead Hammer Slam, or Hydro-Super CRACKS guard!
         const traitEval = evaluateBotTrait(defender, attacker, kind, false, true);
+        const magmaGuardMult =
+          attacker.chassisId === 'weird-guy-mech'
+            ? this.isLavaRageActive(attacker)
+              ? 1.35
+              : 1.2
+            : 1;
         const rawGuardDmg =
-          kind === 'super'
+          (kind === 'super'
             ? atkStats.superDamage * 0.48
             : kind === 'hammer'
               ? atkStats.hammerDamage * 0.62
-              : atkStats.uppercutDamage * 0.55;
+              : atkStats.uppercutDamage * 0.55) * magmaGuardMult;
         const dmg = Math.max(4, Math.round(rawGuardDmg * traitEval.multiplier));
 
         atkBout.punchesLanded += 1;
@@ -1445,6 +1510,7 @@ export class MatchEngine {
         if (traitEval.outcome === 'weak') atkBout.weaknessHits += 1;
         if (kind === 'super') atkBout.supersLanded += 1;
 
+        const prevDefHp = defender.hp;
         defender.hp = Math.max(0, defender.hp - dmg);
         defender.action = 'guard_break';
         defender.actionTimerMs = 0;
@@ -1465,10 +1531,18 @@ export class MatchEngine {
         this.spawnBurst(
           impactX,
           impactY,
-          kind === 'hammer' ? '#C084FC' : '#FB923C',
+          attacker.chassisId === 'weird-guy-mech'
+            ? '#F97316'
+            : kind === 'hammer'
+              ? '#C084FC'
+              : '#FB923C',
           16,
           'spark',
         );
+        if (attacker.chassisId === 'weird-guy-mech') {
+          this.spawnBurst(impactX, impactY, '#FACC15', 10, 'droplet');
+        }
+        this.checkLavaRageTrigger(defender, prevDefHp);
         this.spawnCallout(
           traitEval.outcome === 'weak' && traitEval.callout
             ? traitEval.callout
@@ -1551,6 +1625,15 @@ export class MatchEngine {
     }
     baseDmg *= traitEval.multiplier;
 
+    // Weird Guy Mech — Lava & Water Overdrive!
+    // 🔥 Lava Tank: Heavy attacks (Uppercut, Hammer, Super) get +15% Magma bonus; below 40% HP ignites Lava Rage (+15% all hits)!
+    const isWeirdMech = attacker.chassisId === 'weird-guy-mech';
+    const isMagmaHeavy =
+      isWeirdMech && (kind === 'uppercut' || kind === 'hammer' || kind === 'super');
+    const isLavaRage = this.isLavaRageActive(attacker);
+    if (isMagmaHeavy) baseDmg *= 1.15;
+    if (isLavaRage) baseDmg *= 1.15;
+
     // Stale Move Scaling, Hydraulic Overheat & Mix-Up Reward
     const staleLevel = !isCounter && !bypassedBlock ? attacker.currentAttackStale : 0;
     const overheatLevel = !isCounter ? attacker.currentAttackOverheat : 0;
@@ -1580,12 +1663,14 @@ export class MatchEngine {
 
     const finalDmg = Math.max(2, Math.round(baseDmg));
 
+    const prevDefHp = defender.hp;
     defender.hp = Math.max(0, defender.hp - finalDmg);
     defender.hurtFlashMs = kind === 'jab' || (kind === 'flurry' && flurryHitIndex < 3) ? 160 : 280;
     defender.gagTimerMs = kind === 'jab' ? 280 : 520;
     if (traitEval.outcome === 'resist') {
       defender.resistFlashMs = 260;
     }
+    this.checkLavaRageTrigger(defender, prevDefHp);
 
     // Prickly Thorns recoil damage (Cactus-Jack pokes raw jabbers!)
     if (traitEval.recoilDamage && traitEval.recoilDamage > 0) {
@@ -1593,16 +1678,23 @@ export class MatchEngine {
       attacker.hurtFlashMs = 160;
     }
 
-    // Body Hook drains opponent's Hydraulic Pressure (halved if resisted, boosted if weak to Hooks!)
+    // Body Hook (and Weird Guy Mech's Water-Jet Hydro-Sweep!) drains opponent's Hydraulic Pressure
     let pressureDrained = 0;
     if (kind === 'hook') {
       let drainAmt =
-        atkStats.hookPressureDrain + (bypassedBlock ? 8 : 0) + (isCounter ? 6 : 0);
+        atkStats.hookPressureDrain +
+        (isWeirdMech ? 8 : 0) +
+        (bypassedBlock ? 8 : 0) +
+        (isCounter ? 6 : 0);
       if (traitEval.outcome === 'resist') {
         drainAmt = Math.round(drainAmt * 0.5);
       } else if (traitEval.outcome === 'weak') {
         drainAmt += 8;
       }
+      pressureDrained = Math.min(Math.round(defender.pressure), drainAmt);
+      defender.pressure = Math.max(0, defender.pressure - drainAmt);
+    } else if (isWeirdMech && kind === 'sweep') {
+      const drainAmt = 10 + (bypassedBlock ? 4 : 0);
       pressureDrained = Math.min(Math.round(defender.pressure), drainAmt);
       defender.pressure = Math.max(0, defender.pressure - drainAmt);
     }
@@ -1663,6 +1755,13 @@ export class MatchEngine {
       kind === 'jab' ? 10 : kind === 'hammer' ? 22 : kind === 'hook' ? 18 : 16,
       'droplet',
     );
+    if (isMagmaHeavy || isLavaRage) {
+      this.spawnBurst(impactX, impactY, '#F97316', isMagmaHeavy ? 14 : 8, 'spark');
+      this.spawnBurst(impactX, impactY, '#FACC15', isMagmaHeavy ? 8 : 5, 'droplet');
+    } else if (isWeirdMech && (kind === 'hook' || kind === 'sweep')) {
+      this.spawnBurst(impactX, impactY, '#22D3EE', 14, 'droplet');
+      this.spawnBurst(impactX, impactY, '#67E8F9', 8, 'spark');
+    }
     this.spawnBurst(
       impactX,
       impactY,
@@ -1931,8 +2030,11 @@ export class MatchEngine {
           ? traitEval.callout
           : isCounter
             ? 'COUNTER SWEEP!'
-            : 'HYDRO-SWEEP!';
+            : isWeirdMech
+              ? '💧 WATER SWEEP!'
+              : 'HYDRO-SWEEP!';
       const subParts = [`-${finalDmg} HP`];
+      if (pressureDrained > 0) subParts.push(`-${pressureDrained} PSI`);
       if (bypassedBlock) subParts.push('BLOCK BYPASSED!');
       if (traitEval.outcome === 'weak') subParts.push('WEAKNESS!');
       if (isMixup) subParts.push('MIX-UP +10%!');
@@ -1942,8 +2044,8 @@ export class MatchEngine {
         subParts.join(' • '),
         impactX,
         215,
-        bypassedBlock || traitEval.outcome === 'weak' ? '#F9A8D4' : '#FBCFE8',
-        '#831843',
+        isWeirdMech ? '#67E8F9' : bypassedBlock || traitEval.outcome === 'weak' ? '#F9A8D4' : '#FBCFE8',
+        isWeirdMech ? '#0E7490' : '#831843',
         bypassedBlock || traitEval.outcome === 'weak' ? 1.18 : 1.04,
       );
     } else if (kind === 'hammer') {
@@ -1955,9 +2057,12 @@ export class MatchEngine {
         ? 'COUNTER SLAM!'
         : traitEval.outcome === 'weak' && traitEval.callout
           ? traitEval.callout
-          : 'HAMMER SLAM!';
+          : isMagmaHeavy
+            ? '🔥 LAVA SLAM!'
+            : 'HAMMER SLAM!';
       const subParts = [`-${finalDmg} HP`];
       if (traitEval.outcome === 'weak') subParts.push('WEAKNESS!');
+      else if (isMagmaHeavy) subParts.push('LAVA +15%!');
       else if (isMixup) subParts.push('MIX-UP +10%!');
       else if (staleLevel >= 2) subParts.push('STALE');
       else subParts.push('HAMMER!');
@@ -1966,9 +2071,9 @@ export class MatchEngine {
         subParts.join(' • '),
         impactX,
         198,
-        traitEval.outcome === 'weak' ? '#FEF08A' : '#E9D5FF',
-        '#4C1D95',
-        traitEval.outcome === 'weak' ? 1.22 : 1.14,
+        isMagmaHeavy ? '#FED7AA' : traitEval.outcome === 'weak' ? '#FEF08A' : '#E9D5FF',
+        isMagmaHeavy ? '#9A3412' : '#4C1D95',
+        traitEval.outcome === 'weak' || isMagmaHeavy ? 1.22 : 1.14,
       );
     } else if (kind === 'hook') {
       sound.playHookHit(bypassedBlock);

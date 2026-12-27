@@ -1632,31 +1632,65 @@ function drawTorsoChassis(
     ctx.fillStyle = Math.sin(timeMs * 0.02) > 0 ? '#FEF08A' : '#EF4444';
     ctx.fillRect(-14, -24, 28, 4);
   } else if (f.chassisId === 'weird-guy-mech') {
-    // Vol. #11 Ultra-Future Mech tribute: dual Lava (orange) & Water (cyan) shoulder pods + blinking LED panel!
+    // Vol. #11 Ultra-Future Mech tribute: animated dual Lava (orange) & Water (cyan) shoulder pods + blinking LED panel!
+    const lavaRage = f.hp > 0 && f.hp <= f.maxHp * 0.4;
+    const lavaPulse = 0.5 + 0.5 * Math.sin(timeMs * (lavaRage ? 0.018 : 0.007));
+    const waterPulse = 0.5 + 0.5 * Math.cos(timeMs * 0.008);
+
+    // Left shoulder pod: 🔥 LAVA TANK
+    if (lavaRage) {
+      ctx.save();
+      ctx.fillStyle = `rgba(249, 115, 22, ${(0.28 + lavaPulse * 0.28).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(-36, -75, 16 + lavaPulse * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.fillStyle = '#1E293B';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.4;
     roundRect(ctx, -44, -88, 16, 26, 4);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#F97316';
+    ctx.fillStyle = lavaRage ? '#EF4444' : '#F97316';
     roundRect(ctx, -41, -83, 10, 16, 2);
     ctx.fill();
+    // Rising molten lava glow & bubbles
+    ctx.fillStyle = '#FACC15';
+    const lavaBub1 = -69 - ((timeMs * 0.014) % 12);
+    const lavaBub2 = -69 - (((timeMs * 0.014) + 6) % 12);
+    ctx.beginPath();
+    ctx.arc(-38, lavaBub1, lavaRage ? 2.2 : 1.6, 0, Math.PI * 2);
+    ctx.arc(-34, lavaBub2, 1.4, 0, Math.PI * 2);
+    ctx.fill();
 
+    // Right shoulder pod: 💧 WATER TANK
     ctx.fillStyle = '#1E293B';
     roundRect(ctx, 28, -88, 16, 26, 4);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#22D3EE';
+    ctx.fillStyle = '#0EA5E9';
     roundRect(ctx, 31, -83, 10, 16, 2);
+    ctx.fill();
+    ctx.fillStyle = '#67E8F9';
+    const waterLevel = Math.round(6 + waterPulse * 3);
+    roundRect(ctx, 31, -67 - waterLevel, 10, waterLevel, 2);
+    ctx.fill();
+    // Rising cool water bubbles
+    ctx.fillStyle = '#E0F2FE';
+    const watBub1 = -69 - ((timeMs * 0.012) % 12);
+    const watBub2 = -69 - (((timeMs * 0.012) + 5) % 12);
+    ctx.beginPath();
+    ctx.arc(34, watBub1, 1.5, 0, Math.PI * 2);
+    ctx.arc(38, watBub2, 1.3, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#F8FAFC';
     roundRect(ctx, -22, -28, 44, 12, 3);
     ctx.fill();
     ctx.stroke();
-    const blink = Math.floor(timeMs / 240) % 3;
-    const leds = ['#EF4444', '#22D3EE', '#22C55E'];
+    const blink = Math.floor(timeMs / (lavaRage ? 120 : 240)) % 3;
+    const leds = lavaRage ? ['#EF4444', '#F97316', '#FACC15'] : ['#EF4444', '#22D3EE', '#22C55E'];
     for (let i = 0; i < 3; i++) {
       ctx.fillStyle = leds[i];
       ctx.globalAlpha = blink === i ? 1 : 0.45;
@@ -2803,8 +2837,11 @@ function drawInterchangeableHead(
 
     case 'weird-guy-mech': {
       // The Weird Guy (from weird-guy-comics) piloting inside a clear glass hydraulic mech cockpit!
+      const isLavaRage =
+        f.chassisId === 'weird-guy-mech' && f.hp > 0 && f.hp <= f.maxHp * 0.4;
       const isRaging =
         isPopped ||
+        isLavaRage ||
         f.action === 'taunt' ||
         f.action === 'uppercut_windup' ||
         f.action === 'hammer_windup' ||
@@ -2836,9 +2873,11 @@ function drawInterchangeableHead(
       ctx.fill();
       ctx.stroke();
 
-      // Translucent pale-blue glass dome backdrop
+      // Translucent glass dome backdrop (glows warm lava-orange during Lava Rage!)
       if (!isPopped) {
-        ctx.fillStyle = 'rgba(224, 242, 254, 0.56)';
+        ctx.fillStyle = isLavaRage
+          ? 'rgba(254, 215, 170, 0.68)'
+          : 'rgba(224, 242, 254, 0.56)';
         ctx.beginPath();
         ctx.arc(1, -34, 30, 0, Math.PI * 2);
         ctx.fill();

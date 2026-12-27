@@ -948,24 +948,24 @@ export const BOT_ROSTER: Record<BotId, BotProfile> = {
     homeArena: 'hydro-lab',
     weightLabel: 'PILOTED LAVA/WATER MECH BOSS',
     headGagLabel: 'Glass Canopy Pop & Giant-Head Rage',
-    bio: 'The Weird Guy himself crammed inside a heavy dual-tank Lava & Water hydraulic mech! Thick mech armor shrugs off raw Jabs & Uppercuts—rattle his cockpit with Body Hooks, Hammers & Counters!',
-    introQuote: 'HEY! I AM NOT WEIRD! And this hydraulic mech does NOT make sense—GET READY!!',
+    bio: 'The Weird Guy himself crammed inside a dual-tank Lava & Water hydraulic mech! Water cools his pistons and drains extra PSI on Hooks & Sweeps, while Lava supercharges heavy hits and ignites Lava Rage below 40% HP!',
+    introQuote: 'HEY! I AM NOT WEIRD! And this Lava & Water mech does NOT make sense—GET READY!!',
     betweenRoundQuotes: [
       'HOW MANY TIMES DO I HAVE TO TELL YOU—STOP INTERRUPTING MY PUNCHES!!',
       'Whaaat?! Who put lava and water in these pistons?! Wait... WHERE IS THE NARRATOR?!',
     ],
     cornerTip:
-      'Weird Guy Mech has 175 HP and shrugs off raw Jabs & Uppercuts (-48%)! Rattle his glass cockpit with low Body Hooks (+22% + extra PSI drain), Overhead Hammer Slams (+25%), or Perfect-Dodge Counters (+30%)!',
+      'Weird Guy Mech’s 🔥 Lava tank supercharges heavy hits & ignites Lava Rage below 40% HP (+15% dmg & faster windups), while his 💧 Water tank cools Overheat & drains extra PSI on Hooks/Sweeps! Watch out at low HP and counter him with Hooks, Hammers, or Perfect Dodges!',
     victoryQuote: 'HA HA HAHA HA! TOLD YOU I AM NOT WEIRD! Now somebody fix my cockpit!!',
     trait: {
       id: 'mech-overdrive',
-      name: 'Comic Mech Armor',
-      strongAgainst: 'Raw Jabs & Uppercuts',
+      name: '🔥💧 Lava & Water Overdrive',
+      strongAgainst: 'Raw Jabs, Uppercuts & Overheat',
       weakAgainst: 'Hooks, Hammers & Counters',
       resistCallout: 'NOT WEIRD!',
       weakCallout: 'COCKPIT RATTLED!',
       description:
-        'Heavy boss mech armor cuts raw Jabs & Uppercuts by 48%, but Body Hooks (+22% + PSI drain), Hammer Slams (+25%) & Counters (+30%) rattle Weird Guy inside!',
+        '🔥 Lava boosts Heavies +15% & ignites Lava Rage (<40% HP: +15% dmg, +10% speed). 💧 Water cools Overheat & drains extra PSI on Hooks/Sweeps! Armor cuts raw Jabs/Uppers (-48%).',
     },
     palette: {
       primary: '#475569',

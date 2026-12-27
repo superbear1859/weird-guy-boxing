@@ -748,9 +748,9 @@ export class PunchOutAI {
           return [
             { kind: 'dodge', durationMs: 250 },
             { kind: 'wait', durationMs: s(120) },
-            { kind: 'jab', durationMs: 100 },
-            { kind: 'wait', durationMs: s(130) },
-            { kind: 'jab', durationMs: 100 },
+            { kind: 'cross', durationMs: 105 },
+            { kind: 'wait', durationMs: s(140) },
+            { kind: 'sweep', durationMs: 115 },
             { kind: 'wait', durationMs: s(170) },
             { kind: 'uppercut', durationMs: 110 },
             { kind: 'wait', durationMs: s(460) },
@@ -759,6 +759,8 @@ export class PunchOutAI {
         return [
           { kind: 'wait', durationMs: s(220) },
           { kind: 'hook', durationMs: 110 },
+          { kind: 'wait', durationMs: s(160) },
+          { kind: 'sweep', durationMs: 115 },
           { kind: 'wait', durationMs: s(170) },
           { kind: 'hammer', durationMs: 115 },
           { kind: 'wait', durationMs: s(480) },
