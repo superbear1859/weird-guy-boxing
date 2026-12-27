@@ -69,6 +69,7 @@ body.in-fight-lock {
 }
 
 .topbar {
+  container: topbar / inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -82,14 +83,16 @@ body.in-fight-lock {
 }
 
 .brand-mini {
+  flex: 1 1 170px;
   display: flex;
   align-items: baseline;
   gap: 10px;
-  min-width: 0;
-  overflow: hidden;
+  min-inline-size: 0;
+  overflow: clip;
 }
 
 .brand-mini-title {
+  flex-shrink: 0;
   font-family: 'Bungee', sans-serif;
   font-size: 0.98rem;
   letter-spacing: 0.04em;
@@ -98,6 +101,7 @@ body.in-fight-lock {
 }
 
 .brand-mini-tag {
+  min-inline-size: 0;
   font-family: 'Chakra Petch', sans-serif;
   font-weight: 700;
   font-size: 0.74rem;
@@ -109,12 +113,19 @@ body.in-fight-lock {
   text-overflow: ellipsis;
 }
 
+@container topbar (inline-size < 920px) {
+  .brand-mini-tag {
+    display: none;
+  }
+}
+
 .topbar-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  max-inline-size: 100%;
 }
 
 .topbar-actions .btn-sm {
@@ -323,6 +334,9 @@ body.in-fight-lock {
 }
 
 .online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
   font-family: 'Chakra Petch', sans-serif;
   font-weight: 700;
   font-size: 0.72rem;
@@ -334,6 +348,13 @@ body.in-fight-lock {
   background: #ccfbf1;
   color: #115e59;
   white-space: nowrap;
+}
+
+.online-pill-ping {
+  display: inline-block;
+  inline-size: 6.7ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
 .online-pill.warn {
@@ -1392,12 +1413,21 @@ body.in-fight-lock {
   flex-shrink: 0;
 }
 
+.stage-shell.portrait-mode .brand-mini {
+  flex: 1 1 auto;
+}
+
 .stage-shell.portrait-mode .brand-mini-tag {
   display: none;
 }
 
 .stage-shell.portrait-mode .brand-mini-title {
   font-size: clamp(0.74rem, 3.5vw, 0.94rem);
+}
+
+.stage-shell.portrait-mode .online-pill {
+  font-size: 0.66rem;
+  padding: 3px 8px;
 }
 
 .stage-shell.portrait-mode .topbar-actions .btn-sm {
@@ -1523,12 +1553,21 @@ body.in-fight-lock {
   flex-shrink: 0;
 }
 
+.stage-shell.compact-landscape .brand-mini {
+  flex: 1 1 auto;
+}
+
 .stage-shell.compact-landscape .brand-mini-tag {
   display: none;
 }
 
 .stage-shell.compact-landscape .brand-mini-title {
   font-size: 0.82rem;
+}
+
+.stage-shell.compact-landscape .online-pill {
+  font-size: 0.66rem;
+  padding: 3px 8px;
 }
 
 .stage-shell.compact-landscape .topbar-actions .btn-sm {

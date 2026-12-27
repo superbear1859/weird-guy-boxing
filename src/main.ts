@@ -654,12 +654,28 @@ class WeirdGuyBoxingApp {
       this.onlinePill.style.display = 'none';
       return;
     }
-    this.onlinePill.style.display = 'inline-block';
+    this.onlinePill.style.display = 'inline-flex';
     this.onlinePill.className = 'online-pill';
     if (this.net.status === 'connected') {
       const roleTag = this.net.role === 'host' ? 'HOST' : 'GUEST';
-      const pingTag = this.net.pingMs !== null ? ` • ${this.net.pingMs}ms` : '';
-      this.onlinePill.textContent = `🌐 ${this.net.roomCode} (${roleTag})${pingTag}`;
+      const pingText =
+        this.net.pingMs === null
+          ? '--ms'
+          : this.net.pingMs > 999
+            ? '999+ms'
+            : `${this.net.pingMs}ms`;
+      let metaEl = this.onlinePill.querySelector('.online-pill-meta') as HTMLSpanElement | null;
+      let pingEl = this.onlinePill.querySelector('.online-pill-ping') as HTMLSpanElement | null;
+      if (!metaEl || !pingEl) {
+        this.onlinePill.textContent = '';
+        metaEl = document.createElement('span');
+        metaEl.className = 'online-pill-meta';
+        pingEl = document.createElement('span');
+        pingEl.className = 'online-pill-ping';
+        this.onlinePill.append(metaEl, pingEl);
+      }
+      metaEl.textContent = `🌐 ${this.net.roomCode} (${roleTag}) •`;
+      pingEl.textContent = pingText;
     } else if (this.net.status === 'waiting' || this.net.status === 'creating' || this.net.status === 'joining') {
       this.onlinePill.classList.add('warn');
       this.onlinePill.textContent = this.net.roomCode
