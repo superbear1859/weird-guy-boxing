@@ -203,6 +203,8 @@ export interface FighterState {
 
   dodgeCooldownMs: number;
   perfectDodgeTimerMs: number;
+  nextAttackUndodgeable: boolean;
+  currentAttackUndodgeable: boolean;
   counterWindowMs: number;
   comboCount: number;
   comboDecayMs: number;

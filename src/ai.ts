@@ -96,7 +96,9 @@ export class PunchOutAI {
           this.currentStep = null;
           return input;
         }
-        const dodgeChance = this.getDodgeChance(me.chassisId, diff, isSuperOrHammer);
+        const dodgeChance = opp.currentAttackUndodgeable
+          ? 0
+          : this.getDodgeChance(me.chassisId, diff, isSuperOrHammer);
         if (Math.random() < dodgeChance) {
           input.dodgePressed = true;
           this.reactionCooldownMs = 480 / intensity;
@@ -117,7 +119,9 @@ export class PunchOutAI {
         }
         this.reactionCooldownMs = 360;
       } else if (oppHookingOrCross && opp.actionTimerMs > 95) {
-        const dodgeChance = this.getDodgeChance(me.chassisId, diff, false) * 0.85;
+        const dodgeChance = opp.currentAttackUndodgeable
+          ? 0
+          : this.getDodgeChance(me.chassisId, diff, false) * 0.85;
         if (Math.random() < dodgeChance) {
           input.dodgePressed = true;
           this.reactionCooldownMs = 480 / intensity;

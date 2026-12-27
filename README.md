@@ -32,6 +32,7 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
   6. **Overhead Hammer Slam**: Two-fisted **armor-piercing** smash that breaks right through bot resistances and crushes Block.
   7. **3-Hit Piston Flurry**: Automatically triggers when you press **Jab** immediately after a **Perfect Dodge**!
   8. **Hydro-Super**: At 100% Hydraulic Pressure, press Uppercut to unleash an instant Head-Pop super strike.
+- **Perfect Dodge Lock-On**: Landing a **Perfect Dodge** guarantees your **next attack cannot be dodged** by your opponent—even slow heavy strikes like Uppercuts, Hammer Slams, and Hydro-Supers punch straight through enemy dodges!
 - **Strict Blue vs Orange Corners**: The bot on the **left** always fights in **Cobalt Blue** (chassis, gloves, hydraulic tubes, handheld controller, ring corner post, HUD, and scoreboard) and the bot on the **right** always fights in **Vibrant Orange**.
 - **1P Arcade Circuit (3 Levels • 15 Bouts)**: Climb all 15 bouts (5 per Arena Level) or click any bout on the Circuit Ladder—switching fighters preserves your level progress.
 - **2P Local Versus**: All 16 fighters, all 16 swappable heads/cockpits, and all 3 arena venues unlocked right away on a shared keyboard.

@@ -814,7 +814,7 @@ class WeirdGuyBoxingApp {
           </div>
           <div class="help-box">
             <h3>⚡ Tactical Counters (Rock-Paper-Pistons!)</h3>
-            <div><strong>Piston Cross</strong> breaks slow windups (Uppercuts, Hammers, Sweeps) for <strong>INTERRUPT!</strong> bonus damage. <strong>Hydro-Sweep</strong> punishes dodging bots (<strong>DODGE CATCH!</strong>), while <strong>Block</strong> stops Sweeps cleanly. <strong>Body Hook</strong> bypasses high Block &amp; drains PSI. <strong>Hammer Slam</strong> shatters heavy armor!</div>
+            <div>A <strong>Perfect Dodge</strong> makes your <strong>next attack completely UNDODGEABLE</strong> (and pressing Jab triggers a <strong>3-Hit Flurry</strong>!). <strong>Piston Cross</strong> interrupts slow windups for 1.5x. <strong>Hydro-Sweep</strong> catches Dodges. <strong>Body Hook</strong> bypasses Block &amp; drains PSI. <strong>Hammer Slam</strong> shatters heavy armor!</div>
           </div>
           <div class="help-box">
             <h3>🏆 16 Bots • 3 Arena Levels • Blue vs Orange</h3>

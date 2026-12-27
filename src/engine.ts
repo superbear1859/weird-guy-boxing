@@ -69,6 +69,8 @@ function createFighter(
     flurryStep: 0,
     dodgeCooldownMs: 0,
     perfectDodgeTimerMs: 0,
+    nextAttackUndodgeable: false,
+    currentAttackUndodgeable: false,
     counterWindowMs: 0,
     comboCount: 0,
     comboDecayMs: 0,
@@ -456,6 +458,8 @@ export class MatchEngine {
       f.headSpringVel = 0;
       f.counterWindowMs = 0;
       f.perfectDodgeTimerMs = 0;
+      f.nextAttackUndodgeable = false;
+      f.currentAttackUndodgeable = false;
       f.comboCount = 0;
       if (s.suddenDeath) {
         f.pressure = Math.max(f.pressure, 65);
@@ -694,12 +698,18 @@ export class MatchEngine {
     }
   }
 
+  private consumeUndodgeableForAttack(f: FighterState): void {
+    f.currentAttackUndodgeable = f.nextAttackUndodgeable;
+    f.nextAttackUndodgeable = false;
+  }
+
   private startDodge(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
     f.action = 'dodge';
     f.actionTimerMs = 0;
     f.actionDurationMs = stats.dodgeMs;
     f.actionHitApplied = false;
+    f.currentAttackUndodgeable = false;
     f.fluidPulse = 1;
     sound.playHydraulicHiss('light');
     this.spawnPuff(f.side === 0 ? 335 : 625, 360, CORNER_PALETTES[f.side].fluidGlow);
@@ -707,6 +717,7 @@ export class MatchEngine {
 
   private startJab(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
+    this.consumeUndodgeableForAttack(f);
     f.action = 'jab_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = stats.jabWindupMs;
@@ -720,6 +731,7 @@ export class MatchEngine {
 
   private startBodyHook(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
+    this.consumeUndodgeableForAttack(f);
     f.action = 'hook_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = stats.hookWindupMs;
@@ -734,6 +746,7 @@ export class MatchEngine {
   private startPistonCross(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
     const windup = Math.max(175, Math.round(stats.jabWindupMs * 1.18));
+    this.consumeUndodgeableForAttack(f);
     f.action = 'cross_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -748,6 +761,7 @@ export class MatchEngine {
   private startHydroSweep(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
     const windup = Math.max(255, Math.round(stats.hookWindupMs * 1.15));
+    this.consumeUndodgeableForAttack(f);
     f.action = 'sweep_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -761,6 +775,7 @@ export class MatchEngine {
 
   private startUppercut(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
+    this.consumeUndodgeableForAttack(f);
     f.action = 'uppercut_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = stats.uppercutWindupMs;
@@ -774,6 +789,7 @@ export class MatchEngine {
 
   private startHammerSlam(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
+    this.consumeUndodgeableForAttack(f);
     f.action = 'hammer_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = stats.hammerWindupMs;
@@ -786,6 +802,8 @@ export class MatchEngine {
   }
 
   private startPistonFlurry(f: FighterState): void {
+    this.consumeUndodgeableForAttack(f);
+    f.currentAttackUndodgeable = true;
     f.perfectDodgeTimerMs = 0;
     f.action = 'flurry_windup';
     f.actionTimerMs = 0;
@@ -806,7 +824,7 @@ export class MatchEngine {
     );
     this.spawnCallout(
       'PISTON FLURRY!',
-      '3-HIT COUNTER!',
+      'UNDODGEABLE 3-HIT!',
       f.side === 0 ? 345 : 615,
       195,
       '#7DD3FC',
@@ -816,6 +834,7 @@ export class MatchEngine {
   }
 
   private startSuperUppercut(f: FighterState): void {
+    this.consumeUndodgeableForAttack(f);
     f.pressure = 0;
     f.action = 'super_windup';
     f.actionTimerMs = 0;
@@ -828,7 +847,7 @@ export class MatchEngine {
     sound.playTelegraphKind('super');
     this.spawnCallout(
       'HYDRO-SUPER!',
-      undefined,
+      f.currentAttackUndodgeable ? 'UNDODGEABLE!' : undefined,
       f.side === 0 ? 340 : 620,
       195,
       '#FEF08A',
@@ -853,6 +872,7 @@ export class MatchEngine {
         f.action = 'jab_recover';
         f.actionTimerMs = 0;
         f.actionDurationMs = stats.jabRecoverMs;
+        f.currentAttackUndodgeable = false;
         break;
       case 'hook_windup':
         f.action = 'hook_active';
@@ -865,6 +885,7 @@ export class MatchEngine {
         f.action = 'hook_recover';
         f.actionTimerMs = 0;
         f.actionDurationMs = stats.hookRecoverMs;
+        f.currentAttackUndodgeable = false;
         break;
       case 'cross_windup':
         f.action = 'cross_active';
@@ -877,6 +898,7 @@ export class MatchEngine {
         f.action = 'cross_recover';
         f.actionTimerMs = 0;
         f.actionDurationMs = 220;
+        f.currentAttackUndodgeable = false;
         break;
       case 'sweep_windup':
         f.action = 'sweep_active';
@@ -889,6 +911,7 @@ export class MatchEngine {
         f.action = 'sweep_recover';
         f.actionTimerMs = 0;
         f.actionDurationMs = 255;
+        f.currentAttackUndodgeable = false;
         break;
       case 'uppercut_windup':
         f.action = 'uppercut_active';
@@ -901,6 +924,7 @@ export class MatchEngine {
         f.action = 'uppercut_recover';
         f.actionTimerMs = 0;
         f.actionDurationMs = stats.uppercutRecoverMs;
+        f.currentAttackUndodgeable = false;
         break;
       case 'hammer_windup':
         f.action = 'hammer_active';
@@ -913,6 +937,7 @@ export class MatchEngine {
         f.action = 'hammer_recover';
         f.actionTimerMs = 0;
         f.actionDurationMs = stats.hammerRecoverMs;
+        f.currentAttackUndodgeable = false;
         break;
       case 'flurry_windup':
         f.action = 'flurry_active';
@@ -927,6 +952,7 @@ export class MatchEngine {
         f.actionTimerMs = 0;
         f.actionDurationMs = 210;
         f.flurryStep = 0;
+        f.currentAttackUndodgeable = false;
         break;
       case 'super_windup':
         f.action = 'super_active';
@@ -939,6 +965,7 @@ export class MatchEngine {
         f.action = 'super_recover';
         f.actionTimerMs = 0;
         f.actionDurationMs = 430;
+        f.currentAttackUndodgeable = false;
         break;
       case 'dodge':
         f.action = 'idle';
@@ -961,6 +988,7 @@ export class MatchEngine {
         f.actionDurationMs = 0;
         f.flurryStep = 0;
         f.flurryHitsApplied = 0;
+        f.currentAttackUndodgeable = false;
         break;
       default:
         break;
@@ -1001,11 +1029,14 @@ export class MatchEngine {
                   ? 280
                   : 255;
 
-    // 1. Check DODGE! (Hydro-Sweep CATCHES dodges instead of whiffing!)
+    // 1. Check DODGE! (Hydro-Sweep AND post-Perfect-Dodge attacks CANNOT be dodged!)
     let caughtDodge = false;
+    let undodgeableStrike = false;
     if (defender.action === 'dodge') {
       if (kind === 'sweep') {
         caughtDodge = true;
+      } else if (attacker.currentAttackUndodgeable) {
+        undodgeableStrike = true;
       } else {
         defBout.dodges += 1;
         const isPerfect = defender.actionTimerMs <= defStats.perfectWindowMs;
@@ -1022,6 +1053,7 @@ export class MatchEngine {
 
         if (isPerfect) {
           defender.perfectDodgeTimerMs = 640;
+          defender.nextAttackUndodgeable = true;
           defender.dodgeCooldownMs = 0;
           const dodgePsi =
             kind === 'hammer'
@@ -1040,7 +1072,7 @@ export class MatchEngine {
           this.spawnBurst(impactX, impactY - 25, '#38BDF8', 14, 'star');
           this.spawnCallout(
             'PERFECT DODGE!',
-            defender.isAi ? 'COUNTER OPEN!' : 'JAB = 3-HIT FLURRY!',
+            defender.isAi ? 'NEXT HIT UNDODGEABLE!' : 'NEXT HIT UNDODGEABLE • JAB=FLURRY!',
             defender.side === 0 ? 330 : 630,
             205,
             '#7DD3FC',
@@ -1138,6 +1170,7 @@ export class MatchEngine {
           (kind === 'super' ? 560 : kind === 'hammer' ? 480 : 410) +
           (traitEval.outcome === 'weak' ? 140 : 0);
         defender.counterWindowMs = kind === 'hammer' ? 600 : 540;
+        defender.currentAttackUndodgeable = false;
         defender.hurtFlashMs = 240;
         if (kind !== 'super') this.addPressure(attacker, 14);
         s.hitStopMs = kind === 'hammer' ? 105 : 95;
@@ -1177,7 +1210,7 @@ export class MatchEngine {
       }
     }
 
-    // 3. Clean Hit! Check Interrupt (Piston Cross), Dodge-Catch (Hydro-Sweep), Counter, & Bot Trait!
+    // 3. Clean Hit! Check Interrupt (Piston Cross), Dodge-Catch (Hydro-Sweep), Undodgeable Lock-On, Counter, & Bot Trait!
     const defenderInWindup =
       defender.action === 'jab_windup' ||
       defender.action === 'hook_windup' ||
@@ -1191,6 +1224,7 @@ export class MatchEngine {
     const isCounter =
       interrupted ||
       caughtDodge ||
+      undodgeableStrike ||
       kind === 'flurry' ||
       attacker.perfectDodgeTimerMs > 0 ||
       defender.counterWindowMs > 0 ||
@@ -1410,12 +1444,13 @@ export class MatchEngine {
     // Standard hitstun & specialty feedback
     defender.action = 'hitstun';
     defender.actionTimerMs = 0;
+    defender.currentAttackUndodgeable = false;
     defender.actionDurationMs =
       traitEval.outcome === 'resist'
         ? 145
         : interrupted
           ? 340
-          : caughtDodge
+          : caughtDodge || undodgeableStrike
             ? 330
             : kind === 'hammer'
               ? 400
@@ -1443,11 +1478,24 @@ export class MatchEngine {
     defender.headSpringVel =
       kind === 'hammer'
         ? 0.014
-        : kind === 'uppercut' || interrupted || caughtDodge
+        : kind === 'uppercut' || interrupted || caughtDodge || undodgeableStrike
           ? 0.011
           : kind === 'flurry' && flurryHitIndex === 3
             ? 0.011
             : 0.006;
+
+    if (undodgeableStrike) {
+      this.spawnBurst(impactX, impactY - 10, '#38BDF8', 14, 'star');
+      this.spawnCallout(
+        'UNDODGEABLE!',
+        'LOCKED ON FROM PERFECT DODGE!',
+        impactX,
+        172,
+        '#7DD3FC',
+        '#0C4A6E',
+        1.02,
+      );
+    }
 
     if (traitEval.outcome === 'resist') {
       if (kind === 'hook') {
@@ -1762,6 +1810,8 @@ export class MatchEngine {
       f.flurryStep = 0;
       f.counterWindowMs = 0;
       f.perfectDodgeTimerMs = 0;
+      f.nextAttackUndodgeable = false;
+      f.currentAttackUndodgeable = false;
     }
 
     s.phase = 'fighting';

@@ -953,8 +953,8 @@ function drawFighterOnRing(
     ctx.restore();
   }
 
-  // Glowing cyan Piston-Flurry-Ready indicator right after a Perfect Dodge!
-  if (f.perfectDodgeTimerMs > 0 && !f.isAi) {
+  // Glowing cyan Lock-On / Piston-Flurry-Ready indicator after a Perfect Dodge!
+  if (f.perfectDodgeTimerMs > 0 || f.nextAttackUndodgeable || f.currentAttackUndodgeable) {
     const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.032);
     ctx.save();
     ctx.globalAlpha = 0.55 + pulse * 0.35;
@@ -963,6 +963,18 @@ function drawFighterOnRing(
     ctx.beginPath();
     ctx.ellipse(f.waistLean * 18 * facing, -98, 56 + pulse * 6, 76 + pulse * 6, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    if (f.nextAttackUndodgeable && !f.isAi) {
+      ctx.globalAlpha = 0.95;
+      ctx.font = '700 10px "Chakra Petch", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#0C4A6E';
+      ctx.strokeText('UNDODGEABLE READY!', f.waistLean * 18 * facing, -182);
+      ctx.fillStyle = '#7DD3FC';
+      ctx.fillText('UNDODGEABLE READY!', f.waistLean * 18 * facing, -182);
+    }
     ctx.restore();
   }
 
@@ -1007,6 +1019,8 @@ export function drawBotPreview(
     flurryStep: 0,
     dodgeCooldownMs: 0,
     perfectDodgeTimerMs: 0,
+    nextAttackUndodgeable: false,
+    currentAttackUndodgeable: false,
     counterWindowMs: 0,
     comboCount: 0,
     comboDecayMs: 0,
