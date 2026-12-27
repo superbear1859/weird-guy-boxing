@@ -186,18 +186,19 @@ body.in-fight-lock {
 
 .title-panel {
   width: min(560px, 95%);
+  padding: 16px 20px;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   background: linear-gradient(180deg, #fffdf7 0%, #f5ebd7 100%);
 }
 
 .title-kicker {
   font-family: 'Chakra Petch', sans-serif;
   font-weight: 700;
-  font-size: 0.82rem;
-  letter-spacing: 0.14em;
+  font-size: 0.8rem;
+  letter-spacing: 0.13em;
   text-transform: uppercase;
   color: var(--blue-dark);
 }
@@ -205,8 +206,8 @@ body.in-fight-lock {
 .hero-title {
   margin: 0;
   font-family: 'Bungee', sans-serif;
-  font-size: clamp(1.6rem, 1.1rem + 3.2vw, 2.85rem);
-  line-height: 1.04;
+  font-size: clamp(1.55rem, 1.05rem + 3vw, 2.7rem);
+  line-height: 1.02;
   letter-spacing: 0.03em;
   color: var(--ink);
   text-shadow: 0 4px 0 #f59e0b;
@@ -215,8 +216,8 @@ body.in-fight-lock {
 
 .hero-sub {
   margin: 0;
-  font-size: 0.94rem;
-  line-height: 1.45;
+  font-size: 0.9rem;
+  line-height: 1.38;
   color: #334155;
   font-weight: 600;
   text-wrap: pretty;
@@ -225,8 +226,13 @@ body.in-fight-lock {
 .cta-stack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 4px;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.title-panel .cta-stack .btn:not(.btn-sm) {
+  font-size: 0.98rem;
+  padding: 9px 18px;
 }
 
 .cta-row {
@@ -306,6 +312,17 @@ body.in-fight-lock {
 
 .btn-teal:hover:not(:disabled) {
   background: #0f766e;
+}
+
+.btn-purple {
+  background: #7c3aed;
+  color: #ffffff;
+  font-size: 1.05rem;
+  padding: 12px 22px;
+}
+
+.btn-purple:hover:not(:disabled) {
+  background: #6d28d9;
 }
 
 .btn-green {
@@ -1784,6 +1801,7 @@ body.in-fight-lock {
     line-height: 1.38;
   }
   .btn-primary,
+  .btn-purple,
   .btn-orange,
   .btn-teal {
     font-size: 0.88rem;
@@ -2961,4 +2979,171 @@ body.in-fight-lock {
     padding: 36px 14px 0;
   }
 }
+
+/* =====================================================================
+   1P STYLE PRACTICE SELECTOR BAR & BADGES
+   ===================================================================== */
+.smash-room-badge.practice {
+  background: #7c3aed;
+}
+
+.smash-unlocked-pill {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.7rem;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 2px solid #7c3aed;
+  background: #f5f3ff;
+  color: #5b21b6;
+  white-space: nowrap;
+}
+
+.practice-style-chip {
+  background: #ede9fe;
+  color: #4c1d95;
+  border-color: #7c3aed;
+  font-size: 0.54rem;
+  padding: 2px 4px;
+  max-width: 138px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.practice-smash-panel {
+  gap: 5px;
+}
+
+.practice-smash-panel .smash-wing-desc {
+  display: none;
+}
+
+.practice-config-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 2px solid #7c3aed;
+  background: linear-gradient(180deg, #faf5ff 0%, #f3e8ff 100%);
+  flex-shrink: 0;
+}
+
+.practice-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+
+.practice-pill-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.practice-group-lbl {
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.64rem;
+  letter-spacing: 0.04em;
+  color: #4c1d95;
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.practice-pill-btn {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.7rem;
+  line-height: 1.1;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.practice-pill-btn:hover:not(:disabled):not(.selected):not(.selected-skill) {
+  transform: translateY(-1px);
+  background: #f5f3ff;
+}
+
+.practice-pill-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.practice-pill-btn.selected {
+  background: #7c3aed;
+  border-color: var(--ink);
+  color: #ffffff;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.practice-pill-btn.selected:hover:not(:disabled) {
+  background: #6d28d9;
+  color: #ffffff;
+}
+
+.practice-pill-btn.selected-skill {
+  background: var(--orange);
+  border-color: var(--ink);
+  color: #ffffff;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.practice-pill-btn.selected-skill:hover:not(:disabled) {
+  background: #ea580c;
+  color: #ffffff;
+}
+
+.practice-tip-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  color: #1e293b;
+  padding-top: 2px;
+  border-top: 1px dashed rgba(109, 40, 217, 0.3);
+}
+
+.practice-tip-style {
+  color: #3b0764;
+}
+
+.practice-tip-counter {
+  font-weight: 700;
+  color: #9a3412;
+}
+
+.stage-shell.portrait-mode .practice-config-bar,
+.stage-shell.compact-landscape .practice-config-bar {
+  padding: 5px 6px;
+}
+
+.stage-shell.portrait-mode .practice-pill-btn {
+  font-size: 0.66rem;
+  padding: 3px 6px;
+}
+
+.stage-shell.portrait-mode .practice-tip-style {
+  display: none;
+}
+
+.stage-shell.portrait-mode .practice-tip-line {
+  font-size: 0.68rem;
+  border-top: none;
+  padding-top: 0;
+}
+
 

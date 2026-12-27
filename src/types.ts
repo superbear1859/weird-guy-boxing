@@ -24,7 +24,7 @@ export type ArenaId = 'workbench' | 'breakroom' | 'hydro-lab';
 
 export type CircuitTier = 'minor' | 'major' | 'world';
 
-export type GameMode = 'arcade' | 'versus' | 'online';
+export type GameMode = 'arcade' | 'practice' | 'versus' | 'online';
 
 export type ScreenId =
   | 'title'

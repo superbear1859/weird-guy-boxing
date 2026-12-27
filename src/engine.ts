@@ -1,6 +1,7 @@
 import { PunchOutAI } from './ai';
 import { sound } from './audio';
 import { BOT_ROSTER, CORNER_PALETTES } from './roster';
+import type { AiController } from './styleAi';
 import type {
   ArenaId,
   BotId,
@@ -129,7 +130,7 @@ export function createMatch(
     bannerSubtext: 'PRIMING HYDRAULICS...',
     fighters: [
       createFighter(0, p1Chassis, p1Head, false),
-      createFighter(1, p2Chassis, p2Head, mode === 'arcade'),
+      createFighter(1, p2Chassis, p2Head, mode === 'arcade' || mode === 'practice'),
     ],
     particles: [],
     callouts: [],
@@ -483,13 +484,14 @@ function evaluateBotTrait(
 
 export class MatchEngine {
   public state: MatchState;
-  private ai = new PunchOutAI();
+  private ai: AiController;
   private lastCountdownSec = 11;
   public onRoundBreak?: (state: MatchState) => void;
   public onMatchEnd?: (state: MatchState) => void;
 
-  constructor(initialState: MatchState) {
+  constructor(initialState: MatchState, aiController?: AiController) {
     this.state = initialState;
+    this.ai = aiController ?? new PunchOutAI();
     this.ai.reset();
   }
 

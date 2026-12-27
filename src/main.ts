@@ -35,6 +35,15 @@ import {
   setActiveBout,
   unlockBots,
 } from './storage';
+import {
+  createPracticeAi,
+  PRACTICE_SKILL_INFO,
+  PRACTICE_SKILL_ORDER,
+  PRACTICE_STYLE_INFO,
+  PRACTICE_STYLE_ORDER,
+  type PracticeSkillId,
+  type PracticeStyleId,
+} from './styleAi';
 import type {
   ArenaId,
   BotId,
@@ -110,6 +119,8 @@ class WeirdGuyBoxingApp {
   private localActiveSide: 0 | 1 = 0;
   private mobileInspectTab: 'left' | 'right' = 'left';
   private lastBouncedSide: 'left' | 'right' | null = null;
+  private practiceStyle: PracticeStyleId = 'counter';
+  private practiceSkill: PracticeSkillId = 'everyday';
 
   // Online 2P (WebRTC Room Code) state — fully isolated from local 1P/2P modes
   private net: OnlineNetClient;
@@ -530,7 +541,8 @@ class WeirdGuyBoxingApp {
         this.screen === 'fight' &&
         !this.showHelpModal &&
         !e.repeat &&
-        (code === 'Pause' || (this.mode === 'arcade' && code === 'KeyP'))
+        (code === 'Pause' ||
+          ((this.mode === 'arcade' || this.mode === 'practice') && code === 'KeyP'))
       ) {
         this.togglePause();
         return;
@@ -551,7 +563,12 @@ class WeirdGuyBoxingApp {
         }
       }
 
-      if (this.screen === 'select' && this.mode === 'versus' && !this.showHelpModal && !e.repeat) {
+      if (
+        this.screen === 'select' &&
+        (this.mode === 'versus' || this.mode === 'practice') &&
+        !this.showHelpModal &&
+        !e.repeat
+      ) {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
           if (code === 'KeyA') {
@@ -572,7 +589,11 @@ class WeirdGuyBoxingApp {
           }
           if (code === 'Space') {
             e.preventDefault();
-            this.toggleLocalOrOnlineLock(0);
+            if (this.mode === 'practice') {
+              this.startSelectedMode();
+            } else {
+              this.toggleLocalOrOnlineLock(0);
+            }
             return;
           }
           if (code === 'ArrowLeft') {
@@ -597,7 +618,7 @@ class WeirdGuyBoxingApp {
           }
           if (code === 'Enter') {
             e.preventDefault();
-            if (this.p1Ready && this.p2Ready) {
+            if (this.mode === 'practice' || (this.p1Ready && this.p2Ready)) {
               this.startSelectedMode();
             } else {
               this.toggleLocalOrOnlineLock(1);
@@ -620,7 +641,7 @@ class WeirdGuyBoxingApp {
       if (code === 'KeyW') this.p1Queued.uppercut = true;
       if (code === 'KeyQ') this.p1Queued.hammer = true;
 
-      if (this.mode === 'arcade' || this.mode === 'online') {
+      if (this.mode === 'arcade' || this.mode === 'practice' || this.mode === 'online') {
         if (code === 'ArrowLeft') this.p1Queued.dodge = true;
         if (code === 'ArrowRight') this.p1Queued.jab = true;
         if (code === 'KeyZ') this.p1Queued.hook = true;
@@ -1085,10 +1106,15 @@ class WeirdGuyBoxingApp {
     return BOSS_BOT_IDS.includes(id);
   }
 
-  private getAllowedMultiplayerBots(): BotId[] {
-    return this.bossesAllowed
-      ? [...ALL_BOT_IDS]
-      : ALL_BOT_IDS.filter((id) => !this.isBossBot(id));
+  private isBotSelectableInCurrentMode(id: BotId): boolean {
+    if (this.mode === 'practice') {
+      return this.stats.unlockedBots.includes(id);
+    }
+    return this.bossesAllowed || !this.isBossBot(id);
+  }
+
+  private getAllowedSelectBots(): BotId[] {
+    return ALL_BOT_IDS.filter((id) => this.isBotSelectableInCurrentMode(id));
   }
 
   private enforceBossRule(): void {
@@ -1122,7 +1148,7 @@ class WeirdGuyBoxingApp {
   }
 
   private pickBotForSide(side: 0 | 1, id: BotId): void {
-    if (!this.bossesAllowed && this.isBossBot(id)) return;
+    if (!this.isBotSelectableInCurrentMode(id)) return;
     sound.playUiClick();
     this.confirmResetChars = false;
     if (side === 0) {
@@ -1144,7 +1170,8 @@ class WeirdGuyBoxingApp {
   }
 
   private pickRandomBotForSide(side: 0 | 1): void {
-    const allowed = this.getAllowedMultiplayerBots();
+    const allowed = this.getAllowedSelectBots();
+    if (allowed.length === 0) return;
     const current = side === 0 ? this.p1Chassis : this.p2Chassis;
     const pool = allowed.length > 1 ? allowed.filter((id) => id !== current) : allowed;
     const picked = pool[Math.floor(Math.random() * pool.length)];
@@ -1236,7 +1263,7 @@ class WeirdGuyBoxingApp {
         idx = (idx + dy * cols + total) % total;
       }
       const cand = ALL_BOT_IDS[idx];
-      if (this.bossesAllowed || !this.isBossBot(cand)) {
+      if (this.isBotSelectableInCurrentMode(cand)) {
         this.localActiveSide = side;
         this.pickBotForSide(side, cand);
         return;
@@ -1334,6 +1361,23 @@ class WeirdGuyBoxingApp {
       if (this.circuit) {
         this.engine.state.arenaId = this.circuit.bouts[this.circuit.currentBoutIndex].arenaId;
       }
+    } else if (mode === 'practice') {
+      this.p1Ready = false;
+      this.p2Ready = false;
+      this.localActiveSide = 0;
+      const unlocked =
+        this.stats.unlockedBots.length > 0 ? this.stats.unlockedBots : (['robo-boxer'] as BotId[]);
+      if (!unlocked.includes(this.p1Chassis)) {
+        this.p1Chassis = unlocked[0];
+        this.p1Head = unlocked[0];
+      }
+      if (!unlocked.includes(this.p2Chassis)) {
+        const fallbackCpu =
+          unlocked.find((id) => id !== this.p1Chassis) ?? unlocked[0];
+        this.p2Chassis = fallbackCpu;
+        this.p2Head = fallbackCpu;
+      }
+      this.engine.state.arenaId = this.selectedArena;
     } else if (mode === 'online') {
       this.p1Ready = false;
       this.p2Ready = false;
@@ -1422,7 +1466,11 @@ class WeirdGuyBoxingApp {
     this.showHelpModal = false;
     sound.setMusicPaused(false);
     const match = createMatch(this.mode, p1C, p1H, p2C, p2H, arenaId);
-    this.engine = new MatchEngine(match);
+    const aiController =
+      this.mode === 'practice'
+        ? createPracticeAi(this.practiceStyle, this.practiceSkill)
+        : undefined;
+    this.engine = new MatchEngine(match, aiController);
     this.engine.onRoundBreak = () => {
       this.paused = false;
       this.flushHostStateSync();
@@ -1510,7 +1558,7 @@ class WeirdGuyBoxingApp {
     sound.setMusicPaused(false);
     sound.setEventTap(null);
     const res = finishedState.result;
-    if (res) {
+    if (res && this.mode !== 'practice') {
       this.stats.totalHeadPops += res.scores[0] + res.scores[1];
       if (this.mode === 'versus' || this.mode === 'online') {
         this.stats.versusMatches += 1;
@@ -1621,13 +1669,38 @@ class WeirdGuyBoxingApp {
     }
   }
 
+  private getPracticeBadgeText(): string {
+    const style = PRACTICE_STYLE_INFO[this.practiceStyle];
+    if (this.practiceStyle === 'default') {
+      return `${style.emoji} ${style.name}`;
+    }
+    const skill = PRACTICE_SKILL_INFO[this.practiceSkill];
+    return `${style.emoji} ${style.name} • ${skill.emoji} ${skill.name}`;
+  }
+
+  private getPracticeShortBadgeText(): string {
+    const style = PRACTICE_STYLE_INFO[this.practiceStyle];
+    if (this.practiceStyle === 'default') {
+      return `${style.emoji} BOT AI`;
+    }
+    const skill = PRACTICE_SKILL_INFO[this.practiceSkill];
+    return `${style.emoji} ${style.shortName.toUpperCase()} • ${skill.name.toUpperCase()}`;
+  }
+
+  private getPracticeCoachingTip(oppId: BotId): string {
+    const style = PRACTICE_STYLE_INFO[this.practiceStyle];
+    return style.counterTip || BOT_ROSTER[oppId].cornerTip;
+  }
+
   private renderPauseOverlay(): void {
     const s = this.engine.state;
     const p1 = BOT_ROSTER[s.fighters[0].chassisId];
     const p2 = BOT_ROSTER[s.fighters[1].chassisId];
     const secs = Math.ceil(s.roundTimeMs / 1000);
     const roundLabel = s.suddenDeath ? 'SUDDEN DEATH' : `ROUND ${s.round}/${s.maxRounds}`;
-    const pauseShortcut = this.mode === 'arcade' ? 'Esc / P / Space' : 'Esc / Space';
+    const pauseShortcut =
+      this.mode === 'arcade' || this.mode === 'practice' ? 'Esc / P / Space' : 'Esc / Space';
+    const isPractice = this.mode === 'practice';
 
     this.overlay.innerHTML = `
       <div class="panel modal-panel" style="width:min(520px,95%);">
@@ -1645,7 +1718,11 @@ class WeirdGuyBoxingApp {
         </div>
 
         <div class="tip-box">
-          <strong>TIP:</strong> ${p2.name} is 🛡 Strong vs <strong>${p2.trait.strongAgainst}</strong> and ⚡ Weak vs <strong>${p2.trait.weakAgainst}</strong>!
+          ${
+            isPractice
+              ? `<strong>${this.getPracticeBadgeText().toUpperCase()} TIP:</strong> ${this.getPracticeCoachingTip(s.fighters[1].chassisId)}`
+              : `<strong>TIP:</strong> ${p2.name} is 🛡 Strong vs <strong>${p2.trait.strongAgainst}</strong> and ⚡ Weak vs <strong>${p2.trait.weakAgainst}</strong>!`
+          }
         </div>
 
         <div class="cta-stack">
@@ -1653,7 +1730,7 @@ class WeirdGuyBoxingApp {
           <div class="cta-row">
             <button id="btn-pause-restart" class="btn btn-orange btn-sm">↻ Restart Bout</button>
             <button id="btn-pause-help" class="btn btn-amber btn-sm">Controls &amp; 8-Attack Guide</button>
-            <button id="btn-pause-switch" class="btn btn-sm">Switch Fighter</button>
+            <button id="btn-pause-switch" class="btn btn-sm">${isPractice ? 'Switch Style / Fighter' : 'Switch Fighter'}</button>
             <button id="btn-pause-menu" class="btn btn-sm">Main Menu</button>
           </div>
         </div>
@@ -1855,6 +1932,7 @@ class WeirdGuyBoxingApp {
         </p>
         <div class="cta-stack">
           <button id="btn-start-arcade" class="btn btn-primary">1P Arcade Circuit (3 Levels • ${ALL_BOT_IDS.length - 1} Bouts)</button>
+          <button id="btn-start-practice" class="btn btn-purple">🥊 1P Style Practice (Spar vs AI Playstyles)</button>
           <button id="btn-start-versus" class="btn btn-orange">2P Local Versus (All ${ALL_BOT_IDS.length} Fighters &amp; 3 Arenas)</button>
           <button id="btn-start-online" class="btn btn-teal">🌐 Online 2P (Room Code / Invite Link)</button>
           <div class="cta-row">
@@ -1877,6 +1955,9 @@ class WeirdGuyBoxingApp {
 
     document.getElementById('btn-start-arcade')!.addEventListener('click', () => {
       this.openSelect('arcade');
+    });
+    document.getElementById('btn-start-practice')!.addEventListener('click', () => {
+      this.openSelect('practice');
     });
     document.getElementById('btn-start-versus')!.addEventListener('click', () => {
       this.openSelect('versus');
@@ -1946,7 +2027,7 @@ class WeirdGuyBoxingApp {
   }
 
   private renderSelectOverlay(): void {
-    if (this.mode === 'online' || this.mode === 'versus') {
+    if (this.mode === 'online' || this.mode === 'versus' || this.mode === 'practice') {
       this.renderMultiplayerSmashSelectOverlay();
       return;
     }
@@ -2006,6 +2087,7 @@ class WeirdGuyBoxingApp {
 
   private renderMultiplayerSmashSelectOverlay(): void {
     const isOnline = this.mode === 'online';
+    const isPractice = this.mode === 'practice';
     const isHost = !isOnline || this.net.role === 'host';
     const isGuest = isOnline && this.net.role === 'guest';
 
@@ -2017,9 +2099,9 @@ class WeirdGuyBoxingApp {
     const rightChassisId = rightSide === 0 ? this.p1Chassis : this.p2Chassis;
     const rightHeadId = rightSide === 0 ? this.p1Head : this.p2Head;
 
-    const leftReady = leftSide === 0 ? this.p1Ready : this.p2Ready;
-    const rightReady = rightSide === 0 ? this.p1Ready : this.p2Ready;
-    const bothReady = this.p1Ready && this.p2Ready;
+    const leftReady = !isPractice && (leftSide === 0 ? this.p1Ready : this.p2Ready);
+    const rightReady = !isPractice && (rightSide === 0 ? this.p1Ready : this.p2Ready);
+    const bothReady = !isPractice && this.p1Ready && this.p2Ready;
     const hideOpp = isOnline && this.blindPick && !bothReady;
 
     const bounced = this.lastBouncedSide;
@@ -2028,14 +2110,15 @@ class WeirdGuyBoxingApp {
     const leftBot = BOT_ROSTER[leftChassisId];
     const rightBot = BOT_ROSTER[rightChassisId];
 
-    const leftTokenLabel = isOnline ? 'YOU' : 'P1';
-    const rightTokenLabel = isOnline ? 'OPP' : 'P2';
-    const oppCornerTitle = isOnline ? (isGuest ? 'HOST' : 'FRIEND') : 'P2';
+    const leftTokenLabel = isOnline || isPractice ? 'YOU' : 'P1';
+    const rightTokenLabel = isPractice ? 'CPU' : isOnline ? 'OPP' : 'P2';
+    const oppCornerTitle = isPractice ? 'CPU' : isOnline ? (isGuest ? 'HOST' : 'FRIEND') : 'P2';
 
     const rosterTilesHtml = ALL_BOT_IDS.map((id) => {
       const bot = BOT_ROSTER[id];
       const boss = this.isBossBot(id);
-      const disabled = !this.bossesAllowed && boss;
+      const lockedPractice = isPractice && !this.stats.unlockedBots.includes(id);
+      const disabled = lockedPractice || (!isPractice && !this.bossesAllowed && boss);
       const isLeft = leftChassisId === id;
       const isRight = !hideOpp && rightChassisId === id;
       const isMirror = isLeft && isRight;
@@ -2053,12 +2136,17 @@ class WeirdGuyBoxingApp {
         : boss
           ? `<span class="smash-boss-mark" aria-hidden="true">${id === 'weird-guy-mech' ? '⚡' : '👑'}</span>`
           : '';
+      const tileTitle = lockedPractice
+        ? `${bot.name} — Beat in Arcade Circuit to unlock!`
+        : disabled
+          ? `${bot.name} (Disabled in Fair Play)`
+          : bot.name;
       return `
         <button
           type="button"
           class="smash-portrait-tile ${stateCls} ${disabled ? 'is-locked' : ''}"
           data-bot="${id}"
-          title="${bot.name}${disabled ? ' (Disabled in Fair Play)' : ''}"
+          title="${tileTitle}"
           ${disabled ? 'disabled' : ''}
         >
           ${isLeft ? `<span class="smash-token blue">${leftTokenLabel}</span>` : ''}
@@ -2095,11 +2183,44 @@ class WeirdGuyBoxingApp {
           </div>
         `;
 
-    const gridHint = isOnline
-      ? this.blindPick
-        ? 'Blind ON — hidden until both lock in'
-        : 'YOU = Blue • OPP = Orange'
-      : `Cursor: ${this.localActiveSide === 0 ? 'P1 (WASD)' : 'P2 (Arrows)'}`;
+    const gridHint = isPractice
+      ? `Picking: ${this.localActiveSide === 0 ? '★ YOU (WASD)' : '🤖 CPU (Arrows)'} • Unlocked Bots`
+      : isOnline
+        ? this.blindPick
+          ? 'Blind ON — hidden until both lock in'
+          : 'YOU = Blue • OPP = Orange'
+        : `Cursor: ${this.localActiveSide === 0 ? 'P1 (WASD)' : 'P2 (Arrows)'}`;
+
+    const activeStyleInfo = PRACTICE_STYLE_INFO[this.practiceStyle];
+    const isDefaultStyle = this.practiceStyle === 'default';
+    const practiceBarHtml = isPractice
+      ? `
+          <div class="practice-config-bar">
+            <div class="practice-picker-row">
+              <div class="practice-pill-group" role="group" aria-label="CPU Playstyle">
+                <span class="practice-group-lbl">CPU Style:</span>
+                ${PRACTICE_STYLE_ORDER.map((sid) => {
+                  const info = PRACTICE_STYLE_INFO[sid];
+                  const active = sid === this.practiceStyle;
+                  return `<button type="button" class="practice-pill-btn practice-style-btn ${active ? 'selected' : ''}" data-practice-style="${sid}" aria-pressed="${active}" title="${info.blurb}">${info.emoji} ${info.name}</button>`;
+                }).join('')}
+              </div>
+              <div class="practice-pill-group practice-skill-group" role="group" aria-label="CPU Skill Level">
+                <span class="practice-group-lbl">Skill:</span>
+                ${PRACTICE_SKILL_ORDER.map((sk) => {
+                  const info = PRACTICE_SKILL_INFO[sk];
+                  const active = !isDefaultStyle && sk === this.practiceSkill;
+                  return `<button type="button" class="practice-pill-btn practice-skill-btn ${active ? 'selected-skill' : ''}" data-practice-skill="${sk}" aria-pressed="${active}" ${isDefaultStyle ? 'disabled' : ''} title="${isDefaultStyle ? 'Bot Default uses this bot’s built-in Arcade AI' : `${info.name} reflexes (${info.reactionMs}ms)`}">${info.emoji} ${info.name}</button>`;
+                }).join('')}
+              </div>
+            </div>
+            <div class="practice-tip-line">
+              <span class="practice-tip-style"><strong>${activeStyleInfo.emoji} ${activeStyleInfo.name}:</strong> ${activeStyleInfo.blurb}</span>
+              <span class="practice-tip-counter">💡 ${this.getPracticeCoachingTip(rightChassisId)}</span>
+            </div>
+          </div>
+        `
+      : '';
 
     const footerCtaHtml = bothReady
       ? `
@@ -2138,37 +2259,50 @@ class WeirdGuyBoxingApp {
                         ${leftReady ? '✓ LOCKED IN (CHANGE)' : rightReady ? 'LOCK IN &amp; FIGHT! ✓' : 'LOCK IN FIGHTER ✓'}
                       </button>
                     `
-                  : `
-                      <span class="smash-footer-hint">Space / Enter to lock corners</span>
-                      <button type="button" id="btn-confirm-select" class="btn btn-orange smash-lock-btn">
-                        RING THE BELL! 🔔
-                      </button>
-                    `
+                  : isPractice
+                    ? `
+                        <span class="smash-footer-hint">3-Round Sparring • Space / Enter to start</span>
+                        <button type="button" id="btn-confirm-select" class="btn btn-purple smash-lock-btn">
+                          START PRACTICE! 🔔
+                        </button>
+                      `
+                    : `
+                        <span class="smash-footer-hint">Space / Enter to lock corners</span>
+                        <button type="button" id="btn-confirm-select" class="btn btn-orange smash-lock-btn">
+                          RING THE BELL! 🔔
+                        </button>
+                      `
               }
             </div>
           </div>
         `;
 
     this.overlay.innerHTML = `
-      <div class="panel select-panel multiplayer-smash-panel">
+      <div class="panel select-panel multiplayer-smash-panel ${isPractice ? 'practice-smash-panel' : ''}">
         <div class="smash-header">
           <div class="smash-header-left">
-            <span class="smash-room-badge ${isOnline ? 'online' : 'versus'}">${isOnline ? `ROOM ${this.net.roomCode}` : '2P VERSUS'}</span>
-            <h2 class="panel-title smash-title">FIGHTER SELECT</h2>
+            <span class="smash-room-badge ${isPractice ? 'practice' : isOnline ? 'online' : 'versus'}">${isPractice ? '🥊 1P PRACTICE' : isOnline ? `ROOM ${this.net.roomCode}` : '2P VERSUS'}</span>
+            <h2 class="panel-title smash-title">${isPractice ? 'STYLE PRACTICE' : 'FIGHTER SELECT'}</h2>
           </div>
           <div class="smash-header-controls">
             ${
-              isOnline
-                ? `<button type="button" id="btn-toggle-blind" class="smash-rule-pill ${this.blindPick ? 'active-blind' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Blind Pick' : 'Hide opponent fighter until both players lock in'}">🕶 Blind: ${this.blindPick ? 'ON' : 'OFF'}</button>`
-                : ''
+              isPractice
+                ? `<span class="smash-unlocked-pill" title="Unlock more fighters by beating them in 1P Arcade Circuit">🔓 ${this.stats.unlockedBots.length}/${ALL_BOT_IDS.length} Unlocked</span>`
+                : `
+                  ${
+                    isOnline
+                      ? `<button type="button" id="btn-toggle-blind" class="smash-rule-pill ${this.blindPick ? 'active-blind' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Blind Pick' : 'Hide opponent fighter until both players lock in'}">🕶 Blind: ${this.blindPick ? 'ON' : 'OFF'}</button>`
+                      : ''
+                  }
+                  <button type="button" id="btn-toggle-bosses" class="smash-rule-pill ${this.bossesAllowed ? 'active-boss' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Boss fighters' : 'Allow or ban Boss fighters (Weird Guy Mech, Pressure-King, Mega-Hydron)'}">👑 ${this.bossesAllowed ? 'Bosses: ON' : 'No Bosses'}</button>
+                `
             }
-            <button type="button" id="btn-toggle-bosses" class="smash-rule-pill ${this.bossesAllowed ? 'active-boss' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Boss fighters' : 'Allow or ban Boss fighters (Weird Guy Mech, Pressure-King, Mega-Hydron)'}">👑 ${this.bossesAllowed ? 'Bosses: ON' : 'No Bosses'}</button>
             ${
               !isOnline
                 ? `
                   <div class="smash-cursor-toggle" role="group" aria-label="Active click cursor">
-                    <button type="button" id="btn-cursor-p1" class="smash-cursor-btn ${this.localActiveSide === 0 ? 'active-p1' : ''}">P1</button>
-                    <button type="button" id="btn-cursor-p2" class="smash-cursor-btn ${this.localActiveSide === 1 ? 'active-p2' : ''}">P2</button>
+                    <button type="button" id="btn-cursor-p1" class="smash-cursor-btn ${this.localActiveSide === 0 ? 'active-p1' : ''}">${isPractice ? '★ YOU' : 'P1'}</button>
+                    <button type="button" id="btn-cursor-p2" class="smash-cursor-btn ${this.localActiveSide === 1 ? 'active-p2' : ''}">${isPractice ? '🤖 CPU' : 'P2'}</button>
                   </div>
                 `
                 : ''
@@ -2182,22 +2316,23 @@ class WeirdGuyBoxingApp {
           ${this.buildSmashWingCardHtml({
             wing: 'left',
             side: leftSide,
-            cornerLabel: isOnline ? '★ YOU' : 'P1',
+            cornerLabel: isOnline || isPractice ? '★ YOU' : 'P1',
             chassisId: leftChassisId,
             headId: leftHeadId,
             ready: leftReady,
             editableHead: true,
-            showLocalLock: !isOnline,
+            showLocalLock: !isOnline && !isPractice,
             hiddenBlind: false,
             bounced: bounced === 'left',
             activeMobileTab: this.mobileInspectTab === 'left',
             isFocusedLocal: !isOnline && this.localActiveSide === 0,
+            statusLabel: isPractice ? 'PLAYER 1' : undefined,
           })}
 
           <!-- CENTER: SHARED 20-BOT PORTRAIT ROSTER + RANDOM + MOBILE DUAL TABS -->
           <div class="smash-center-col">
             <div class="smash-roster-meta">
-              <span class="smash-roster-count">${ALL_BOT_IDS.length} FIGHTERS</span>
+              <span class="smash-roster-count">${isPractice ? `${this.stats.unlockedBots.length}/${ALL_BOT_IDS.length} UNLOCKED` : `${ALL_BOT_IDS.length} FIGHTERS`}</span>
               <span class="smash-roster-hint">${gridHint}</span>
             </div>
             <div class="smash-roster-grid">
@@ -2208,7 +2343,7 @@ class WeirdGuyBoxingApp {
             </div>
             <button type="button" id="btn-random-fighter" class="smash-random-bar">
               <span>🎲</span>
-              <span>RANDOM FIGHTER</span>
+              <span>${isPractice ? 'RANDOM UNLOCKED FIGHTER' : 'RANDOM FIGHTER'}</span>
             </button>
 
             <!-- Phone Portrait Dual Corner Switcher (Zero-scroll full opponent inspection!) -->
@@ -2223,7 +2358,7 @@ class WeirdGuyBoxingApp {
                 <canvas id="smash-tab-canvas-left" class="smash-tab-canvas" width="56" height="56"></canvas>
                 <span class="smash-tab-meta">
                   <span class="smash-tab-head">
-                    <span class="smash-tab-corner blue">${isOnline ? '★ YOU' : 'P1'}</span>
+                    <span class="smash-tab-corner blue">${isOnline || isPractice ? '★ YOU' : 'P1'}</span>
                     ${leftReady ? '<span class="smash-tab-check">✓</span>' : ''}
                   </span>
                   <span class="smash-tab-name">${leftBot.name}</span>
@@ -2252,7 +2387,7 @@ class WeirdGuyBoxingApp {
             </div>
           </div>
 
-          <!-- RIGHT WING: FRIEND / HOST / P2 (ORANGE) -->
+          <!-- RIGHT WING: CPU / FRIEND / HOST / P2 (ORANGE) -->
           ${this.buildSmashWingCardHtml({
             wing: 'right',
             side: rightSide,
@@ -2261,13 +2396,16 @@ class WeirdGuyBoxingApp {
             headId: rightHeadId,
             ready: rightReady,
             editableHead: !isOnline,
-            showLocalLock: !isOnline,
+            showLocalLock: !isOnline && !isPractice,
             hiddenBlind: hideOpp,
             bounced: bounced === 'right',
             activeMobileTab: this.mobileInspectTab === 'right',
             isFocusedLocal: !isOnline && this.localActiveSide === 1,
+            statusLabel: isPractice ? this.getPracticeShortBadgeText() : undefined,
           })}
         </div>
+
+        ${practiceBarHtml}
 
         <div class="smash-footer">
           ${footerCtaHtml}
@@ -2347,6 +2485,29 @@ class WeirdGuyBoxingApp {
             this.engine.state.arenaId = this.selectedArena;
           }
           if (isOnline) this.sendOnlineSelectSync();
+          this.renderOverlay();
+        });
+      });
+    }
+
+    if (isPractice) {
+      document.querySelectorAll<HTMLButtonElement>('.practice-style-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sid = btn.dataset.practiceStyle as PracticeStyleId | undefined;
+          if (!sid || sid === this.practiceStyle) return;
+          sound.playUiClick();
+          this.practiceStyle = sid;
+          this.lastBouncedSide = 'right';
+          this.renderOverlay();
+        });
+      });
+      document.querySelectorAll<HTMLButtonElement>('.practice-skill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sk = btn.dataset.practiceSkill as PracticeSkillId | undefined;
+          if (!sk || sk === this.practiceSkill) return;
+          sound.playUiClick();
+          this.practiceSkill = sk;
+          this.lastBouncedSide = 'right';
           this.renderOverlay();
         });
       });
@@ -2476,6 +2637,7 @@ class WeirdGuyBoxingApp {
     bounced: boolean;
     activeMobileTab: boolean;
     isFocusedLocal: boolean;
+    statusLabel?: string;
   }): string {
     const bot = BOT_ROSTER[opts.chassisId];
     const head = BOT_ROSTER[opts.headId];
@@ -2583,6 +2745,10 @@ class WeirdGuyBoxingApp {
       </div>
     `;
 
+    const statusBadgeHtml = opts.statusLabel
+      ? `<span class="ready-badge practice-style-chip">${opts.statusLabel}</span>`
+      : `<span class="ready-badge ${opts.ready ? '' : 'waiting'}">${opts.ready ? 'READY ✓' : 'PICKING'}</span>`;
+
     return `
       <section
         id="smash-wing-${opts.wing}"
@@ -2593,7 +2759,7 @@ class WeirdGuyBoxingApp {
         ${readyStamp}
         <div class="smash-wing-head">
           <span class="corner-pill ${cornerCls}">${opts.cornerLabel}</span>
-          <span class="ready-badge ${opts.ready ? '' : 'waiting'}">${opts.ready ? 'READY ✓' : 'PICKING'}</span>
+          ${statusBadgeHtml}
         </div>
         ${opts.hiddenBlind ? blindBody : visibleBody}
       </section>
@@ -2874,6 +3040,7 @@ class WeirdGuyBoxingApp {
   private renderIntroOverlay(): void {
     const s = this.engine.state;
     const isOnline = this.mode === 'online';
+    const isPractice = this.mode === 'practice';
     const isGuest = isOnline && this.net.role === 'guest';
     const leftIdx: 0 | 1 = isGuest ? 1 : 0;
     const rightIdx: 0 | 1 = isGuest ? 0 : 1;
@@ -2883,18 +3050,22 @@ class WeirdGuyBoxingApp {
     const p2 = BOT_ROSTER[rightFighter.chassisId];
     const arena = ARENAS[s.arenaId];
 
-    const boutLabel = isOnline
-      ? `🌐 ONLINE 2P (ROOM ${this.net.roomCode}) • ${arena.name.toUpperCase()}`
-      : this.mode === 'versus'
-        ? `2P VERSUS • ${arena.name.toUpperCase()}`
-        : `${arena.tierLabel} • ${arena.name.toUpperCase()}`;
+    const boutLabel = isPractice
+      ? `🥊 STYLE PRACTICE • ${this.getPracticeBadgeText().toUpperCase()} • ${arena.name.toUpperCase()}`
+      : isOnline
+        ? `🌐 ONLINE 2P (ROOM ${this.net.roomCode}) • ${arena.name.toUpperCase()}`
+        : this.mode === 'versus'
+          ? `2P VERSUS • ${arena.name.toUpperCase()}`
+          : `${arena.tierLabel} • ${arena.name.toUpperCase()}`;
 
-    const p1CornerLabel = isOnline ? '★ YOU • LEFT BLUE' : 'LEFT CORNER • BLUE';
-    const p2CornerLabel = isOnline
-      ? isGuest
-        ? 'HOST • RIGHT ORANGE'
-        : 'FRIEND • RIGHT ORANGE'
-      : 'RIGHT CORNER • ORANGE';
+    const p1CornerLabel = isOnline || isPractice ? '★ YOU • LEFT BLUE' : 'LEFT CORNER • BLUE';
+    const p2CornerLabel = isPractice
+      ? `CPU (${this.getPracticeShortBadgeText()}) • ORANGE`
+      : isOnline
+        ? isGuest
+          ? 'HOST • RIGHT ORANGE'
+          : 'FRIEND • RIGHT ORANGE'
+        : 'RIGHT CORNER • ORANGE';
 
     this.overlay.innerHTML = `
       <div class="panel intro-panel">
@@ -2935,16 +3106,18 @@ class WeirdGuyBoxingApp {
           <strong>${p2.name}:</strong> "${p2.introQuote}"
         </div>
         ${
-          this.mode === 'arcade'
-            ? `<div class="tip-box"><strong>SCOUTING TIP:</strong> ${p2.cornerTip}</div>`
-            : isOnline
-              ? `<div class="tip-box"><strong>YOUR CONTROLS (★ LEFT BLUE):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer (or Arrows + Z/C/V/X, or Touch Pad)</div>`
-              : `<div class="tip-box"><strong>P1 (BLUE):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer &nbsp;•&nbsp; <strong>P2 (ORANGE):</strong> → Dodge / ↓ Block / ← Jab / U Hook / P Cross / ; Sweep / ↑ Upper / O Hammer</div>`
+          isPractice
+            ? `<div class="tip-box"><strong>PRACTICE COACHING TIP (${this.getPracticeBadgeText().toUpperCase()}):</strong> ${this.getPracticeCoachingTip(rightFighter.chassisId)}</div>`
+            : this.mode === 'arcade'
+              ? `<div class="tip-box"><strong>SCOUTING TIP:</strong> ${p2.cornerTip}</div>`
+              : isOnline
+                ? `<div class="tip-box"><strong>YOUR CONTROLS (★ LEFT BLUE):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer (or Arrows + Z/C/V/X, or Touch Pad)</div>`
+                : `<div class="tip-box"><strong>P1 (BLUE):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer &nbsp;•&nbsp; <strong>P2 (ORANGE):</strong> → Dodge / ↓ Block / ← Jab / U Hook / P Cross / ; Sweep / ↑ Upper / O Hammer</div>`
         }
 
         <div class="cta-row">
           <button id="btn-ring-bell" class="btn btn-orange">DING! DING! FIGHT! (SPACE)</button>
-          <button id="btn-intro-switch" class="btn btn-amber">Switch Fighter</button>
+          <button id="btn-intro-switch" class="btn btn-amber">${isPractice ? 'Switch Style / Fighter' : 'Switch Fighter'}</button>
         </div>
       </div>
     `;
@@ -2967,6 +3140,7 @@ class WeirdGuyBoxingApp {
   private renderRoundBreakOverlay(): void {
     const s = this.engine.state;
     const isOnlineGuest = this.mode === 'online' && this.net.role === 'guest';
+    const isPractice = this.mode === 'practice';
     const leftIdx: 0 | 1 = isOnlineGuest ? 1 : 0;
     const rightIdx: 0 | 1 = isOnlineGuest ? 0 : 1;
     const opp = BOT_ROSTER[s.fighters[rightIdx].chassisId];
@@ -2985,10 +3159,12 @@ class WeirdGuyBoxingApp {
         </div>
         <div class="quote-box"><strong>${opp.name}:</strong> "${banter}"</div>
         <div class="tip-box">
-          <strong>CORNER ADVICE:</strong> ${
+          <strong>${isPractice && !goingSuddenDeath ? `PRACTICE TIP (${this.getPracticeShortBadgeText()}):` : 'CORNER ADVICE:'}</strong> ${
             goingSuddenDeath
               ? 'Sudden Death! Hydraulic pressure surges faster—one clean Head-Pop takes the match!'
-              : `Remember: ${opp.name} is Strong vs ${opp.trait.strongAgainst} and Weak vs ${opp.trait.weakAgainst}!`
+              : isPractice
+                ? this.getPracticeCoachingTip(s.fighters[rightIdx].chassisId)
+                : `Remember: ${opp.name} is Strong vs ${opp.trait.strongAgainst} and Weak vs ${opp.trait.weakAgainst}!`
           }
         </div>
         <div class="cta-row">
@@ -3008,6 +3184,7 @@ class WeirdGuyBoxingApp {
     const s = this.engine.state;
     const res = s.result!;
     const isArcade = this.mode === 'arcade';
+    const isPractice = this.mode === 'practice';
     const isOnline = this.mode === 'online';
     const isGuest = isOnline && this.net.role === 'guest';
     const leftIdx: 0 | 1 = isGuest ? 1 : 0;
@@ -3026,15 +3203,19 @@ class WeirdGuyBoxingApp {
 
     const headline = isCircuitComplete
       ? '🏆 500-PSI WORLD LAB CHAMPION! 🏆'
-      : isOnline
-        ? localOnlineWon
-          ? `🏆 YOU WIN BY ${res.method}!`
-          : `DEFEATED BY ${res.method}`
-        : isArcade
-          ? p1Won
-            ? `VICTORY BY ${res.method}!`
+      : isPractice
+        ? p1Won
+          ? `🥊 PRACTICE WIN BY ${res.method}!`
+          : `PRACTICE DEFEAT BY ${res.method}`
+        : isOnline
+          ? localOnlineWon
+            ? `🏆 YOU WIN BY ${res.method}!`
             : `DEFEATED BY ${res.method}`
-          : `PLAYER ${res.winnerSide + 1} (${winner.name.toUpperCase()}) WINS!`;
+          : isArcade
+            ? p1Won
+              ? `VICTORY BY ${res.method}!`
+              : `DEFEATED BY ${res.method}`
+            : `PLAYER ${res.winnerSide + 1} (${winner.name.toUpperCase()}) WINS!`;
 
     const nextBoutInfo =
       this.circuit && this.circuit.currentBoutIndex + 1 < this.circuit.bouts.length
@@ -3048,8 +3229,9 @@ class WeirdGuyBoxingApp {
         : newlyUnlocked.length === 1
           ? `🔓 <strong>${BOT_ROSTER[newlyUnlocked[0]].name}</strong> unlocked!`
           : `✅ <strong>${p2.name}</strong> defeated!`;
-    const arcadeTipHtml =
-      isArcade && p1Won && !isCircuitComplete && nextBoutInfo
+    const arcadeTipHtml = isPractice
+      ? `<div class="tip-box match-over-tip">🥊 <strong>${this.getPracticeBadgeText()}</strong> Sparring Complete — ${this.getPracticeCoachingTip(s.fighters[rightIdx].chassisId)}</div>`
+      : isArcade && p1Won && !isCircuitComplete && nextBoutInfo
         ? `<div class="tip-box match-over-tip">${unlockPrefix} Next up: <strong>${BOT_ROSTER[nextBoutInfo.opponentId].name}</strong> at <strong>${ARENAS[nextBoutInfo.arenaId].name}</strong>!</div>`
         : isCircuitComplete
           ? `<div class="tip-box match-over-tip">🎉 You conquered all 3 Arena Levels and ${this.circuit?.bouts.length ?? ALL_BOT_IDS.length - 1} Challengers in <strong>${this.circuit?.totalTimeSec}s</strong> and claimed the World Championship Belt for <strong>${p1.name}</strong>!${newlyUnlocked.length > 1 ? ` 🔓 Unlocked <strong>${newlyUnlocked.length} fighters</strong> (full roster unlocked)!` : ''}</div>`
@@ -3089,7 +3271,9 @@ class WeirdGuyBoxingApp {
         .join('');
     };
 
-    const metaBadge = `⏱ ${res.elapsedSec}s • R${res.roundsFought} • ${res.method}`;
+    const metaBadge = isPractice
+      ? `${this.getPracticeShortBadgeText()} • ⏱ ${res.elapsedSec}s • R${res.roundsFought}`
+      : `⏱ ${res.elapsedSec}s • R${res.roundsFought} • ${res.method}`;
 
     const myRematch = localOnlineSide === 0 ? this.p1Rematch : this.p2Rematch;
     const oppRematch = localOnlineSide === 0 ? this.p2Rematch : this.p1Rematch;
@@ -3107,11 +3291,11 @@ class WeirdGuyBoxingApp {
         </div>
 
         <div class="score-summary match-over-scores">
-          <span class="score-fighter-name left">${isOnline ? '★ YOU (BLUE)' : 'P1 (BLUE)'}: ${p1.name}</span>
+          <span class="score-fighter-name left">${isOnline || isPractice ? '★ YOU (BLUE)' : 'P1 (BLUE)'}: ${p1.name}</span>
           <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${leftScore}</span>
           <span class="score-dash">–</span>
           <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${rightScore}</span>
-          <span class="score-fighter-name right">${isArcade ? 'CPU' : isOnline ? (isGuest ? 'HOST' : 'FRIEND') : 'P2'} (ORANGE): ${p2.name}</span>
+          <span class="score-fighter-name right">${isArcade || isPractice ? 'CPU' : isOnline ? (isGuest ? 'HOST' : 'FRIEND') : 'P2'} (ORANGE): ${p2.name}</span>
         </div>
 
         <div class="quote-box match-over-quote"><strong>${winner.name}:</strong> "${winner.victoryQuote}"</div>
@@ -3177,9 +3361,9 @@ class WeirdGuyBoxingApp {
           ${
             isArcade && p1Won && !isCircuitComplete
               ? `<button id="btn-next-bout" class="btn btn-primary">NEXT CIRCUIT BOUT →</button>`
-              : `<button id="btn-rematch" class="btn ${isOnline && myRematch ? 'btn-green' : 'btn-orange'}">${isOnline ? onlineRematchLabel : 'REMATCH'}</button>`
+              : `<button id="btn-rematch" class="btn ${isOnline && myRematch ? 'btn-green' : isPractice ? 'btn-purple' : 'btn-orange'}">${isOnline ? onlineRematchLabel : 'REMATCH'}</button>`
           }
-          <button id="btn-to-select" class="btn btn-amber">Fighter Select</button>
+          <button id="btn-to-select" class="btn btn-amber">${isPractice ? 'Switch Style / Fighters' : 'Fighter Select'}</button>
           <button id="btn-to-title" class="btn">${isOnline ? 'Leave Room' : 'Main Menu'}</button>
         </div>
       </div>
@@ -3225,7 +3409,8 @@ class WeirdGuyBoxingApp {
     const p1Block =
       this.heldKeys.has('KeyS') ||
       this.touchBlockHeld ||
-      ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowDown'));
+      ((this.mode === 'arcade' || this.mode === 'practice' || this.mode === 'online') &&
+        this.heldKeys.has('ArrowDown'));
 
     const p2Block =
       this.mode === 'online'
@@ -3378,32 +3563,20 @@ class WeirdGuyBoxingApp {
     const upperMain = this.touchUpperBtn.firstElementChild;
     if (upperMain) upperMain.textContent = superReady ? 'SUPER!' : 'UPPER';
 
+    const is1pAltKeys =
+      this.mode === 'arcade' || this.mode === 'practice' || this.mode === 'online';
     const localPadKeys = {
-      dodge:
-        this.heldKeys.has('KeyA') ||
-        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowLeft')),
+      dodge: this.heldKeys.has('KeyA') || (is1pAltKeys && this.heldKeys.has('ArrowLeft')),
       block:
         this.heldKeys.has('KeyS') ||
         this.touchBlockHeld ||
-        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowDown')),
-      jab:
-        this.heldKeys.has('KeyD') ||
-        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowRight')),
-      hook:
-        this.heldKeys.has('KeyE') ||
-        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('KeyZ')),
-      cross:
-        this.heldKeys.has('KeyR') ||
-        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('KeyC')),
-      sweep:
-        this.heldKeys.has('KeyF') ||
-        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('KeyV')),
-      uppercut:
-        this.heldKeys.has('KeyW') ||
-        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('ArrowUp')),
-      hammer:
-        this.heldKeys.has('KeyQ') ||
-        ((this.mode === 'arcade' || this.mode === 'online') && this.heldKeys.has('KeyX')),
+        (is1pAltKeys && this.heldKeys.has('ArrowDown')),
+      jab: this.heldKeys.has('KeyD') || (is1pAltKeys && this.heldKeys.has('ArrowRight')),
+      hook: this.heldKeys.has('KeyE') || (is1pAltKeys && this.heldKeys.has('KeyZ')),
+      cross: this.heldKeys.has('KeyR') || (is1pAltKeys && this.heldKeys.has('KeyC')),
+      sweep: this.heldKeys.has('KeyF') || (is1pAltKeys && this.heldKeys.has('KeyV')),
+      uppercut: this.heldKeys.has('KeyW') || (is1pAltKeys && this.heldKeys.has('ArrowUp')),
+      hammer: this.heldKeys.has('KeyQ') || (is1pAltKeys && this.heldKeys.has('KeyX')),
     };
 
     const activeKeys = {
