@@ -3234,4 +3234,215 @@ body.in-fight-lock {
   padding-top: 0;
 }
 
+/* =====================================================================
+   2–4 PLAYER ONLINE ROOMS (KING OF THE RING / TOURNAMENT ROTATE)
+   ===================================================================== */
+.online-opt-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.online-opt-lbl {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #0f766e;
+}
+
+.online-opt-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.online-opt-btn {
+  flex: 1 1 auto;
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.74rem;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.online-opt-btn:hover:not(.selected) {
+  transform: translateY(-1px);
+  background: #f0fdfa;
+}
+
+.online-opt-btn.selected {
+  background: #0d9488;
+  color: #ffffff;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.online-queue-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: linear-gradient(180deg, #f0fdfa 0%, #e0f2fe 100%);
+  flex-shrink: 0;
+}
+
+.online-queue-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-inline-size: 0;
+}
+
+.online-queue-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.7rem;
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.online-queue-pill.active-blue {
+  background: #dbeafe;
+  border-color: var(--blue-dark);
+  color: #1e3a8a;
+}
+
+.online-queue-pill.active-orange {
+  background: #ffedd5;
+  border-color: var(--orange-dark);
+  color: #9a3412;
+}
+
+.online-queue-pill.waiting {
+  background: #fef3c7;
+  border-color: #b45309;
+  color: #78350f;
+}
+
+.online-queue-pill.is-me {
+  box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.25);
+  outline: 1.5px solid #0f172a;
+}
+
+.online-queue-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.online-full-tag {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.68rem;
+  padding: 3px 7px;
+  border-radius: 7px;
+  border: 2px solid #0f766e;
+  background: #ccfbf1;
+  color: #115e59;
+  white-space: nowrap;
+}
+
+.smash-rule-pill.active-invite {
+  background: #0d9488;
+  border-color: var(--ink);
+  color: #ffffff;
+}
+
+.smash-rule-pill.active-invite:hover:not(:disabled) {
+  background: #0f766e;
+}
+
+.smash-portrait-tile.pick-spectator {
+  border-color: #b45309;
+  box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.65);
+  background: #fffbeb;
+}
+
+.smash-token.spectator {
+  background: #d97706;
+  color: #ffffff;
+  border-color: #78350f;
+}
+
+.online-matchover-standings {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: linear-gradient(180deg, #f0fdfa 0%, #fef9c3 100%);
+}
+
+.online-standings-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.online-standing-chip {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.74rem;
+  padding: 2px 8px;
+  border-radius: 7px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.online-standing-chip.is-me {
+  background: #dbeafe;
+  border-color: var(--blue-dark);
+  color: #1e3a8a;
+}
+
+.online-next-bout-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.76rem;
+  color: #0f172a;
+}
+
+.stage-shell.spectating-fight .touch-deck {
+  display: none !important;
+}
+
+.stage-shell.portrait-mode .online-queue-bar,
+.stage-shell.compact-landscape .online-queue-bar {
+  padding: 4px 6px;
+  gap: 5px;
+}
+
+.stage-shell.portrait-mode .online-queue-pill {
+  font-size: 0.64rem;
+  padding: 2px 5px;
+}
+
 

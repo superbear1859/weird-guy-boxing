@@ -82,18 +82,25 @@ function drawYouPointer(ctx: CanvasRenderingContext2D, f: FighterState, timeMs: 
   ctx.restore();
 }
 
+export interface OnlineHudContext {
+  localRole: 'left' | 'right' | 'spectator';
+  leftBadge: string;
+  rightBadge: string;
+  spectatorBanner?: string;
+}
+
 export function renderMatch(
   ctx: CanvasRenderingContext2D,
   state: MatchState,
   timeMs: number,
   activeKeys?: { p1: Record<string, boolean>; p2: Record<string, boolean> },
-  localOnlineSide?: 0 | 1,
+  onlineCtx?: OnlineHudContext,
   portraitMode = false,
 ): void {
-  // In Online 2P, mirror the Guest's view so BOTH players always fight from the
-  // Left (Blue) corner using identical forward/back muscle memory (like Tekken's online P1 side).
-  const isMirroredGuest = state.mode === 'online' && localOnlineSide === 1;
-  const viewState = isMirroredGuest ? mirrorStateForLeftPerspective(state) : state;
+  // In Online rooms, mirror Fighter 1's view so BOTH active fighters fight from the
+  // Left (Blue) corner using identical 1P controls; Spectators see the un-mirrored broadcast view!
+  const isMirroredFighter = state.mode === 'online' && onlineCtx?.localRole === 'right';
+  const viewState = isMirroredFighter ? mirrorStateForLeftPerspective(state) : state;
 
   const viewW = portraitMode ? PORTRAIT_W : CANVAS_W;
   const viewH = portraitMode ? PORTRAIT_H : CANVAS_H;
@@ -136,6 +143,7 @@ export function renderMatch(
 
   if (
     viewState.mode === 'online' &&
+    onlineCtx?.localRole !== 'spectator' &&
     (viewState.phase === 'ready_banner' ||
       (viewState.phase === 'fighting' && viewState.roundTimeMs > ROUND_DURATION_MS - 4_000))
   ) {
@@ -162,7 +170,7 @@ export function renderMatch(
 
   ctx.restore();
 
-  drawHud(ctx, viewState, timeMs, activeKeys, portraitMode);
+  drawHud(ctx, viewState, timeMs, activeKeys, portraitMode, onlineCtx);
   if (viewState.phase === 'ready_banner') {
     drawCenterBanner(ctx, viewState.bannerText, viewState.bannerSubtext, timeMs, viewW, viewH);
   }
@@ -3882,29 +3890,37 @@ function drawHud(
   timeMs: number,
   activeKeys?: { p1: Record<string, boolean>; p2: Record<string, boolean> },
   portraitMode = false,
+  onlineCtx?: OnlineHudContext,
 ): void {
   const isVersus = state.mode === 'versus';
   const isOnline = state.mode === 'online';
   const isPractice = state.mode === 'practice';
+  const isSpectating = isOnline && onlineCtx?.localRole === 'spectator';
   const palettes = getCornerPalettes(state.mode);
   const localFighter = state.fighters[0];
-  const p1FlurryReady = localFighter.perfectDodgeTimerMs > 0;
-  const p1SuperReady = localFighter.pressure >= 100;
+  const p1FlurryReady = !isSpectating && localFighter.perfectDodgeTimerMs > 0;
+  const p1SuperReady = !isSpectating && localFighter.pressure >= 100;
 
-  const leftBadge = isPractice
-    ? '★ YOU • GREEN'
-    : isOnline
-      ? '★ YOU • BLUE'
-      : isVersus
-        ? 'P1 • BLUE'
-        : 'YOU • BLUE';
-  const rightBadge = isPractice
-    ? 'CPU • PURPLE'
-    : isOnline
-      ? 'OPP • ORANGE'
-      : isVersus
-        ? 'P2 • ORANGE'
-        : 'CPU • ORANGE';
+  const leftBadge =
+    isOnline && onlineCtx
+      ? onlineCtx.leftBadge
+      : isPractice
+        ? '★ YOU • GREEN'
+        : isOnline
+          ? '★ YOU • BLUE'
+          : isVersus
+            ? 'P1 • BLUE'
+            : 'YOU • BLUE';
+  const rightBadge =
+    isOnline && onlineCtx
+      ? onlineCtx.rightBadge
+      : isPractice
+        ? 'CPU • PURPLE'
+        : isOnline
+          ? 'OPP • ORANGE'
+          : isVersus
+            ? 'P2 • ORANGE'
+            : 'CPU • ORANGE';
 
   if (portraitMode) {
     const panelW = 286;
@@ -3917,7 +3933,7 @@ function drawHud(
       timeMs,
       panelW,
       leftBadge,
-      isOnline,
+      isOnline && !isSpectating,
       palettes[0],
     );
     drawFighterHudPanel(
@@ -3942,7 +3958,12 @@ function drawHud(
     let textCol = '#E2E8F0';
     let bgCol = 'rgba(15, 23, 42, 0.88)';
 
-    if (p1FlurryReady) {
+    if (isSpectating) {
+      statusText = onlineCtx?.spectatorBanner || '👁 LIVE SPECTATING — WAITING FOR YOUR TURN!';
+      borderCol = '#F59E0B';
+      textCol = '#FEF08A';
+      bgCol = 'rgba(30, 27, 75, 0.94)';
+    } else if (p1FlurryReady) {
       statusText = '⚡ PERFECT DODGE! TAP JAB FOR 3-HIT FLURRY! ⚡';
       borderCol = '#38BDF8';
       textCol = '#7DD3FC';
@@ -3958,7 +3979,7 @@ function drawHud(
       textCol = '#FEF08A';
       bgCol = 'rgba(113, 63, 18, 0.94)';
     } else if (isOnline) {
-      statusText = '🌐 ONLINE 2P — ★ YOU ARE LEFT (BLUE)';
+      statusText = '🌐 ONLINE MATCH — ★ YOU ARE LEFT (BLUE)';
       textCol = '#7DD3FC';
     }
 
@@ -3987,7 +4008,7 @@ function drawHud(
     timeMs,
     338,
     leftBadge,
-    isOnline,
+    isOnline && !isSpectating,
     palettes[0],
   );
   drawFighterHudPanel(
@@ -4002,6 +4023,28 @@ function drawHud(
     false,
     palettes[1],
   );
+
+  if (isSpectating) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(30, 27, 75, 0.92)';
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 2;
+    roundRect(ctx, 18, CANVAS_H - 36, CANVAS_W - 36, 28, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '700 12px "Chakra Petch", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      onlineCtx?.spectatorBanner || '👁 LIVE SPECTATING — WAITING FOR YOUR TURN IN THE RING!',
+      CANVAS_W / 2,
+      CANVAS_H - 21.5,
+      CANVAS_W - 60,
+    );
+    ctx.restore();
+    return;
+  }
 
   const p2FlurryReady = state.fighters[1].perfectDodgeTimerMs > 0;
   const p2SuperReady = state.fighters[1].pressure >= 100;

@@ -4,6 +4,45 @@ import type { ArenaId, BotId, MatchState } from './types';
 
 export type NetRole = 'host' | 'guest';
 
+export type OnlineMaxPlayers = 2 | 3 | 4;
+
+export type OnlineRotationMode = 'king' | 'rotate';
+
+export type OnlineRoomPhase =
+  | 'lobby'
+  | 'select'
+  | 'intro'
+  | 'fight'
+  | 'round-break'
+  | 'match-over';
+
+export interface OnlinePlayerSlot {
+  id: string;
+  seat: number; // 1..4 (P1..P4)
+  name: string;
+  chassis: BotId;
+  head: BotId;
+  ready: boolean;
+  rematchReady: boolean;
+  wins: number;
+  streak: number;
+}
+
+export interface OnlineRoomState {
+  roomCode: string;
+  maxPlayers: OnlineMaxPlayers;
+  rotationMode: OnlineRotationMode;
+  players: OnlinePlayerSlot[];
+  activePair: [string, string] | null;
+  arenaId: ArenaId;
+  randomArena: boolean;
+  blindPick: boolean;
+  bossesAllowed: boolean;
+  phase: OnlineRoomPhase;
+  boutNumber: number;
+  lastWinnerId: string | null;
+}
+
 export type NetStatus =
   | 'idle'
   | 'creating'
@@ -16,18 +55,18 @@ export type NetStatus =
 export type NetMessage =
   | { type: 'ping'; sentAt: number }
   | { type: 'pong'; sentAt: number }
+  | { type: 'room_welcome'; yourPlayerId: string; room: OnlineRoomState }
+  | { type: 'room_state'; room: OnlineRoomState }
+  | { type: 'room_full'; maxPlayers: number }
   | {
-      type: 'select_sync';
+      type: 'player_pick';
       chassis: BotId;
       head: BotId;
       ready: boolean;
-      arenaId?: ArenaId;
-      randomArena?: boolean;
-      blindPick?: boolean;
-      bossesAllowed?: boolean;
     }
   | {
       type: 'start_bout';
+      room: OnlineRoomState;
       p1Chassis: BotId;
       p1Head: BotId;
       p2Chassis: BotId;
@@ -49,7 +88,7 @@ export type NetMessage =
     }
   | { type: 'state_sync'; state: MatchState; sfx: SfxEvent[]; seq: number }
   | { type: 'rematch_vote'; ready: boolean }
-  | { type: 'return_select' };
+  | { type: 'return_select'; room: OnlineRoomState };
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PEER_PREFIX = 'wgb-v1-';
@@ -73,6 +112,70 @@ export function buildInviteUrl(code: string): string {
   const url = new URL(window.location.href);
   url.searchParams.set('room', code);
   return url.toString();
+}
+
+/**
+ * Pure helper: updates wins/streaks and computes the rotated queue + next activePair
+ * after a match ends in a 2-, 3-, or 4-player online room.
+ */
+export function rotateOnlineRoomAfterMatch(
+  room: OnlineRoomState,
+  winnerSide: 0 | 1,
+): OnlineRoomState {
+  if (!room.activePair || room.players.length < 2) return room;
+  const [leftId, rightId] = room.activePair;
+  const winnerId = winnerSide === 0 ? leftId : rightId;
+  const loserId = winnerSide === 0 ? rightId : leftId;
+
+  const updatedPlayers = room.players.map((p) => {
+    if (p.id === winnerId) {
+      return { ...p, wins: p.wins + 1, streak: p.streak + 1, ready: false, rematchReady: false };
+    }
+    if (p.id === loserId) {
+      return { ...p, streak: 0, ready: false, rematchReady: false };
+    }
+    return { ...p, ready: false, rematchReady: false };
+  });
+
+  if (updatedPlayers.length === 2) {
+    return {
+      ...room,
+      players: updatedPlayers,
+      activePair: [leftId, rightId],
+      lastWinnerId: winnerId,
+    };
+  }
+
+  const byId = new Map(updatedPlayers.map((p) => [p.id, p]));
+  const leftPlayer = byId.get(leftId);
+  const rightPlayer = byId.get(rightId);
+  const winner = byId.get(winnerId);
+  const loser = byId.get(loserId);
+  const waiting = updatedPlayers.filter((p) => p.id !== leftId && p.id !== rightId);
+
+  if (!leftPlayer || !rightPlayer || !winner || !loser || waiting.length === 0) {
+    return { ...room, players: updatedPlayers, lastWinnerId: winnerId };
+  }
+
+  let reordered: OnlinePlayerSlot[];
+  if (room.rotationMode === 'king') {
+    // King of the Ring (Winner Stays On): Winner defends against next waiting challenger; loser goes to back!
+    const nextChallenger = waiting[0];
+    reordered = [winner, nextChallenger, ...waiting.slice(1), loser];
+  } else if (updatedPlayers.length >= 4 && waiting.length >= 2) {
+    // 4P Tournament Rotate: waiting pair steps right in while both previous fighters rotate to the back!
+    reordered = [waiting[0], waiting[1], ...waiting.slice(2), winner, loser];
+  } else {
+    // 3P Fair Rotate: right fighter stays vs waiting player, left fighter rotates to the back (P1vP2 -> P2vP3 -> P3vP1)!
+    reordered = [rightPlayer, waiting[0], ...waiting.slice(1), leftPlayer];
+  }
+
+  return {
+    ...room,
+    players: reordered,
+    activePair: [reordered[0].id, reordered[1].id],
+    lastWinnerId: winnerId,
+  };
 }
 
 function getPeerOptions(): PeerOptions {
@@ -120,17 +223,23 @@ function getPeerOptions(): PeerOptions {
 
 export interface OnlineNetCallbacks {
   onStatusChange: (status: NetStatus, detail?: string) => void;
-  onMessage: (msg: NetMessage) => void;
+  onMessage: (msg: NetMessage, fromPeerId: string) => void;
   onPingUpdate: (pingMs: number) => void;
+  onPeerConnected?: (peerId: string) => void;
+  onPeerDisconnected?: (peerId: string) => void;
 }
 
 export class OnlineNetClient {
   private peer: Peer | null = null;
-  private conn: DataConnection | null = null;
+  // Host holds 0..(maxPlayers-1) guest connections; Guest holds its 1 host connection
+  private hostConn: DataConnection | null = null;
+  private guestConns = new Map<string, DataConnection>();
+  private guestPings = new Map<string, number>();
   private callbacks: OnlineNetCallbacks;
 
   public role: NetRole | null = null;
   public roomCode = '';
+  public maxPlayers: OnlineMaxPlayers = 4;
   public status: NetStatus = 'idle';
   public statusDetail = '';
   public pingMs: number | null = null;
@@ -149,32 +258,59 @@ export class OnlineNetClient {
 
   private handleVisibilityChange = (): void => {
     if (document.visibilityState !== 'visible') return;
-    if (this.role !== 'host' || !this.roomCode || this.isConnected()) return;
-    if (this.status !== 'waiting' && this.status !== 'disconnected') return;
+    if (this.role !== 'host' || !this.roomCode) return;
 
     // On iOS/Android, switching apps to text an invite link suspends WebSockets.
-    // Automatically revive the exact same room code when the Host returns!
+    // Revive signaling so additional friends (P2/P3/P4) can still join the room!
     if (this.peer && !this.peer.destroyed) {
-      if (this.peer.disconnected) {
-        this.setStatus('waiting', `Reconnecting room ${this.roomCode}...`);
+      if (this.peer.disconnected && this.getOpenGuestCount() + 1 < this.maxPlayers) {
+        if (!this.isConnected()) {
+          this.setStatus('waiting', `Reconnecting room ${this.roomCode}...`);
+        }
         try {
           this.peer.reconnect();
         } catch {
-          this.startHostPeer(this.roomCode);
+          if (!this.isConnected()) {
+            this.startHostPeer(this.roomCode);
+          }
         }
       }
-    } else {
+    } else if (!this.isConnected() && (this.status === 'waiting' || this.status === 'disconnected')) {
       this.startHostPeer(this.roomCode);
     }
   };
 
-  public isConnected(): boolean {
-    return this.status === 'connected' && this.conn !== null && this.conn.open;
+  public getOpenGuestCount(): number {
+    let count = 0;
+    for (const c of this.guestConns.values()) {
+      if (c.open) count += 1;
+    }
+    return count;
   }
 
-  public hostRoom(customCode?: string): void {
+  public getConnectedPeerIds(): string[] {
+    const ids: string[] = [];
+    for (const [id, c] of this.guestConns.entries()) {
+      if (c.open) ids.push(id);
+    }
+    return ids;
+  }
+
+  public isConnected(): boolean {
+    if (this.role === 'host') {
+      return this.status === 'connected' && this.getOpenGuestCount() > 0;
+    }
+    return this.status === 'connected' && this.hostConn !== null && this.hostConn.open;
+  }
+
+  public setMaxPlayers(maxPlayers: OnlineMaxPlayers): void {
+    this.maxPlayers = maxPlayers;
+  }
+
+  public hostRoom(maxPlayers: OnlineMaxPlayers = this.maxPlayers, customCode?: string): void {
     this.disconnect(false);
     this.role = 'host';
+    this.maxPlayers = maxPlayers;
     this.idRetries = 0;
     this.hostReconnectAttempts = 0;
     this.startHostPeer(customCode ? normalizeRoomCode(customCode) : generateRoomCode());
@@ -185,7 +321,7 @@ export class OnlineNetClient {
     this.clearReconnectTimer();
     this.cleanupPeer();
     this.roomCode = code;
-    this.setStatus('creating', `Opening room ${code} on signaling server...`);
+    this.setStatus('creating', `Opening ${this.maxPlayers}P room ${code} on signaling server...`);
 
     const peer = new Peer(`${PEER_PREFIX}${code}`, getPeerOptions());
     this.peer = peer;
@@ -207,18 +343,34 @@ export class OnlineNetClient {
       this.hostReconnectAttempts = 0;
       this.setStatus(
         'waiting',
-        `Room ${code} ready! Keep this tab open and share the code or invite link.`,
+        `Room ${code} ready (1/${this.maxPlayers} players)! Share the code or invite link with friends.`,
       );
     });
 
     peer.on('connection', (incoming) => {
       if (this.peer !== peer) return;
-      if (this.conn && this.conn.open) {
-        incoming.close();
+      const openSlotsUsed = 1 + this.guestConns.size;
+      if (openSlotsUsed >= this.maxPlayers) {
+        incoming.on('open', () => {
+          try {
+            incoming.send({ type: 'room_full', maxPlayers: this.maxPlayers } satisfies NetMessage);
+          } catch {
+            // Ignore
+          }
+          window.setTimeout(() => {
+            try {
+              incoming.close();
+            } catch {
+              // Ignore
+            }
+          }, 150);
+        });
         return;
       }
-      this.setStatus('waiting', `Friend found! Establishing WebRTC link for room ${code}...`);
-      this.attachConnection(incoming);
+      if (!this.isConnected()) {
+        this.setStatus('waiting', `Player joining room ${code}... establishing WebRTC link...`);
+      }
+      this.attachHostGuestConnection(incoming);
     });
 
     peer.on('error', (err) => {
@@ -237,8 +389,17 @@ export class OnlineNetClient {
 
     peer.on('disconnected', () => {
       if (this.peer !== peer) return;
-      // Once WebRTC P2P is connected, signaling socket drops do not affect gameplay
-      if (this.isConnected()) return;
+      // Keep signaling alive while open slots remain so P3/P4 can join, without interrupting active matches
+      if (this.isConnected()) {
+        if (this.getOpenGuestCount() + 1 < this.maxPlayers && !peer.destroyed) {
+          try {
+            peer.reconnect();
+          } catch {
+            // Ignore
+          }
+        }
+        return;
+      }
       if (this.status === 'waiting') {
         if (this.hostReconnectAttempts < 5 && !peer.destroyed) {
           this.hostReconnectAttempts += 1;
@@ -260,7 +421,7 @@ export class OnlineNetClient {
         } else {
           this.setStatus(
             'disconnected',
-            `Room ${code} paused while tab was inactive. Tap "Create Online Room" or return to retry.`,
+            `Room ${code} paused while tab was inactive. Tap "Create Online Room" to retry.`,
           );
         }
       }
@@ -304,7 +465,7 @@ export class OnlineNetClient {
         reliable: true,
         serialization: 'binary',
       });
-      this.attachConnection(conn);
+      this.attachGuestToHostConnection(conn);
     });
 
     peer.on('error', (err) => {
@@ -315,11 +476,65 @@ export class OnlineNetClient {
     });
   }
 
-  private attachConnection(conn: DataConnection): void {
-    this.conn = conn;
+  private attachHostGuestConnection(conn: DataConnection): void {
+    const peerId = conn.peer;
+    this.guestConns.set(peerId, conn);
+
+    conn.on('open', () => {
+      if (this.guestConns.get(peerId) !== conn) return;
+      this.clearConnectTimeout();
+      this.clearReconnectTimer();
+      const wasConnected = this.status === 'connected';
+      if (!wasConnected) {
+        this.setStatus('connected', `Connected in room ${this.roomCode}!`);
+      }
+      this.startPingLoop();
+      this.callbacks.onPeerConnected?.(peerId);
+    });
+
+    conn.on('data', (raw) => {
+      if (this.guestConns.get(peerId) !== conn) return;
+      if (!raw || typeof raw !== 'object' || !('type' in raw)) return;
+      const msg = raw as NetMessage;
+      if (msg.type === 'ping') {
+        this.sendTo(peerId, { type: 'pong', sentAt: msg.sentAt });
+        return;
+      }
+      if (msg.type === 'pong') {
+        const rtt = Math.max(1, Math.round(performance.now() - msg.sentAt));
+        this.guestPings.set(peerId, rtt);
+        this.recomputeHostPing();
+        return;
+      }
+      this.callbacks.onMessage(msg, peerId);
+    });
+
+    const handleClose = () => {
+      if (this.guestConns.get(peerId) !== conn) return;
+      this.guestConns.delete(peerId);
+      this.guestPings.delete(peerId);
+      this.recomputeHostPing();
+      this.callbacks.onPeerDisconnected?.(peerId);
+      if (this.getOpenGuestCount() === 0) {
+        this.stopPingLoop();
+        if (this.status === 'connected') {
+          this.setStatus(
+            'waiting',
+            `All other players left. Room ${this.roomCode} is still open for friends!`,
+          );
+        }
+      }
+    };
+
+    conn.on('close', handleClose);
+    conn.on('error', handleClose);
+  }
+
+  private attachGuestToHostConnection(conn: DataConnection): void {
+    this.hostConn = conn;
 
     conn.on('iceStateChanged', (iceState) => {
-      if (this.conn !== conn) return;
+      if (this.hostConn !== conn) return;
       if (iceState === 'checking' && this.status === 'joining') {
         this.joinStage = 'ice';
         this.setStatus('joining', `Room ${this.roomCode} found — negotiating WebRTC/TURN link...`);
@@ -334,7 +549,7 @@ export class OnlineNetClient {
     });
 
     conn.on('open', () => {
-      if (this.conn !== conn) return;
+      if (this.hostConn !== conn) return;
       this.joinStage = 'open';
       this.clearConnectTimeout();
       this.clearReconnectTimer();
@@ -343,7 +558,7 @@ export class OnlineNetClient {
     });
 
     conn.on('data', (raw) => {
-      if (this.conn !== conn) return;
+      if (this.hostConn !== conn) return;
       if (!raw || typeof raw !== 'object' || !('type' in raw)) return;
       const msg = raw as NetMessage;
       if (msg.type === 'ping') {
@@ -356,31 +571,76 @@ export class OnlineNetClient {
         this.callbacks.onPingUpdate(rtt);
         return;
       }
-      this.callbacks.onMessage(msg);
+      if (msg.type === 'room_full') {
+        this.clearConnectTimeout();
+        this.cleanupPeer();
+        this.setStatus(
+          'error',
+          `Room "${this.roomCode}" is full (${msg.maxPlayers}/${msg.maxPlayers} players).`,
+        );
+        return;
+      }
+      this.callbacks.onMessage(msg, 'host');
     });
 
     conn.on('close', () => {
-      if (this.conn !== conn) return;
+      if (this.hostConn !== conn) return;
       this.stopPingLoop();
-      this.conn = null;
+      this.hostConn = null;
       if (this.status === 'connected' || this.status === 'joining') {
-        this.setStatus('disconnected', 'Opponent disconnected from the room.');
+        this.setStatus('disconnected', 'Host closed the room or disconnected.');
       }
     });
 
     conn.on('error', (err) => {
-      if (this.conn !== conn) return;
+      if (this.hostConn !== conn) return;
       this.clearConnectTimeout();
       this.setStatus('error', `Connection error: ${err.message || 'WebRTC channel closed.'}`);
     });
   }
 
+  private recomputeHostPing(): void {
+    if (this.guestPings.size === 0) {
+      this.pingMs = null;
+      return;
+    }
+    let sum = 0;
+    for (const v of this.guestPings.values()) sum += v;
+    const avg = Math.max(1, Math.round(sum / this.guestPings.size));
+    this.pingMs = avg;
+    this.callbacks.onPingUpdate(avg);
+  }
+
+  /** Host broadcasts to all connected guests; Guest sends to Host. */
   public send(msg: NetMessage): void {
-    if (!this.conn || !this.conn.open) return;
+    if (this.role === 'host') {
+      for (const conn of this.guestConns.values()) {
+        if (!conn.open) continue;
+        try {
+          conn.send(msg);
+        } catch {
+          // Ignore transient send errors while closing
+        }
+      }
+      return;
+    }
+    if (!this.hostConn || !this.hostConn.open) return;
     try {
-      this.conn.send(msg);
+      this.hostConn.send(msg);
     } catch {
       // Ignore transient send errors while closing
+    }
+  }
+
+  /** Host unicasts to a specific guest peerId. */
+  public sendTo(peerId: string, msg: NetMessage): void {
+    if (this.role !== 'host') return;
+    const conn = this.guestConns.get(peerId);
+    if (!conn || !conn.open) return;
+    try {
+      conn.send(msg);
+    } catch {
+      // Ignore transient send errors
     }
   }
 
@@ -399,15 +659,24 @@ export class OnlineNetClient {
   }
 
   private cleanupPeer(): void {
-    if (this.conn) {
-      const c = this.conn;
-      this.conn = null;
+    if (this.hostConn) {
+      const c = this.hostConn;
+      this.hostConn = null;
       try {
         c.close();
       } catch {
         // Ignore
       }
     }
+    for (const c of this.guestConns.values()) {
+      try {
+        c.close();
+      } catch {
+        // Ignore
+      }
+    }
+    this.guestConns.clear();
+    this.guestPings.clear();
     if (this.peer) {
       const p = this.peer;
       this.peer = null;
