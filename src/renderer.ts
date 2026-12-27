@@ -1,3 +1,4 @@
+import { ROUND_DURATION_MS } from './engine';
 import { ARENAS, BOT_ROSTER, CORNER_PALETTES, getCornerPalettes } from './roster';
 import type { ArenaId, BotId, BotPalette, FighterState, MatchState } from './types';
 
@@ -136,7 +137,7 @@ export function renderMatch(
   if (
     viewState.mode === 'online' &&
     (viewState.phase === 'ready_banner' ||
-      (viewState.phase === 'fighting' && viewState.roundTimeMs > 56_000))
+      (viewState.phase === 'fighting' && viewState.roundTimeMs > ROUND_DURATION_MS - 4_000))
   ) {
     drawYouPointer(ctx, f0, timeMs);
   }
@@ -942,10 +943,11 @@ function drawFlipScoreboard(
   ctx.stroke();
 
   ctx.fillStyle = lowTime ? '#FCA5A5' : '#FEF08A';
-  ctx.font = '700 26px "Chakra Petch", sans-serif';
+  ctx.font =
+    secs >= 100 ? '700 22px "Chakra Petch", sans-serif' : '700 26px "Chakra Petch", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(secs).padStart(2, '0'), cx, topY + 55);
+  ctx.fillText(String(secs).padStart(2, '0'), cx, topY + 55, 56);
 
   ctx.restore();
 }

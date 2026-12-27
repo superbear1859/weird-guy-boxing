@@ -13,7 +13,7 @@ import type {
   PunchKind,
 } from './types';
 
-export const ROUND_DURATION_MS = 60_000;
+export const ROUND_DURATION_MS = 100_000;
 export const MAX_ROUNDS = 3;
 export const HEAD_POPS_FOR_TKO = 6;
 
