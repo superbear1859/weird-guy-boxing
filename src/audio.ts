@@ -15,6 +15,7 @@ class SoundEngine {
   private noiseBuffer: AudioBuffer | null = null;
 
   private muted = false;
+  private musicPaused = false;
   private currentTrack: MusicTrack = 'none';
   private stepIndex = 0;
   private nextStepTime = 0;
@@ -540,8 +541,35 @@ class SoundEngine {
     }
   }
 
+  public playPauseToggle(paused: boolean): void {
+    if (paused) {
+      this.playTone(620, 440, 0.08, 'triangle', 0.28);
+      this.playTone(440, 330, 0.1, 'triangle', 0.24, 0.065);
+    } else {
+      this.playTone(392, 523, 0.07, 'triangle', 0.28);
+      this.playTone(523, 660, 0.1, 'triangle', 0.28, 0.06);
+    }
+  }
+
+  public setMusicPaused(paused: boolean): void {
+    this.musicPaused = paused;
+    if (paused) {
+      if (this.schedulerId !== null) {
+        window.clearInterval(this.schedulerId);
+        this.schedulerId = null;
+      }
+      return;
+    }
+    if (this.currentTrack === 'none' || this.schedulerId !== null) return;
+    const ready = this.getReady();
+    if (!ready) return;
+    this.nextStepTime = ready.ctx.currentTime + 0.05;
+    this.schedulerId = window.setInterval(() => this.scheduleMusicSteps(), 40);
+  }
+
   public startMusic(track: MusicTrack): void {
-    if (this.currentTrack === track) return;
+    if (this.currentTrack === track && !this.musicPaused) return;
+    this.musicPaused = false;
     this.currentTrack = track;
     if (this.schedulerId !== null) {
       window.clearInterval(this.schedulerId);
@@ -563,7 +591,7 @@ class SoundEngine {
 
   private scheduleMusicSteps(): void {
     const ready = this.getReady();
-    if (!ready || this.currentTrack === 'none') return;
+    if (!ready || this.currentTrack === 'none' || this.musicPaused) return;
     const { ctx } = ready;
 
     const bpm = this.currentTrack === 'intense' ? 154 : this.currentTrack === 'fight' ? 136 : 114;

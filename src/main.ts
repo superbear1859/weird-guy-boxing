@@ -41,11 +41,14 @@ class WeirdGuyBoxingApp {
   private touchUpperBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
   private touchToggleBtn!: HTMLButtonElement;
+  private pauseBtn!: HTMLButtonElement;
   private menuBtn!: HTMLButtonElement;
 
   private stats: SavedStats = loadStats();
   private screen: ScreenId = 'title';
   private mode: GameMode = 'arcade';
+  private paused = false;
+  private pausedAtMs = 0;
   private showHelpModal = false;
   private forceTouchDeck = false;
   private confirmResetChars = false;
@@ -126,6 +129,7 @@ class WeirdGuyBoxingApp {
             <span class="brand-mini-tag">8 Attacks • ${ALL_BOT_IDS.length} Bots • 3 Arena Levels • Blue vs Orange</span>
           </div>
           <div class="topbar-actions">
+            <button id="btn-pause" class="btn btn-sm" style="display:none;" title="Pause / Resume Match (Esc)">⏸ Pause</button>
             <button id="btn-touch-toggle" class="btn btn-sm" title="Toggle On-Screen Touch Controls">Touch Pad</button>
             <button id="btn-mute" class="btn btn-sm" title="Toggle Audio">${this.stats.muted ? 'Sound: OFF' : 'Sound: ON'}</button>
             <button id="btn-menu" class="btn btn-sm" style="display:none;">Main Menu</button>
@@ -182,9 +186,15 @@ class WeirdGuyBoxingApp {
     this.touchUpperBtn = document.getElementById('touch-upper') as HTMLButtonElement;
     this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
     this.touchToggleBtn = document.getElementById('btn-touch-toggle') as HTMLButtonElement;
+    this.pauseBtn = document.getElementById('btn-pause') as HTMLButtonElement;
     this.menuBtn = document.getElementById('btn-menu') as HTMLButtonElement;
 
     this.setupCanvasResolution();
+
+    this.pauseBtn.addEventListener('click', () => {
+      sound.unlock();
+      this.togglePause();
+    });
 
     this.muteBtn.addEventListener('click', () => {
       sound.unlock();
@@ -214,6 +224,7 @@ class WeirdGuyBoxingApp {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         sound.unlock();
+        if (this.screen !== 'fight' || this.paused) return;
         this.p1Queued[key] = true;
       });
     };
@@ -229,6 +240,7 @@ class WeirdGuyBoxingApp {
     blockEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       sound.unlock();
+      if (this.screen !== 'fight' || this.paused) return;
       this.touchBlockHeld = true;
     });
     const endBlock = () => {
@@ -256,17 +268,33 @@ class WeirdGuyBoxingApp {
       }
       sound.unlock();
 
-      if (code === 'Escape') {
+      if (code === 'Escape' && !e.repeat) {
         if (this.showHelpModal) {
           this.showHelpModal = false;
           this.renderOverlay();
+        } else if (this.screen === 'fight') {
+          this.togglePause();
         } else if (this.screen !== 'title') {
           this.goToTitle();
         }
         return;
       }
 
+      if (
+        this.screen === 'fight' &&
+        !this.showHelpModal &&
+        !e.repeat &&
+        (code === 'Pause' || (this.mode === 'arcade' && code === 'KeyP'))
+      ) {
+        this.togglePause();
+        return;
+      }
+
       if ((code === 'Space' || code === 'Enter') && !e.repeat) {
+        if (this.screen === 'fight' && this.paused && !this.showHelpModal) {
+          this.setPaused(false);
+          return;
+        }
         if (this.screen === 'intro') {
           this.beginFightFromIntro();
           return;
@@ -277,7 +305,7 @@ class WeirdGuyBoxingApp {
         }
       }
 
-      if (this.screen !== 'fight') return;
+      if (this.screen !== 'fight' || this.paused) return;
 
       this.heldKeys.add(code);
       if (e.repeat) return;
@@ -348,11 +376,58 @@ class WeirdGuyBoxingApp {
     this.renderOverlay();
   }
 
+  private clearQueuedInputs(): void {
+    this.heldKeys.clear();
+    this.touchBlockHeld = false;
+    this.p1Queued = {
+      jab: false,
+      hook: false,
+      cross: false,
+      sweep: false,
+      uppercut: false,
+      hammer: false,
+      dodge: false,
+    };
+    this.p2Queued = {
+      jab: false,
+      hook: false,
+      cross: false,
+      sweep: false,
+      uppercut: false,
+      hammer: false,
+      dodge: false,
+    };
+  }
+
+  private setPaused(next: boolean): void {
+    if (this.screen !== 'fight' || this.paused === next) return;
+    this.paused = next;
+    this.showHelpModal = false;
+    this.clearQueuedInputs();
+    if (next) {
+      this.pausedAtMs = performance.now();
+      sound.setMusicPaused(true);
+      sound.playPauseToggle(true);
+    } else {
+      this.lastFrameTime = performance.now();
+      sound.setMusicPaused(false);
+      sound.playPauseToggle(false);
+    }
+    this.renderOverlay();
+  }
+
+  private togglePause(): void {
+    if (this.screen !== 'fight') return;
+    this.setPaused(!this.paused);
+  }
+
   private goToTitle(): void {
     this.screen = 'title';
+    this.paused = false;
     this.showHelpModal = false;
     this.confirmResetChars = false;
     this.circuit = null;
+    sound.setMusicPaused(false);
     this.engine = this.createAttractMatch('workbench');
     sound.startMusic('menu');
     this.renderOverlay();
@@ -360,6 +435,9 @@ class WeirdGuyBoxingApp {
 
   private openSelect(mode: GameMode): void {
     sound.playUiConfirm();
+    this.paused = false;
+    this.showHelpModal = false;
+    sound.setMusicPaused(false);
     sound.startMusic('menu');
     this.confirmResetChars = false;
     const cameFromArcadeWin =
@@ -442,9 +520,13 @@ class WeirdGuyBoxingApp {
     p2H: BotId,
     arenaId: ArenaId,
   ): void {
+    this.paused = false;
+    this.showHelpModal = false;
+    sound.setMusicPaused(false);
     const match = createMatch(this.mode, p1C, p1H, p2C, p2H, arenaId);
     this.engine = new MatchEngine(match);
     this.engine.onRoundBreak = () => {
+      this.paused = false;
       this.screen = 'round-break';
       this.renderOverlay();
     };
@@ -458,26 +540,12 @@ class WeirdGuyBoxingApp {
   private beginFightFromIntro(): void {
     sound.unlock();
     sound.playUiConfirm();
+    this.paused = false;
+    this.showHelpModal = false;
+    sound.setMusicPaused(false);
     this.screen = 'fight';
-    this.heldKeys.clear();
-    this.p1Queued = {
-      jab: false,
-      hook: false,
-      cross: false,
-      sweep: false,
-      uppercut: false,
-      hammer: false,
-      dodge: false,
-    };
-    this.p2Queued = {
-      jab: false,
-      hook: false,
-      cross: false,
-      sweep: false,
-      uppercut: false,
-      hammer: false,
-      dodge: false,
-    };
+    this.clearQueuedInputs();
+    this.lastFrameTime = performance.now();
     const isWorldLevel = this.engine.state.arenaId === 'hydro-lab';
     sound.startMusic(isWorldLevel ? 'intense' : 'fight');
     this.renderOverlay();
@@ -485,13 +553,20 @@ class WeirdGuyBoxingApp {
 
   private resumeNextRound(): void {
     sound.playUiConfirm();
+    this.paused = false;
+    this.showHelpModal = false;
+    sound.setMusicPaused(false);
     this.screen = 'fight';
-    this.heldKeys.clear();
+    this.clearQueuedInputs();
+    this.lastFrameTime = performance.now();
     this.engine.startNextRound();
     this.renderOverlay();
   }
 
   private handleMatchEnded(finishedState: MatchState): void {
+    this.paused = false;
+    this.showHelpModal = false;
+    sound.setMusicPaused(false);
     const res = finishedState.result;
     if (res) {
       this.stats.totalHeadPops += res.scores[0] + res.scores[1];
@@ -545,7 +620,12 @@ class WeirdGuyBoxingApp {
     this.previewCanvases = [];
     this.menuBtn.style.display = this.screen === 'title' ? 'none' : 'inline-block';
 
-    if (this.screen === 'fight') {
+    const inFight = this.screen === 'fight';
+    this.pauseBtn.style.display = inFight ? 'inline-block' : 'none';
+    this.pauseBtn.textContent = this.paused ? '▶ Resume' : '⏸ Pause';
+    this.pauseBtn.classList.toggle('btn-amber', this.paused);
+
+    if (inFight && !this.paused) {
       this.overlay.className = 'overlay-layer';
       this.overlay.innerHTML = '';
       return;
@@ -556,6 +636,11 @@ class WeirdGuyBoxingApp {
 
     if (this.showHelpModal) {
       this.renderHelpOverlay();
+      return;
+    }
+
+    if (inFight && this.paused) {
+      this.renderPauseOverlay();
       return;
     }
 
@@ -579,6 +664,73 @@ class WeirdGuyBoxingApp {
         this.renderMatchOverOverlay();
         break;
     }
+  }
+
+  private renderPauseOverlay(): void {
+    const s = this.engine.state;
+    const p1 = BOT_ROSTER[s.fighters[0].chassisId];
+    const p2 = BOT_ROSTER[s.fighters[1].chassisId];
+    const secs = Math.ceil(s.roundTimeMs / 1000);
+    const roundLabel = s.suddenDeath ? 'SUDDEN DEATH' : `ROUND ${s.round}/${s.maxRounds}`;
+    const pauseShortcut = this.mode === 'arcade' ? 'Esc / P / Space' : 'Esc / Space';
+
+    this.overlay.innerHTML = `
+      <div class="panel modal-panel" style="width:min(520px,95%);">
+        <div class="panel-header">
+          <h2 class="panel-title">⏸ MATCH PAUSED</h2>
+          <span class="kit-tag">${roundLabel} • ${String(secs).padStart(2, '0')}s</span>
+        </div>
+
+        <div class="score-summary match-over-scores">
+          <span class="score-fighter-name left">BLUE: ${p1.name}</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${s.fighters[0].headPopsScored}</span>
+          <span class="score-dash">–</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${s.fighters[1].headPopsScored}</span>
+          <span class="score-fighter-name right">ORANGE: ${p2.name}</span>
+        </div>
+
+        <div class="tip-box">
+          <strong>TIP:</strong> ${p2.name} is 🛡 Strong vs <strong>${p2.trait.strongAgainst}</strong> and ⚡ Weak vs <strong>${p2.trait.weakAgainst}</strong>!
+        </div>
+
+        <div class="cta-stack">
+          <button id="btn-pause-resume" class="btn btn-primary">▶ Resume Fight (${pauseShortcut})</button>
+          <div class="cta-row">
+            <button id="btn-pause-restart" class="btn btn-orange btn-sm">↻ Restart Bout</button>
+            <button id="btn-pause-help" class="btn btn-amber btn-sm">Controls &amp; 8-Attack Guide</button>
+            <button id="btn-pause-switch" class="btn btn-sm">Switch Fighter</button>
+            <button id="btn-pause-menu" class="btn btn-sm">Main Menu</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-pause-resume')!.addEventListener('click', () => {
+      this.setPaused(false);
+    });
+    document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
+      sound.playUiConfirm();
+      this.prepareBout(
+        s.fighters[0].chassisId,
+        s.fighters[0].headId,
+        s.fighters[1].chassisId,
+        s.fighters[1].headId,
+        s.arenaId,
+      );
+      this.beginFightFromIntro();
+    });
+    document.getElementById('btn-pause-help')!.addEventListener('click', () => {
+      sound.playUiClick();
+      this.showHelpModal = true;
+      this.renderOverlay();
+    });
+    document.getElementById('btn-pause-switch')!.addEventListener('click', () => {
+      this.openSelect(this.mode);
+    });
+    document.getElementById('btn-pause-menu')!.addEventListener('click', () => {
+      sound.playUiClick();
+      this.goToTitle();
+    });
   }
 
   private renderTitleOverlay(): void {
@@ -649,7 +801,7 @@ class WeirdGuyBoxingApp {
             <div><strong>R</strong> (or C) — <strong>Piston Cross</strong> (interrupts opponent windups for 1.5x!)</div>
             <div><strong>F</strong> (or V) — <strong>Hydro-Sweep</strong> (wide arc that <strong>catches Dodges</strong>!)</div>
             <div><strong>W</strong> (or ↑) — Heavy <strong>Uppercut</strong> / <strong>Hydro-Super</strong> at 100% PSI</div>
-            <div><strong>Q</strong> (or X) — <strong>Hammer Slam</strong> (armor-piercing!) • <strong>A</strong> Dodge • <strong>S</strong> Block</div>
+            <div><strong>Q</strong> (or X) — <strong>Hammer Slam</strong> • <strong>A</strong> Dodge • <strong>S</strong> Block • <strong>Esc / P</strong> Pause</div>
           </div>
           <div class="help-box">
             <h3>Player 2 — Orange Corner (2P Versus)</h3>
@@ -658,7 +810,7 @@ class WeirdGuyBoxingApp {
             <div><strong>P or /</strong> — <strong>Piston Cross</strong> (interrupts opponent windups!)</div>
             <div><strong>; or N</strong> — <strong>Hydro-Sweep</strong> (catches Dodges!)</div>
             <div><strong>↑ or I</strong> — Heavy <strong>Uppercut / Hydro-Super</strong></div>
-            <div><strong>O or .</strong> — <strong>Hammer Slam</strong> • <strong>→ / L</strong> Dodge • <strong>↓ / K</strong> Block</div>
+            <div><strong>O or .</strong> — <strong>Hammer Slam</strong> • <strong>→ / L</strong> Dodge • <strong>↓ / K</strong> Block • <strong>Esc</strong> Pause</div>
           </div>
           <div class="help-box">
             <h3>⚡ Tactical Counters (Rock-Paper-Pistons!)</h3>
@@ -1352,21 +1504,23 @@ class WeirdGuyBoxingApp {
     this.lastFrameTime = now;
 
     if (this.screen === 'fight') {
-      if (this.engine.state.hitStopMs > 0) {
-        const empty: FighterInput = {
-          jabPressed: false,
-          hookPressed: false,
-          crossPressed: false,
-          sweepPressed: false,
-          uppercutPressed: false,
-          hammerPressed: false,
-          dodgePressed: false,
-          blockHeld: false,
-        };
-        this.engine.step(dt, empty, empty);
-      } else {
-        const [p1In, p2In] = this.consumeInputs();
-        this.engine.step(dt, p1In, p2In);
+      if (!this.paused) {
+        if (this.engine.state.hitStopMs > 0) {
+          const empty: FighterInput = {
+            jabPressed: false,
+            hookPressed: false,
+            crossPressed: false,
+            sweepPressed: false,
+            uppercutPressed: false,
+            hammerPressed: false,
+            dodgePressed: false,
+            blockHeld: false,
+          };
+          this.engine.step(dt, empty, empty);
+        } else {
+          const [p1In, p2In] = this.consumeInputs();
+          this.engine.step(dt, p1In, p2In);
+        }
       }
     } else if (this.screen === 'title' || this.screen === 'select' || this.screen === 'ladder') {
       const f0 = this.engine.state.fighters[0];
@@ -1382,8 +1536,8 @@ class WeirdGuyBoxingApp {
     }
 
     const p1State = this.engine.state.fighters[0];
-    const flurryReady = this.screen === 'fight' && p1State.perfectDodgeTimerMs > 0;
-    const superReady = this.screen === 'fight' && p1State.pressure >= 100;
+    const flurryReady = this.screen === 'fight' && !this.paused && p1State.perfectDodgeTimerMs > 0;
+    const superReady = this.screen === 'fight' && !this.paused && p1State.pressure >= 100;
     this.touchJabBtn.classList.toggle('flurry-ready', flurryReady);
     this.touchUpperBtn.classList.toggle('super-ready', superReady);
     const jabMain = this.touchJabBtn.firstElementChild;
@@ -1429,7 +1583,8 @@ class WeirdGuyBoxingApp {
       },
     };
 
-    renderMatch(this.ctx, this.engine.state, now, activeKeys);
+    const renderNow = this.screen === 'fight' && this.paused ? this.pausedAtMs : now;
+    renderMatch(this.ctx, this.engine.state, renderNow, activeKeys);
 
     for (const item of this.previewCanvases) {
       const pctx = item.canvas.getContext('2d');

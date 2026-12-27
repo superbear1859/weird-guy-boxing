@@ -49,6 +49,7 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
 | **Hydro-Sweep (Catch Dodge)** | `F` *(or `V` in 1P)* | `;`, `N`, or `Numpad 0` |
 | **Uppercut / Hydro-Super** | `W` *(or `↑` in 1P)* | `↑` or `I` |
 | **Overhead Hammer Slam (Pierce)** | `Q` *(or `X` in 1P)* | `O`, `.`, or `Numpad 2` |
+| **Pause / Resume Match** | `⏸ Pause` button, `Esc`, or `P` *(in 1P)* | `⏸ Pause` button or `Esc` |
 
 ## Development & GitHub Pages
 ```bash
