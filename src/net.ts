@@ -38,6 +38,7 @@ export interface OnlineRoomState {
   randomArena: boolean;
   blindPick: boolean;
   bossesAllowed: boolean;
+  noDuplicateBots: boolean;
   phase: OnlineRoomPhase;
   boutNumber: number;
   lastWinnerId: string | null;
@@ -176,6 +177,40 @@ export function rotateOnlineRoomAfterMatch(
     activePair: [reordered[0].id, reordered[1].id],
     lastWinnerId: winnerId,
   };
+}
+
+/**
+ * Pure helper: when noDuplicateBots is enabled, ensures every player in the room
+ * has a distinct bot chassis by reassigning any duplicate picks to the first open allowed bot.
+ */
+export function enforceNoDuplicateBots(
+  room: OnlineRoomState,
+  allowedIds: BotId[],
+): OnlineRoomState {
+  if (!room.noDuplicateBots) return room;
+  const taken = new Set<BotId>();
+  let changed = false;
+  const nextPlayers = room.players.map((p) => {
+    if (!taken.has(p.chassis)) {
+      taken.add(p.chassis);
+      return p;
+    }
+    const replacement = allowedIds.find((id) => !taken.has(id));
+    if (!replacement) {
+      taken.add(p.chassis);
+      return p;
+    }
+    changed = true;
+    taken.add(replacement);
+    const wasStock = p.head === p.chassis;
+    return {
+      ...p,
+      chassis: replacement,
+      head: wasStock ? replacement : p.head,
+      ready: false,
+    };
+  });
+  return changed ? { ...room, players: nextPlayers } : room;
 }
 
 function getPeerOptions(): PeerOptions {

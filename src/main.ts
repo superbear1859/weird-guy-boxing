@@ -3,6 +3,7 @@ import { sound, type SfxEvent } from './audio';
 import { createMatch, HEAD_POPS_FOR_TKO, MatchEngine } from './engine';
 import {
   buildInviteUrl,
+  enforceNoDuplicateBots,
   normalizeRoomCode,
   OnlineNetClient,
   rotateOnlineRoomAfterMatch,
@@ -123,6 +124,7 @@ class WeirdGuyBoxingApp {
   private randomArena = false;
   private blindPick = false;
   private bossesAllowed = true;
+  private noDuplicateBots = false;
   private localActiveSide: 0 | 1 = 0;
   private mobileInspectTab: 'left' | 'right' = 'left';
   private lastBouncedSide: 'left' | 'right' | null = null;
@@ -938,6 +940,7 @@ class WeirdGuyBoxingApp {
       randomArena: this.randomArena,
       blindPick: this.blindPick,
       bossesAllowed: this.bossesAllowed,
+      noDuplicateBots: this.noDuplicateBots,
       phase: 'lobby',
       boutNumber: 0,
       lastWinnerId: null,
@@ -950,6 +953,7 @@ class WeirdGuyBoxingApp {
     this.randomArena = this.onlineRoom.randomArena;
     this.blindPick = this.onlineRoom.blindPick;
     this.bossesAllowed = this.onlineRoom.bossesAllowed;
+    this.noDuplicateBots = this.onlineRoom.noDuplicateBots;
     this.onlineMaxPlayers = this.onlineRoom.maxPlayers;
     this.onlineRotationMode = this.onlineRoom.rotationMode;
 
@@ -1001,7 +1005,15 @@ class WeirdGuyBoxingApp {
       let seat = 2;
       while (usedSeats.has(seat) && seat <= 4) seat += 1;
       const defaultBots: BotId[] = ['robo-boxer', 'kangaroo-bot', 'toast-o-tron', 'plunger-pal'];
-      const startBot = defaultBots[(seat - 1) % defaultBots.length];
+      const takenBots = new Set(room.players.map((p) => p.chassis));
+      const allowedBots = this.getAllowedSelectBots();
+      const preferred = defaultBots[(seat - 1) % defaultBots.length];
+      const startBot =
+        allowedBots.includes(preferred) && (!room.noDuplicateBots || !takenBots.has(preferred))
+          ? preferred
+          : (allowedBots.find((id) => !room.noDuplicateBots || !takenBots.has(id)) ??
+            allowedBots[0] ??
+            'kangaroo-bot');
       room.players.push({
         id: peerId,
         seat,
@@ -1016,21 +1028,26 @@ class WeirdGuyBoxingApp {
       this.remoteInputs.set(peerId, this.createEmptyRemoteInput());
     }
 
+    if (room.noDuplicateBots) {
+      this.onlineRoom = enforceNoDuplicateBots(room, this.getAllowedSelectBots());
+    }
+    const syncedRoom = this.onlineRoom!;
+
     sound.playUiConfirm();
     this.onlineNotice = '';
 
     // First challenger arrived: transition into Fighter Select!
-    if (room.players.length >= 2 && !room.activePair) {
-      room.activePair = [room.players[0].id, room.players[1].id];
-      room.phase = 'select';
+    if (syncedRoom.players.length >= 2 && !syncedRoom.activePair) {
+      syncedRoom.activePair = [syncedRoom.players[0].id, syncedRoom.players[1].id];
+      syncedRoom.phase = 'select';
       this.mode = 'online';
       this.screen = 'select';
       this.mobileInspectTab = 'left';
-      this.engine.state.arenaId = room.arenaId;
+      this.engine.state.arenaId = syncedRoom.arenaId;
     }
 
     this.syncLegacyFromOnlineRoom();
-    this.net.sendTo(peerId, { type: 'room_welcome', yourPlayerId: peerId, room });
+    this.net.sendTo(peerId, { type: 'room_welcome', yourPlayerId: peerId, room: syncedRoom });
     this.broadcastRoomState();
 
     // If a match is already underway, immediately stream current match state so newcomer watches live!
@@ -1280,12 +1297,24 @@ class WeirdGuyBoxingApp {
         const slot = this.getOnlinePlayer(fromPeerId);
         if (!slot) return;
         const prevReady = slot.ready;
-        slot.chassis = msg.chassis;
-        slot.head = msg.head;
-        slot.ready = msg.ready;
+        const duplicateOwner = this.onlineRoom.noDuplicateBots
+          ? this.getTakenBotOwnerInOnlineRoom(msg.chassis, fromPeerId)
+          : null;
+        if (duplicateOwner) {
+          // Reject duplicate pick and immediately resync guest back to its valid bot
+          slot.ready = false;
+        } else {
+          slot.chassis = msg.chassis;
+          slot.head = msg.head;
+          slot.ready = msg.ready;
+        }
         if (!this.onlineRoom.bossesAllowed && this.isBossBot(slot.chassis)) {
-          slot.chassis = 'kangaroo-bot';
-          slot.head = 'kangaroo-bot';
+          const fallback =
+            this.getAllowedSelectBots().find(
+              (id) => !this.onlineRoom!.noDuplicateBots || !this.getTakenBotOwnerInOnlineRoom(id, fromPeerId),
+            ) ?? 'kangaroo-bot';
+          slot.chassis = fallback;
+          slot.head = fallback;
           slot.ready = false;
         }
         if (slot.ready && !prevReady) {
@@ -1429,6 +1458,29 @@ class WeirdGuyBoxingApp {
     return ALL_BOT_IDS.filter((id) => this.isBotSelectableInCurrentMode(id));
   }
 
+  private getTakenBotOwnerInOnlineRoom(
+    botId: BotId,
+    excludePlayerId = this.myOnlineId,
+  ): OnlinePlayerSlot | null {
+    if (this.mode !== 'online' || !this.onlineRoom || !this.onlineRoom.noDuplicateBots) {
+      return null;
+    }
+    return this.onlineRoom.players.find((p) => p.id !== excludePlayerId && p.chassis === botId) ?? null;
+  }
+
+  private isBotTakenByOtherOnlinePlayer(
+    botId: BotId,
+    excludePlayerId = this.myOnlineId,
+  ): boolean {
+    return this.getTakenBotOwnerInOnlineRoom(botId, excludePlayerId) !== null;
+  }
+
+  private enforceOnlineUniqueBots(): void {
+    if (this.mode !== 'online' || !this.onlineRoom || !this.onlineRoom.noDuplicateBots) return;
+    this.onlineRoom = enforceNoDuplicateBots(this.onlineRoom, this.getAllowedSelectBots());
+    this.syncLegacyFromOnlineRoom();
+  }
+
   private enforceBossRule(): void {
     if (this.bossesAllowed) return;
     if (this.mode === 'online' && this.onlineRoom) {
@@ -1439,6 +1491,7 @@ class WeirdGuyBoxingApp {
           p.ready = false;
         }
       }
+      this.enforceOnlineUniqueBots();
       this.syncLegacyFromOnlineRoom();
       return;
     }
@@ -1473,6 +1526,7 @@ class WeirdGuyBoxingApp {
 
   private pickBotForSide(side: 0 | 1, id: BotId): void {
     if (!this.isBotSelectableInCurrentMode(id)) return;
+    if (this.mode === 'online' && this.isBotTakenByOtherOnlinePlayer(id)) return;
     sound.playUiClick();
     this.confirmResetChars = false;
     if (this.mode === 'online') {
@@ -1514,7 +1568,10 @@ class WeirdGuyBoxingApp {
     if (this.mode === 'online') {
       const mySlot = this.getMyOnlineSlot();
       if (!mySlot) return;
-      const pool = allowed.length > 1 ? allowed.filter((id) => id !== mySlot.chassis) : allowed;
+      const available = allowed.filter((id) => !this.isBotTakenByOtherOnlinePlayer(id));
+      const pool =
+        available.length > 1 ? available.filter((id) => id !== mySlot.chassis) : available;
+      if (pool.length === 0) return;
       const picked = pool[Math.floor(Math.random() * pool.length)];
       sound.playHeadSwap();
       this.confirmResetChars = false;
@@ -1661,7 +1718,10 @@ class WeirdGuyBoxingApp {
         idx = (idx + dy * cols + total) % total;
       }
       const cand = ALL_BOT_IDS[idx];
-      if (this.isBotSelectableInCurrentMode(cand)) {
+      if (
+        this.isBotSelectableInCurrentMode(cand) &&
+        !(this.mode === 'online' && this.isBotTakenByOtherOnlinePlayer(cand))
+      ) {
         this.localActiveSide = side;
         this.pickBotForSide(side, cand);
         return;
@@ -1671,6 +1731,7 @@ class WeirdGuyBoxingApp {
 
   private launchOnlineBoutAsHost(): void {
     if (this.net.role !== 'host' || !this.net.isConnected() || !this.onlineRoom) return;
+    this.enforceOnlineUniqueBots();
     const active = this.getOnlineActiveSlots();
     if (!active) return;
     const [leftSlot, rightSlot] = active;
@@ -1720,6 +1781,7 @@ class WeirdGuyBoxingApp {
     this.p2Ready = false;
     this.blindPick = false;
     this.bossesAllowed = true;
+    this.noDuplicateBots = false;
     this.randomArena = false;
     this.localActiveSide = 0;
     this.mobileInspectTab = 'left';
@@ -2276,6 +2338,19 @@ class WeirdGuyBoxingApp {
                 `
                 : ''
             }
+            <div class="online-opt-group">
+              <span class="online-opt-lbl">Room Rules:</span>
+              <div class="online-opt-row">
+                <button
+                  type="button"
+                  id="btn-lobby-unique"
+                  class="online-opt-btn ${this.noDuplicateBots ? 'selected-unique' : ''}"
+                  title="When ON, no two players in the room can pick the same bot"
+                >
+                  🚫 ${this.noDuplicateBots ? 'No Same Bot: ON' : 'Same Bot: Allowed'}
+                </button>
+              </div>
+            </div>
             ${
               isHosting
                 ? `
@@ -2358,6 +2433,15 @@ class WeirdGuyBoxingApp {
         }
         this.renderOverlay();
       });
+    });
+
+    document.getElementById('btn-lobby-unique')?.addEventListener('click', () => {
+      sound.playUiClick();
+      this.noDuplicateBots = !this.noDuplicateBots;
+      if (this.onlineRoom && this.net.role === 'host') {
+        this.onlineRoom.noDuplicateBots = this.noDuplicateBots;
+      }
+      this.renderOverlay();
     });
 
     document.getElementById('btn-create-room')?.addEventListener('click', () => {
@@ -2647,11 +2731,17 @@ class WeirdGuyBoxingApp {
       const bot = BOT_ROSTER[id];
       const boss = this.isBossBot(id);
       const lockedPractice = isPractice && !this.stats.unlockedBots.includes(id);
-      const disabled = lockedPractice || (!isPractice && !this.bossesAllowed && boss);
+      const takenByOwner =
+        isOnline && this.noDuplicateBots ? this.getTakenBotOwnerInOnlineRoom(id) : null;
+      const showTaken =
+        takenByOwner !== null && !(hideOpp && takenByOwner.id === rightSlot?.id);
+      const disabled =
+        lockedPractice || (!isPractice && !this.bossesAllowed && boss) || showTaken;
       const isLeft = leftChassisId === id;
       const isRight = !hideOpp && rightChassisId === id;
       const isSpecPick = isSpectator && mySlot?.chassis === id;
       const isMirror = isLeft && isRight;
+      const showTakenSpecToken = showTaken && !isLeft && !isRight && takenByOwner !== null;
       const stateCls = isSpecPick
         ? 'pick-spectator'
         : isMirror
@@ -2663,20 +2753,24 @@ class WeirdGuyBoxingApp {
               : boss && !disabled
                 ? 'boss-tile'
                 : '';
-      const bossMark = disabled
-        ? '<span class="smash-boss-mark" aria-hidden="true">🔒</span>'
-        : boss
-          ? `<span class="smash-boss-mark" aria-hidden="true">${id === 'weird-guy-mech' ? '⚡' : '👑'}</span>`
-          : '';
+      const bossMark = showTaken
+        ? '<span class="smash-boss-mark" aria-hidden="true">🚫</span>'
+        : disabled
+          ? '<span class="smash-boss-mark" aria-hidden="true">🔒</span>'
+          : boss
+            ? `<span class="smash-boss-mark" aria-hidden="true">${id === 'weird-guy-mech' ? '⚡' : '👑'}</span>`
+            : '';
       const tileTitle = lockedPractice
         ? `${bot.name} — Beat in Arcade Circuit to unlock!`
-        : disabled
-          ? `${bot.name} (Disabled in Fair Play)`
-          : bot.name;
+        : showTaken && takenByOwner
+          ? `${bot.name} — Taken by ${takenByOwner.name} (No Same Bot is ON)`
+          : disabled
+            ? `${bot.name} (Disabled in Fair Play)`
+            : bot.name;
       return `
         <button
           type="button"
-          class="smash-portrait-tile ${stateCls} ${disabled ? 'is-locked' : ''}"
+          class="smash-portrait-tile ${stateCls} ${showTaken ? 'is-taken' : disabled ? 'is-locked' : ''}"
           data-bot="${id}"
           title="${tileTitle}"
           ${disabled ? 'disabled' : ''}
@@ -2684,6 +2778,7 @@ class WeirdGuyBoxingApp {
           ${isLeft ? `<span class="smash-token blue">${leftTokenLabel}</span>` : ''}
           ${isRight ? `<span class="smash-token orange">${rightTokenLabel}</span>` : ''}
           ${isSpecPick ? `<span class="smash-token spectator">YOU</span>` : ''}
+          ${showTakenSpecToken ? `<span class="smash-token taken">${takenByOwner.name}</span>` : ''}
           ${bossMark}
           <canvas class="smash-tile-canvas" data-portrait-bot="${id}" width="72" height="72"></canvas>
           <span class="smash-tile-name">${SHORT_BOT_NAMES[id]}</span>
@@ -2879,7 +2974,10 @@ class WeirdGuyBoxingApp {
                 : `
                   ${
                     isOnline
-                      ? `<button type="button" id="btn-toggle-blind" class="smash-rule-pill ${this.blindPick ? 'active-blind' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Blind Pick' : 'Hide opponent fighter until both players lock in'}">🕶 Blind: ${this.blindPick ? 'ON' : 'OFF'}</button>`
+                      ? `
+                        <button type="button" id="btn-toggle-blind" class="smash-rule-pill ${this.blindPick ? 'active-blind' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Blind Pick' : 'Hide opponent fighter until both players lock in'}">🕶 Blind: ${this.blindPick ? 'ON' : 'OFF'}</button>
+                        <button type="button" id="btn-toggle-unique" class="smash-rule-pill ${this.noDuplicateBots ? 'active-unique' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls No Same Bot rule' : 'Prevent any two players from picking the same bot'}">🚫 ${this.noDuplicateBots ? 'No Same Bot: ON' : 'Same Bot: OK'}</button>
+                      `
                       : ''
                   }
                   <button type="button" id="btn-toggle-bosses" class="smash-rule-pill ${this.bossesAllowed ? 'active-boss' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Boss fighters' : 'Allow or ban Boss fighters (Weird Guy Mech, Pressure-King, Mega-Hydron)'}">👑 ${this.bossesAllowed ? 'Bosses: ON' : 'No Bosses'}</button>
@@ -3076,6 +3174,18 @@ class WeirdGuyBoxingApp {
         if (isOnline && this.onlineRoom) {
           this.broadcastRoomState();
         }
+        this.renderOverlay();
+      });
+
+      document.getElementById('btn-toggle-unique')?.addEventListener('click', () => {
+        if (!isOnline || !this.onlineRoom) return;
+        sound.playUiClick();
+        this.noDuplicateBots = !this.noDuplicateBots;
+        this.onlineRoom.noDuplicateBots = this.noDuplicateBots;
+        if (this.noDuplicateBots) {
+          this.enforceOnlineUniqueBots();
+        }
+        this.broadcastRoomState();
         this.renderOverlay();
       });
 

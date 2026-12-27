@@ -3445,4 +3445,29 @@ body.in-fight-lock {
   padding: 2px 5px;
 }
 
+.online-opt-btn.selected-unique {
+  background: #e11d48;
+  border-color: var(--ink);
+  color: #ffffff;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.smash-rule-pill.active-unique {
+  background: #ffe4e6;
+  border-color: #be123c;
+  color: #9f1239;
+}
+
+.smash-portrait-tile.is-taken {
+  opacity: 0.62;
+  cursor: not-allowed;
+  filter: grayscale(0.35);
+}
+
+.smash-token.taken {
+  background: #e11d48;
+  color: #ffffff;
+  border-color: #881337;
+}
+
 
