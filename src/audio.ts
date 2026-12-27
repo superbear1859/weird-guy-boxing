@@ -15,6 +15,7 @@ export type SfxEvent =
   | { t: 'flurryHit'; n: 1 | 2 | 3 }
   | { t: 'superHit' }
   | { t: 'blockClank' }
+  | { t: 'parry' }
   | { t: 'resist' }
   | { t: 'guardBreak' }
   | { t: 'perfectDodge' }
@@ -96,6 +97,9 @@ class SoundEngine {
         break;
       case 'blockClank':
         this.playBlockClank();
+        break;
+      case 'parry':
+        this.playParry();
         break;
       case 'resist':
         this.playResistDeflect();
@@ -433,6 +437,15 @@ class SoundEngine {
     this.playTone(840, 520, 0.07, 'square', 0.22);
     this.playTone(1260, 940, 0.055, 'triangle', 0.18);
     this.playNoise(0.05, 3600, 1800, 3.0, 0.2);
+  }
+
+  public playParry(): void {
+    this.tap({ t: 'parry' });
+    // Crisp metallic Perfect Block / Parry ring!
+    this.playNoise(0.06, 4600, 2200, 2.8, 0.24);
+    this.playTone(1174.66, 1567.98, 0.09, 'triangle', 0.3, 0);
+    this.playTone(1760, 2349.32, 0.15, 'sine', 0.26, 0.03);
+    this.playTone(784, 587.33, 0.07, 'square', 0.15, 0);
   }
 
   public playResistDeflect(): void {

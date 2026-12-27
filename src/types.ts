@@ -217,6 +217,16 @@ export interface FighterState {
   counterWindowMs: number;
   comboCount: number;
   comboDecayMs: number;
+  lastAttackKind: PunchKind | null;
+  repeatAttackCount: number;
+  repeatDecayMs: number;
+  currentAttackStale: number;
+  currentAttackMixup: boolean;
+  blockHeldMs: number;
+  parryCooldownMs: number;
+  extraRecoverMs: number;
+  consecutiveHitsTaken: number;
+  hitstunDecayMs: number;
   hurtFlashMs: number;
   resistFlashMs: number;
   telegraphFlashMs: number;
