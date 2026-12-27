@@ -481,6 +481,27 @@ body.in-fight-lock {
   flex-direction: column;
   gap: 7px;
   padding: 10px 16px;
+  overflow: hidden;
+}
+
+.select-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.select-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 2px dashed #cbd5e1;
+  background: var(--paper);
 }
 
 .panel-header {
@@ -490,6 +511,7 @@ body.in-fight-lock {
   gap: 12px;
   border-bottom: 2.5px solid var(--ink);
   padding-bottom: 5px;
+  flex-shrink: 0;
 }
 
 .panel-title {
@@ -507,6 +529,57 @@ body.in-fight-lock {
 
 .select-grid.two-col {
   grid-template-columns: 1fr 1fr;
+}
+
+.select-grid.online-split {
+  grid-template-columns: minmax(0, 1.48fr) minmax(248px, 0.86fr);
+  align-items: stretch;
+}
+
+.opponent-summary-card {
+  justify-content: space-between;
+}
+
+.opp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.opp-card-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.opp-card-body .trait-pills {
+  justify-content: center;
+}
+
+.opp-card-body .stat-bars {
+  width: 100%;
+}
+
+.opp-preview-wrap {
+  width: 132px;
+  height: 122px;
+}
+
+.opp-live-note {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.32;
+  color: #475569;
+  text-align: center;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 8px;
+  padding: 5px 8px;
 }
 
 .picker-box {
@@ -732,6 +805,17 @@ body.in-fight-lock {
 }
 
 .arena-btn.selected {
+  background: var(--orange);
+  color: #ffffff;
+}
+
+.arena-selected-pill {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.76rem;
+  padding: 4px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
   background: var(--orange);
   color: #ffffff;
 }
@@ -1539,6 +1623,25 @@ body.in-fight-lock {
 /* =====================================================================
    COMPACT MENU / PANEL ADAPTATIONS (<= 780px & <= 560px)
    ===================================================================== */
+.stage-shell.portrait-mode.has-overlay .select-scroll-body,
+.stage-shell.compact-landscape.has-overlay .select-scroll-body {
+  overflow: visible;
+  padding-right: 0;
+}
+
+.stage-shell.portrait-mode.has-overlay .select-footer,
+.stage-shell.compact-landscape.has-overlay .select-footer {
+  position: sticky;
+  bottom: -8px;
+  z-index: 5;
+  margin: 4px -12px -12px;
+  padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
+  background: var(--paper);
+  border-top: 2.5px solid var(--ink);
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 -4px 12px rgba(24, 34, 48, 0.14);
+}
+
 @media (max-width: 780px) {
   .brand-mini-tag {
     display: none;
@@ -1548,12 +1651,35 @@ body.in-fight-lock {
     gap: 6px;
   }
   .select-grid.two-col,
+  .select-grid.online-split,
   .online-lobby-grid,
   .help-grid {
     grid-template-columns: 1fr;
   }
   .online-lobby-grid.invite-mode .online-card-join {
     order: -1;
+  }
+  .opponent-summary-card {
+    gap: 5px;
+    padding: 7px 9px;
+  }
+  .opp-card-body {
+    flex-direction: row;
+    text-align: left;
+    align-items: center;
+    gap: 8px;
+  }
+  .opp-card-body .trait-pills {
+    justify-content: flex-start;
+  }
+  .opp-preview-wrap,
+  .opp-preview-wrap .preview-canvas {
+    width: 72px !important;
+    height: 70px !important;
+    flex-shrink: 0;
+  }
+  .opp-live-note {
+    display: none;
   }
   .ladder-track {
     grid-template-columns: repeat(2, minmax(0, 1fr));

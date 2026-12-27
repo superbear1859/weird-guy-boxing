@@ -656,7 +656,7 @@ class WeirdGuyBoxingApp {
     this.onlinePill.style.display = 'inline-block';
     this.onlinePill.className = 'online-pill';
     if (this.net.status === 'connected') {
-      const roleTag = this.net.role === 'host' ? 'P1 HOST' : 'P2 GUEST';
+      const roleTag = this.net.role === 'host' ? 'HOST' : 'GUEST';
       const pingTag = this.net.pingMs !== null ? ` • ${this.net.pingMs}ms` : '';
       this.onlinePill.textContent = `🌐 ${this.net.roomCode} (${roleTag})${pingTag}`;
     } else if (this.net.status === 'waiting' || this.net.status === 'creating' || this.net.status === 'joining') {
@@ -1392,7 +1392,7 @@ class WeirdGuyBoxingApp {
 
         <div class="online-lobby-grid ${inviteFirst ? 'invite-mode' : ''}">
           <div class="online-card online-card-host">
-            <h3>1. Host a Room (P1 • Blue)</h3>
+            <h3>1. Host a Room</h3>
             ${
               isHosting
                 ? `
@@ -1418,7 +1418,7 @@ class WeirdGuyBoxingApp {
           </div>
 
           <div class="online-card online-card-join">
-            <h3>2. Join a Friend (P2 • Orange)</h3>
+            <h3>2. Join a Friend</h3>
             <p>Enter your friend's 4-letter room code (or open their invite link directly):</p>
             <input
               id="input-room-code"
@@ -1439,7 +1439,7 @@ class WeirdGuyBoxingApp {
         ${
           statusText
             ? `<div class="online-status-bar ${hasErr ? 'err' : ''}">${statusText}</div>`
-            : `<div class="online-status-bar">Both players use comfortable 1P controls (WASD + Q/E/R/F or Arrows + Z/C/V/X, or Touch Pad) on their own device!</div>`
+            : `<div class="online-status-bar">Both players always fight from the <strong>Left (Blue)</strong> corner using 1P controls (WASD + Q/E/R/F, Arrows + Z/C/V/X, or Touch Pad)!</div>`
         }
       </div>
     `;
@@ -1639,7 +1639,7 @@ class WeirdGuyBoxingApp {
     const isGuest = isOnline && this.net.role === 'guest';
 
     const title = isOnline
-      ? `🌐 ONLINE ROOM ${this.net.roomCode} — PICK FIGHTER & HEAD`
+      ? `🌐 ROOM ${this.net.roomCode} — PICK YOUR FIGHTER`
       : isTwoPlayer
         ? `2P VERSUS — ${ALL_BOT_IDS.length} FIGHTERS, HEAD SWAPPER & ARENA`
         : '1P ARCADE — PICK FIGHTER & SWAP HEAD';
@@ -1659,41 +1659,70 @@ class WeirdGuyBoxingApp {
         ? '✓ READY — WAITING FOR HOST...'
         : 'READY UP FOR MATCH! ✓';
 
+    const selectedArenaIdx = Math.max(0, ALL_ARENA_IDS.indexOf(this.selectedArena));
     const arenaPickerHtml = isTwoPlayer
-      ? `
-        <div class="arena-picker">
-          <span class="arena-picker-label">${isGuest ? 'Arena (Host Picks):' : 'Arena Level:'}</span>
-          ${ALL_ARENA_IDS.map((aid, idx) => {
-            const a = ARENAS[aid];
-            return `<button class="arena-btn ${aid === this.selectedArena ? 'selected' : ''}" data-arena="${aid}" ${isGuest ? 'disabled' : ''}>Lvl ${idx + 1}: ${a.name}</button>`;
-          }).join('')}
-        </div>
-      `
+      ? isGuest
+        ? `
+          <div class="arena-picker arena-picker-readonly">
+            <span class="arena-picker-label">Arena (Host):</span>
+            <span class="arena-selected-pill">Lvl ${selectedArenaIdx + 1}: ${ARENAS[this.selectedArena].name}</span>
+          </div>
+        `
+        : `
+          <div class="arena-picker">
+            <span class="arena-picker-label">Arena:</span>
+            ${ALL_ARENA_IDS.map((aid, idx) => {
+              const a = ARENAS[aid];
+              return `<button class="arena-btn ${aid === this.selectedArena ? 'selected' : ''}" data-arena="${aid}">Lvl ${idx + 1}: ${a.name}</button>`;
+            }).join('')}
+          </div>
+        `
       : '';
 
+    const mySide: 0 | 1 = isOnline && isGuest ? 1 : 0;
+    const oppSide: 0 | 1 = isOnline && isGuest ? 0 : 1;
+
+    const gridClass = isOnline
+      ? 'select-grid online-split'
+      : isTwoPlayer
+        ? 'select-grid two-col'
+        : 'select-grid';
+
+    const gridContent = isOnline
+      ? `
+          ${this.buildFighterPickerHtml(mySide, true, false, 0)}
+          ${this.buildOnlineOpponentCardHtml(oppSide)}
+        `
+      : `
+          ${this.buildFighterPickerHtml(0, isTwoPlayer, false, 0)}
+          ${isTwoPlayer ? this.buildFighterPickerHtml(1, true, false, 1) : ''}
+        `;
+
     this.overlay.innerHTML = `
-      <div class="panel select-panel">
+      <div class="panel select-panel ${isOnline ? 'online-select-panel' : ''}">
         <div class="panel-header">
           <h2 class="panel-title">${title}</h2>
           <button id="btn-back-title" class="btn btn-sm">${isOnline ? 'Leave Room' : !isTwoPlayer && this.circuit ? 'Back to Ladder' : 'Back'}</button>
         </div>
 
-        <div class="select-grid ${isTwoPlayer ? 'two-col' : ''}">
-          ${this.buildFighterPickerHtml(0, isTwoPlayer, isGuest)}
-          ${isTwoPlayer ? this.buildFighterPickerHtml(1, true, isOnline && isHost) : ''}
+        <div class="select-scroll-body">
+          <div class="${gridClass}">
+            ${gridContent}
+          </div>
+          ${arenaPickerHtml}
         </div>
 
-        ${arenaPickerHtml}
-
-        <div class="cta-row">
-          <button id="btn-confirm-select" class="btn ${isOnline ? (isGuest && this.p2Ready ? 'btn-green' : 'btn-teal') : isTwoPlayer ? 'btn-orange' : 'btn-primary'}">
-            ${isOnline ? onlineCtaLabel : isTwoPlayer ? 'RING THE BELL! (START 2P MATCH)' : arcadeCtaLabel}
-          </button>
-          ${
-            !isTwoPlayer && this.stats.unlockedBots.length > 2
-              ? `<button id="btn-select-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
-              : ''
-          }
+        <div class="select-footer">
+          <div class="cta-row">
+            <button id="btn-confirm-select" class="btn ${isOnline ? (isGuest && this.p2Ready ? 'btn-green' : 'btn-teal') : isTwoPlayer ? 'btn-orange' : 'btn-primary'}">
+              ${isOnline ? onlineCtaLabel : isTwoPlayer ? 'RING THE BELL! (START 2P MATCH)' : arcadeCtaLabel}
+            </button>
+            ${
+              !isTwoPlayer && this.stats.unlockedBots.length > 2
+                ? `<button id="btn-select-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
+                : ''
+            }
+          </div>
         </div>
       </div>
     `;
@@ -1727,13 +1756,74 @@ class WeirdGuyBoxingApp {
       });
     }
 
-    this.wireFighterPickerEvents(0, isTwoPlayer, isGuest);
-    if (isTwoPlayer) {
-      this.wireFighterPickerEvents(1, true, isOnline && isHost);
+    if (isOnline) {
+      this.wireFighterPickerEvents(mySide, true, false, 1);
+      const oppCanvas = document.getElementById('preview-canvas-opp') as HTMLCanvasElement | null;
+      if (oppCanvas) {
+        this.previewCanvases.push({
+          canvas: oppCanvas,
+          chassis: oppSide === 0 ? this.p1Chassis : this.p2Chassis,
+          head: oppSide === 0 ? this.p1Head : this.p2Head,
+          facing: -1,
+        });
+      }
+    } else {
+      this.wireFighterPickerEvents(0, isTwoPlayer, false, 1);
+      if (isTwoPlayer) {
+        this.wireFighterPickerEvents(1, true, false, -1);
+      }
     }
   }
 
-  private buildFighterPickerHtml(side: 0 | 1, allUnlocked: boolean, readOnly = false): string {
+  private buildOnlineOpponentCardHtml(oppSide: 0 | 1): string {
+    const chassisId = oppSide === 0 ? this.p1Chassis : this.p2Chassis;
+    const headId = oppSide === 0 ? this.p1Head : this.p2Head;
+    const chassis = BOT_ROSTER[chassisId];
+    const head = BOT_ROSTER[headId];
+    const s = chassis.stats;
+    const speedRating = Math.round(((230 - s.jabWindupMs) / 90) * 10);
+    const powerRating = Math.round((s.uppercutDamage / 27) * 10);
+    const oppLabel = this.net.role === 'guest' ? 'HOST' : 'FRIEND';
+    const oppReadyBadge =
+      oppSide === 1
+        ? `<span class="ready-badge ${this.p2Ready ? '' : 'waiting'}">${this.p2Ready ? 'READY ✓' : 'PICKING...'}</span>`
+        : `<span class="ready-badge waiting">HOSTING</span>`;
+
+    return `
+      <div class="picker-box orange-corner opponent-summary-card">
+        <div class="opp-card-head">
+          <span class="corner-pill orange-corner">${oppLabel} • ORANGE</span>
+          ${oppReadyBadge}
+        </div>
+        <div class="opp-card-body">
+          <div class="preview-wrap opp-preview-wrap">
+            <canvas id="preview-canvas-opp" class="preview-canvas" width="256" height="244"></canvas>
+          </div>
+          <div class="bot-meta">
+            <div class="bot-name">${chassis.name}</div>
+            <div class="head-swap-gag">Head: ${head.name}${headId !== chassisId ? ' (Swapped!)' : ' (Stock)'}</div>
+            <div class="trait-pills">
+              <span class="trait-pill strong">🛡 ${chassis.trait.strongAgainst}</span>
+              <span class="trait-pill weak">⚡ ${chassis.trait.weakAgainst}</span>
+            </div>
+            <div class="stat-bars">
+              <div class="stat-chip">HP ${s.maxHp}</div>
+              <div class="stat-chip">SPD ${Math.max(1, Math.min(10, speedRating))}/10</div>
+              <div class="stat-chip">PWR ${Math.max(1, Math.min(10, powerRating))}/10</div>
+            </div>
+          </div>
+        </div>
+        <p class="opp-live-note">Live opponent selection — you always fight on the <strong>Left (Blue)</strong> corner!</p>
+      </div>
+    `;
+  }
+
+  private buildFighterPickerHtml(
+    side: 0 | 1,
+    allUnlocked: boolean,
+    readOnly = false,
+    visualCorner: 0 | 1 = side,
+  ): string {
     const chassisId = side === 0 ? this.p1Chassis : this.p2Chassis;
     const headId = side === 0 ? this.p1Head : this.p2Head;
     const chassis = BOT_ROSTER[chassisId];
@@ -1769,24 +1859,13 @@ class WeirdGuyBoxingApp {
           ? 'Kit Bot'
           : 'Weird Bot';
 
-    const cornerClass = side === 0 ? 'blue-corner' : 'orange-corner';
-    const cornerTag = side === 0 ? 'BLUE' : 'ORANGE';
+    const cornerClass = visualCorner === 0 ? 'blue-corner' : 'orange-corner';
+    const cornerTag = isOnline ? '★ YOU • BLUE' : visualCorner === 0 ? 'BLUE' : 'ORANGE';
+    const rolePrefix = isOnline ? 'YOU' : side === 0 ? 'P1' : 'P2';
 
-    const onlineRoleTag = isOnline
-      ? side === 0
-        ? this.net.role === 'host'
-          ? 'P1 (YOU)'
-          : 'P1 (HOST)'
-        : this.net.role === 'guest'
-          ? 'P2 (YOU)'
-          : 'P2 (FRIEND)'
-      : side === 0
-        ? 'P1'
-        : 'P2';
-
-    const readyBadge =
-      isOnline && side === 1
-        ? `<span class="ready-badge ${this.p2Ready ? '' : 'waiting'}">${this.p2Ready ? 'READY ✓' : 'PICKING...'}</span>`
+    const myReadyBadge =
+      isOnline && this.net.role === 'guest' && this.p2Ready
+        ? `<span class="ready-badge">READY ✓</span>`
         : '';
 
     return `
@@ -1797,10 +1876,10 @@ class WeirdGuyBoxingApp {
           </div>
           <div class="bot-meta">
             <div class="bot-name-row">
-              <span class="bot-name">${onlineRoleTag}: ${chassis.name}</span>
+              <span class="bot-name">${rolePrefix}: ${chassis.name}</span>
               <span class="corner-pill ${cornerClass}">${cornerTag}</span>
               <span class="kit-tag">${fighterBadge}</span>
-              ${readyBadge}
+              ${myReadyBadge}
             </div>
             <p class="bot-bio">${chassis.trait.description}</p>
             <div class="trait-pills">
@@ -1835,7 +1914,12 @@ class WeirdGuyBoxingApp {
     `;
   }
 
-  private wireFighterPickerEvents(side: 0 | 1, allUnlocked: boolean, readOnly = false): void {
+  private wireFighterPickerEvents(
+    side: 0 | 1,
+    allUnlocked: boolean,
+    readOnly = false,
+    facing: 1 | -1 = side === 0 ? 1 : -1,
+  ): void {
     const chassisId = side === 0 ? this.p1Chassis : this.p2Chassis;
     const headId = side === 0 ? this.p1Head : this.p2Head;
     const canvas = document.getElementById(`preview-canvas-${side}`) as HTMLCanvasElement;
@@ -1844,7 +1928,7 @@ class WeirdGuyBoxingApp {
         canvas,
         chassis: chassisId,
         head: headId,
-        facing: side === 0 ? 1 : -1,
+        facing,
       });
     }
 
@@ -2002,10 +2086,15 @@ class WeirdGuyBoxingApp {
 
   private renderIntroOverlay(): void {
     const s = this.engine.state;
-    const p1 = BOT_ROSTER[s.fighters[0].chassisId];
-    const p2 = BOT_ROSTER[s.fighters[1].chassisId];
-    const arena = ARENAS[s.arenaId];
     const isOnline = this.mode === 'online';
+    const isGuest = isOnline && this.net.role === 'guest';
+    const leftIdx: 0 | 1 = isGuest ? 1 : 0;
+    const rightIdx: 0 | 1 = isGuest ? 0 : 1;
+    const leftFighter = s.fighters[leftIdx];
+    const rightFighter = s.fighters[rightIdx];
+    const p1 = BOT_ROSTER[leftFighter.chassisId];
+    const p2 = BOT_ROSTER[rightFighter.chassisId];
+    const arena = ARENAS[s.arenaId];
 
     const boutLabel = isOnline
       ? `🌐 ONLINE 2P (ROOM ${this.net.roomCode}) • ${arena.name.toUpperCase()}`
@@ -2013,15 +2102,11 @@ class WeirdGuyBoxingApp {
         ? `2P VERSUS • ${arena.name.toUpperCase()}`
         : `${arena.tierLabel} • ${arena.name.toUpperCase()}`;
 
-    const p1CornerLabel = isOnline
-      ? this.net.role === 'host'
-        ? 'LEFT CORNER • BLUE (YOU)'
-        : 'LEFT CORNER • BLUE (HOST)'
-      : 'LEFT CORNER • BLUE';
+    const p1CornerLabel = isOnline ? '★ YOU • LEFT BLUE' : 'LEFT CORNER • BLUE';
     const p2CornerLabel = isOnline
-      ? this.net.role === 'guest'
-        ? 'RIGHT CORNER • ORANGE (YOU)'
-        : 'RIGHT CORNER • ORANGE (FRIEND)'
+      ? isGuest
+        ? 'HOST • RIGHT ORANGE'
+        : 'FRIEND • RIGHT ORANGE'
       : 'RIGHT CORNER • ORANGE';
 
     this.overlay.innerHTML = `
@@ -2066,7 +2151,7 @@ class WeirdGuyBoxingApp {
           this.mode === 'arcade'
             ? `<div class="tip-box"><strong>SCOUTING TIP:</strong> ${p2.cornerTip}</div>`
             : isOnline
-              ? `<div class="tip-box"><strong>YOUR CONTROLS (${this.net.role === 'host' ? 'BLUE LEFT' : 'ORANGE RIGHT'}):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer (or Arrows + Z/C/V/X, or Touch Pad)</div>`
+              ? `<div class="tip-box"><strong>YOUR CONTROLS (★ LEFT BLUE):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer (or Arrows + Z/C/V/X, or Touch Pad)</div>`
               : `<div class="tip-box"><strong>P1 (BLUE):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer &nbsp;•&nbsp; <strong>P2 (ORANGE):</strong> → Dodge / ↓ Block / ← Jab / U Hook / P Cross / ; Sweep / ↑ Upper / O Hammer</div>`
         }
 
@@ -2080,8 +2165,8 @@ class WeirdGuyBoxingApp {
     const c0 = document.getElementById('intro-canvas-0') as HTMLCanvasElement;
     const c1 = document.getElementById('intro-canvas-1') as HTMLCanvasElement;
     this.previewCanvases.push(
-      { canvas: c0, chassis: s.fighters[0].chassisId, head: s.fighters[0].headId, facing: 1 },
-      { canvas: c1, chassis: s.fighters[1].chassisId, head: s.fighters[1].headId, facing: -1 },
+      { canvas: c0, chassis: leftFighter.chassisId, head: leftFighter.headId, facing: 1 },
+      { canvas: c1, chassis: rightFighter.chassisId, head: rightFighter.headId, facing: -1 },
     );
 
     document.getElementById('btn-ring-bell')!.addEventListener('click', () => {
@@ -2094,9 +2179,12 @@ class WeirdGuyBoxingApp {
 
   private renderRoundBreakOverlay(): void {
     const s = this.engine.state;
-    const p2 = BOT_ROSTER[s.fighters[1].chassisId];
+    const isOnlineGuest = this.mode === 'online' && this.net.role === 'guest';
+    const leftIdx: 0 | 1 = isOnlineGuest ? 1 : 0;
+    const rightIdx: 0 | 1 = isOnlineGuest ? 0 : 1;
+    const opp = BOT_ROSTER[s.fighters[rightIdx].chassisId];
     const goingSuddenDeath = s.round >= s.maxRounds;
-    const banter = p2.betweenRoundQuotes[(s.round - 1) % p2.betweenRoundQuotes.length];
+    const banter = opp.betweenRoundQuotes[(s.round - 1) % opp.betweenRoundQuotes.length];
 
     this.overlay.innerHTML = `
       <div class="panel modal-panel">
@@ -2104,16 +2192,16 @@ class WeirdGuyBoxingApp {
           ${goingSuddenDeath ? '⚡ TIED AFTER 3 ROUNDS! ⚡' : `END OF ROUND ${s.round}`}
         </h2>
         <div class="score-summary">
-          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${s.fighters[0].headPopsScored}</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${s.fighters[leftIdx].headPopsScored}</span>
           <span>–</span>
-          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${s.fighters[1].headPopsScored}</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${s.fighters[rightIdx].headPopsScored}</span>
         </div>
-        <div class="quote-box"><strong>${p2.name}:</strong> "${banter}"</div>
+        <div class="quote-box"><strong>${opp.name}:</strong> "${banter}"</div>
         <div class="tip-box">
           <strong>CORNER ADVICE:</strong> ${
             goingSuddenDeath
               ? 'Sudden Death! Hydraulic pressure surges faster—one clean Head-Pop takes the match!'
-              : `Remember: ${p2.name} is Strong vs ${p2.trait.strongAgainst} and Weak vs ${p2.trait.weakAgainst}!`
+              : `Remember: ${opp.name} is Strong vs ${opp.trait.strongAgainst} and Weak vs ${opp.trait.weakAgainst}!`
           }
         </div>
         <div class="cta-row">
@@ -2132,12 +2220,15 @@ class WeirdGuyBoxingApp {
   private renderMatchOverOverlay(): void {
     const s = this.engine.state;
     const res = s.result!;
-    const p1 = BOT_ROSTER[s.fighters[0].chassisId];
-    const p2 = BOT_ROSTER[s.fighters[1].chassisId];
-    const winner = res.winnerSide === 0 ? p1 : p2;
     const isArcade = this.mode === 'arcade';
     const isOnline = this.mode === 'online';
-    const localOnlineSide: 0 | 1 = this.net.role === 'guest' ? 1 : 0;
+    const isGuest = isOnline && this.net.role === 'guest';
+    const leftIdx: 0 | 1 = isGuest ? 1 : 0;
+    const rightIdx: 0 | 1 = isGuest ? 0 : 1;
+    const p1 = BOT_ROSTER[s.fighters[leftIdx].chassisId];
+    const p2 = BOT_ROSTER[s.fighters[rightIdx].chassisId];
+    const winner = BOT_ROSTER[s.fighters[res.winnerSide].chassisId];
+    const localOnlineSide: 0 | 1 = isGuest ? 1 : 0;
     const p1Won = res.winnerSide === 0;
     const localOnlineWon = res.winnerSide === localOnlineSide;
     const isCircuitComplete =
@@ -2163,8 +2254,10 @@ class WeirdGuyBoxingApp {
         ? this.circuit.bouts[this.circuit.currentBoutIndex + 1]
         : null;
 
-    const st0 = res.boutStats[0];
-    const st1 = res.boutStats[1];
+    const st0 = res.boutStats[leftIdx];
+    const st1 = res.boutStats[rightIdx];
+    const leftScore = res.scores[leftIdx];
+    const rightScore = res.scores[rightIdx];
     const acc = (landed: number, thrown: number): number =>
       thrown > 0 ? Math.round((landed / thrown) * 100) : 0;
 
@@ -2213,11 +2306,11 @@ class WeirdGuyBoxingApp {
         </div>
 
         <div class="score-summary match-over-scores">
-          <span class="score-fighter-name left">${isOnline && localOnlineSide === 0 ? 'YOU (BLUE)' : 'P1 (BLUE)'}: ${p1.name}</span>
-          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${res.scores[0]}</span>
+          <span class="score-fighter-name left">${isOnline ? '★ YOU (BLUE)' : 'P1 (BLUE)'}: ${p1.name}</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${leftScore}</span>
           <span class="score-dash">–</span>
-          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${res.scores[1]}</span>
-          <span class="score-fighter-name right">${isArcade ? 'CPU' : isOnline && localOnlineSide === 1 ? 'YOU' : 'P2'} (ORANGE): ${p2.name}</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${rightScore}</span>
+          <span class="score-fighter-name right">${isArcade ? 'CPU' : isOnline ? (isGuest ? 'HOST' : 'FRIEND') : 'P2'} (ORANGE): ${p2.name}</span>
         </div>
 
         <div class="quote-box match-over-quote"><strong>${winner.name}:</strong> "${winner.victoryQuote}"</div>
@@ -2519,42 +2612,29 @@ class WeirdGuyBoxingApp {
     };
 
     const activeKeys = {
-      p1: isOnlineGuest
-        ? {
-            dodge: false,
-            block: false,
-            jab: false,
-            hook: false,
-            cross: false,
-            sweep: false,
-            uppercut: false,
-            hammer: false,
-          }
-        : localPadKeys,
-      p2: isOnlineGuest
-        ? localPadKeys
-        : {
-            dodge: this.heldKeys.has('ArrowRight') || this.heldKeys.has('KeyL'),
-            block: this.heldKeys.has('ArrowDown') || this.heldKeys.has('KeyK'),
-            jab: this.heldKeys.has('ArrowLeft') || this.heldKeys.has('KeyJ'),
-            hook:
-              this.heldKeys.has('KeyU') ||
-              this.heldKeys.has('Comma') ||
-              this.heldKeys.has('Numpad1'),
-            cross:
-              this.heldKeys.has('KeyP') ||
-              this.heldKeys.has('Slash') ||
-              this.heldKeys.has('Numpad3'),
-            sweep:
-              this.heldKeys.has('Semicolon') ||
-              this.heldKeys.has('KeyN') ||
-              this.heldKeys.has('Numpad0'),
-            uppercut: this.heldKeys.has('ArrowUp') || this.heldKeys.has('KeyI'),
-            hammer:
-              this.heldKeys.has('KeyO') ||
-              this.heldKeys.has('Period') ||
-              this.heldKeys.has('Numpad2'),
-          },
+      p1: localPadKeys,
+      p2: {
+        dodge: this.heldKeys.has('ArrowRight') || this.heldKeys.has('KeyL'),
+        block: this.heldKeys.has('ArrowDown') || this.heldKeys.has('KeyK'),
+        jab: this.heldKeys.has('ArrowLeft') || this.heldKeys.has('KeyJ'),
+        hook:
+          this.heldKeys.has('KeyU') ||
+          this.heldKeys.has('Comma') ||
+          this.heldKeys.has('Numpad1'),
+        cross:
+          this.heldKeys.has('KeyP') ||
+          this.heldKeys.has('Slash') ||
+          this.heldKeys.has('Numpad3'),
+        sweep:
+          this.heldKeys.has('Semicolon') ||
+          this.heldKeys.has('KeyN') ||
+          this.heldKeys.has('Numpad0'),
+        uppercut: this.heldKeys.has('ArrowUp') || this.heldKeys.has('KeyI'),
+        hammer:
+          this.heldKeys.has('KeyO') ||
+          this.heldKeys.has('Period') ||
+          this.heldKeys.has('Numpad2'),
+      },
     };
 
     const renderNow = this.screen === 'fight' && this.paused ? this.pausedAtMs : now;

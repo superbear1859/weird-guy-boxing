@@ -26,6 +26,61 @@ function roundRect(
   ctx.closePath();
 }
 
+function mirrorStateForLeftPerspective(state: MatchState): MatchState {
+  const fLeft: FighterState = { ...state.fighters[1], side: 0 };
+  const fRight: FighterState = { ...state.fighters[0], side: 1 };
+  return {
+    ...state,
+    fighters: [fLeft, fRight],
+    scoreboardFlipTimerMs: [state.scoreboardFlipTimerMs[1], state.scoreboardFlipTimerMs[0]],
+    particles: state.particles.map((p) => ({
+      ...p,
+      x: CANVAS_W - p.x,
+      vx: -p.vx,
+      rotation: -p.rotation,
+    })),
+    callouts: state.callouts.map((c) => ({
+      ...c,
+      x: CANVAS_W - c.x,
+    })),
+  };
+}
+
+function drawYouPointer(ctx: CanvasRenderingContext2D, f: FighterState, timeMs: number): void {
+  const bob = Math.sin(timeMs * 0.009) * 5;
+  const x = 355 + f.waistLean * 16;
+  const y = 194 + bob;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  ctx.fillStyle = '#1E78D6';
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = 2.6;
+  roundRect(ctx, -36, -16, 72, 24, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Downward pointer chevron
+  ctx.beginPath();
+  ctx.moveTo(-7, 8);
+  ctx.lineTo(7, 8);
+  ctx.lineTo(0, 17);
+  ctx.closePath();
+  ctx.fillStyle = '#FEF08A';
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 12px "Bungee", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('★ YOU', 0, -3.5);
+  ctx.restore();
+}
+
 export function renderMatch(
   ctx: CanvasRenderingContext2D,
   state: MatchState,
@@ -34,6 +89,11 @@ export function renderMatch(
   localOnlineSide?: 0 | 1,
   portraitMode = false,
 ): void {
+  // In Online 2P, mirror the Guest's view so BOTH players always fight from the
+  // Left (Blue) corner using identical forward/back muscle memory (like Tekken's online P1 side).
+  const isMirroredGuest = state.mode === 'online' && localOnlineSide === 1;
+  const viewState = isMirroredGuest ? mirrorStateForLeftPerspective(state) : state;
+
   const viewW = portraitMode ? PORTRAIT_W : CANVAS_W;
   const viewH = portraitMode ? PORTRAIT_H : CANVAS_H;
   const camX = portraitMode ? (PORTRAIT_W - CANVAS_W) / 2 : 0;
@@ -42,8 +102,8 @@ export function renderMatch(
   ctx.fillStyle = '#0F172A';
   ctx.fillRect(0, 0, viewW, viewH);
 
-  if (state.shakeMs > 0) {
-    const mag = state.shakeIntensity * Math.min(1, state.shakeMs / 180);
+  if (viewState.shakeMs > 0) {
+    const mag = viewState.shakeIntensity * Math.min(1, viewState.shakeMs / 180);
     const sx = (Math.random() - 0.5) * mag * 2;
     const sy = (Math.random() - 0.5) * mag * 2;
     ctx.translate(sx, sy);
@@ -54,12 +114,12 @@ export function renderMatch(
     ctx.translate(camX, 0);
   }
 
-  drawArenaBackdrop(ctx, state, timeMs);
-  drawRingBack(ctx, state.arenaId);
-  drawFlipScoreboard(ctx, state, timeMs);
+  drawArenaBackdrop(ctx, viewState, timeMs);
+  drawRingBack(ctx, viewState.arenaId);
+  drawFlipScoreboard(ctx, viewState, timeMs);
 
-  const f0 = state.fighters[0];
-  const f1 = state.fighters[1];
+  const f0 = viewState.fighters[0];
+  const f1 = viewState.fighters[1];
   const p0Attacking = f0.action.endsWith('_active') || f0.action.endsWith('_windup');
   if (p0Attacking) {
     drawFighterOnRing(ctx, f1, timeMs);
@@ -69,30 +129,39 @@ export function renderMatch(
     drawFighterOnRing(ctx, f1, timeMs);
   }
 
-  drawRingFrontRopes(ctx, state.arenaId);
-  drawParticles(ctx, state);
+  drawRingFrontRopes(ctx, viewState.arenaId);
+
+  if (
+    viewState.mode === 'online' &&
+    (viewState.phase === 'ready_banner' ||
+      (viewState.phase === 'fighting' && viewState.roundTimeMs > 56_000))
+  ) {
+    drawYouPointer(ctx, f0, timeMs);
+  }
+
+  drawParticles(ctx, viewState);
   drawCallouts(
     ctx,
-    state,
+    viewState,
     portraitMode ? -camX + 94 : undefined,
     portraitMode ? -camX + viewW - 94 : undefined,
   );
 
   ctx.restore();
 
-  if (state.flashAlpha > 0.01) {
+  if (viewState.flashAlpha > 0.01) {
     ctx.save();
-    ctx.globalAlpha = state.flashAlpha;
-    ctx.fillStyle = state.flashColor;
+    ctx.globalAlpha = viewState.flashAlpha;
+    ctx.fillStyle = viewState.flashColor;
     ctx.fillRect(-30, -30, viewW + 60, viewH + 60);
     ctx.restore();
   }
 
   ctx.restore();
 
-  drawHud(ctx, state, timeMs, activeKeys, localOnlineSide, portraitMode);
-  if (state.phase === 'ready_banner') {
-    drawCenterBanner(ctx, state.bannerText, state.bannerSubtext, timeMs, viewW, viewH);
+  drawHud(ctx, viewState, timeMs, activeKeys, portraitMode);
+  if (viewState.phase === 'ready_banner') {
+    drawCenterBanner(ctx, viewState.bannerText, viewState.bannerSubtext, timeMs, viewW, viewH);
   }
 }
 
@@ -3179,22 +3248,33 @@ function drawHud(
   state: MatchState,
   timeMs: number,
   activeKeys?: { p1: Record<string, boolean>; p2: Record<string, boolean> },
-  localOnlineSide?: 0 | 1,
   portraitMode = false,
 ): void {
   const isVersus = state.mode === 'versus';
   const isOnline = state.mode === 'online';
-  const localIdx: 0 | 1 = isOnline && localOnlineSide === 1 ? 1 : 0;
-  const localFighter = state.fighters[localIdx];
+  const localFighter = state.fighters[0];
   const p1FlurryReady = localFighter.perfectDodgeTimerMs > 0;
   const p1SuperReady = localFighter.pressure >= 100;
 
+  const leftBadge = isOnline ? '★ YOU • BLUE' : isVersus ? 'P1 • BLUE' : 'YOU • BLUE';
+  const rightBadge = isOnline ? 'OPP • ORANGE' : isVersus ? 'P2 • ORANGE' : 'CPU • ORANGE';
+
   if (portraitMode) {
     const panelW = 286;
-    drawFighterHudPanel(ctx, state.fighters[0], 10, 8, false, timeMs, panelW);
-    drawFighterHudPanel(ctx, state.fighters[1], PORTRAIT_W - 10 - panelW, 8, true, timeMs, panelW);
+    drawFighterHudPanel(ctx, state.fighters[0], 10, 8, false, timeMs, panelW, leftBadge, isOnline);
+    drawFighterHudPanel(
+      ctx,
+      state.fighters[1],
+      PORTRAIT_W - 10 - panelW,
+      8,
+      true,
+      timeMs,
+      panelW,
+      rightBadge,
+      false,
+    );
 
-    const localCornerPalette = CORNER_PALETTES[localIdx];
+    const localCornerPalette = CORNER_PALETTES[0];
     const barW = PORTRAIT_W - 24;
     const barX = 12;
     const barY = PORTRAIT_H - 32;
@@ -3219,8 +3299,8 @@ function drawHud(
       textCol = '#FEF08A';
       bgCol = 'rgba(113, 63, 18, 0.94)';
     } else if (isOnline) {
-      statusText = `🌐 ONLINE 2P — YOU ARE ${localIdx === 0 ? 'BLUE (LEFT)' : 'ORANGE (RIGHT)'}`;
-      textCol = localCornerPalette.primaryLight;
+      statusText = '🌐 ONLINE 2P — ★ YOU ARE LEFT (BLUE)';
+      textCol = '#7DD3FC';
     }
 
     ctx.save();
@@ -3239,18 +3319,28 @@ function drawHud(
     return;
   }
 
-  drawFighterHudPanel(ctx, state.fighters[0], 18, 12, false, timeMs);
-  drawFighterHudPanel(ctx, state.fighters[1], CANVAS_W - 356, 12, true, timeMs);
+  drawFighterHudPanel(ctx, state.fighters[0], 18, 12, false, timeMs, 338, leftBadge, isOnline);
+  drawFighterHudPanel(
+    ctx,
+    state.fighters[1],
+    CANVAS_W - 356,
+    12,
+    true,
+    timeMs,
+    338,
+    rightBadge,
+    false,
+  );
 
   const p2FlurryReady = state.fighters[1].perfectDodgeTimerMs > 0;
   const p2SuperReady = state.fighters[1].pressure >= 100;
-  const localKeys = localIdx === 1 ? activeKeys?.p2 : activeKeys?.p1;
+  const localKeys = activeKeys?.p1;
 
   ctx.save();
   const p1BoxX = isVersus ? 8 : 10;
   const p1BoxW = isVersus ? 468 : 644;
   const p1StepW = isVersus ? 53 : 75;
-  const localCornerPalette = CORNER_PALETTES[localIdx];
+  const localCornerPalette = CORNER_PALETTES[0];
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.strokeStyle = localCornerPalette.primary;
@@ -3262,7 +3352,7 @@ function drawHud(
     ctx,
     p1BoxX + 7,
     CANVAS_H - 22,
-    isVersus ? 'P1' : isOnline ? (localIdx === 0 ? 'BLUE' : 'ORNG') : 'BLUE',
+    isVersus ? 'P1' : isOnline ? 'YOU' : 'BLUE',
     localCornerPalette.primaryLight,
     [
       { key: 'A', label: isVersus ? 'DDG' : 'DODGE', active: Boolean(localKeys?.dodge) },
@@ -3379,7 +3469,7 @@ function drawHud(
     ctx.textBaseline = 'middle';
     ctx.fillText(
       isOnline
-        ? `ONLINE 2P (${localIdx === 0 ? 'BLUE LEFT' : 'ORANGE RIGHT'}) • R CROSS / F SWEEP`
+        ? 'ONLINE 2P (★ YOU = LEFT BLUE) • R CROSS / F SWEEP'
         : 'R CROSS=INTERRUPT • F SWEEP=BYPASS BLOCK',
       806,
       CANVAS_H - 22,
@@ -3441,6 +3531,8 @@ function drawFighterHudPanel(
   alignRight: boolean,
   timeMs: number,
   panelW = 338,
+  badgeLabel?: string,
+  highlightYou = false,
 ): void {
   const w = panelW;
   const h = 82;
@@ -3457,18 +3549,24 @@ function drawFighterHudPanel(
   ctx.fill();
   ctx.stroke();
 
-  // Blue / Orange corner badge
-  const badgeText = f.side === 0 ? 'BLUE' : 'ORANGE';
-  const badgeW = f.side === 0 ? 40 : 52;
+  // Blue / Orange corner badge (with clear ★ YOU / OPP / CPU label)
+  const badgeText = badgeLabel ?? (f.side === 0 ? 'BLUE' : 'ORANGE');
+  ctx.font = '700 9px "Chakra Petch", sans-serif';
+  const measuredW = Math.ceil(ctx.measureText(badgeText).width);
+  const badgeW = Math.max(f.side === 0 ? 44 : 52, Math.min(92, measuredW + 12));
   const badgeX = alignRight ? x + 12 : x + w - 12 - badgeW;
   ctx.fillStyle = pal.primary;
   roundRect(ctx, badgeX, y + 5, badgeW, 15, 4);
   ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 9px "Chakra Petch", sans-serif';
+  if (highlightYou) {
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+  ctx.fillStyle = highlightYou ? '#FEF08A' : '#FFFFFF';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(badgeText, badgeX + badgeW / 2, y + 13);
+  ctx.fillText(badgeText, badgeX + badgeW / 2, y + 13, badgeW - 6);
 
   const nameText =
     f.headId === f.chassisId
