@@ -69,6 +69,7 @@ function createFighter(
     flurryStep: 0,
     dodgeCooldownMs: 0,
     perfectDodgeTimerMs: 0,
+    whiffDodgeTimerMs: 0,
     nextAttackUndodgeable: false,
     currentAttackUndodgeable: false,
     counterWindowMs: 0,
@@ -79,6 +80,9 @@ function createFighter(
     repeatDecayMs: 0,
     currentAttackStale: 0,
     currentAttackMixup: false,
+    rapidSwingCount: 0,
+    rapidSwingDecayMs: 0,
+    currentAttackOverheat: 0,
     blockHeldMs: 0,
     parryCooldownMs: 0,
     extraRecoverMs: 0,
@@ -529,6 +533,7 @@ export class MatchEngine {
       f.headSpringVel = 0;
       f.counterWindowMs = 0;
       f.perfectDodgeTimerMs = 0;
+      f.whiffDodgeTimerMs = 0;
       f.nextAttackUndodgeable = false;
       f.currentAttackUndodgeable = false;
       f.comboCount = 0;
@@ -538,6 +543,9 @@ export class MatchEngine {
       f.repeatDecayMs = 0;
       f.currentAttackStale = 0;
       f.currentAttackMixup = false;
+      f.rapidSwingCount = 0;
+      f.rapidSwingDecayMs = 0;
+      f.currentAttackOverheat = 0;
       f.blockHeldMs = 0;
       f.parryCooldownMs = 0;
       f.extraRecoverMs = 0;
@@ -650,6 +658,7 @@ export class MatchEngine {
 
     f.dodgeCooldownMs = Math.max(0, f.dodgeCooldownMs - dt);
     f.perfectDodgeTimerMs = Math.max(0, f.perfectDodgeTimerMs - dt);
+    f.whiffDodgeTimerMs = Math.max(0, f.whiffDodgeTimerMs - dt);
     f.counterWindowMs = Math.max(0, f.counterWindowMs - dt);
     f.parryCooldownMs = Math.max(0, f.parryCooldownMs - dt);
     f.hurtFlashMs = Math.max(0, f.hurtFlashMs - dt);
@@ -667,6 +676,13 @@ export class MatchEngine {
       if (f.repeatDecayMs === 0) {
         f.repeatAttackCount = 0;
         f.lastAttackKind = null;
+      }
+    }
+
+    if (f.rapidSwingDecayMs > 0) {
+      f.rapidSwingDecayMs = Math.max(0, f.rapidSwingDecayMs - dt);
+      if (f.rapidSwingDecayMs === 0) {
+        f.rapidSwingCount = 0;
       }
     }
 
@@ -718,7 +734,7 @@ export class MatchEngine {
         if (this.state.phase !== 'fighting') return;
       } else if (f.action === 'flurry_active') {
         // Automatic 3-Hit Piston Flurry: 3 rapid alternating strikes!
-        const hitTimes = [16, 130, 245];
+        const hitTimes = [16, 105, 195];
         if (
           f.flurryHitsApplied < 3 &&
           f.actionTimerMs >= hitTimes[f.flurryHitsApplied]
@@ -735,11 +751,18 @@ export class MatchEngine {
       }
     }
 
+    const canSlipOutOfHitstun =
+      f.action === 'hitstun' &&
+      input.dodgePressed &&
+      f.dodgeCooldownMs <= 0 &&
+      f.actionDurationMs - f.actionTimerMs <= 45;
+
     const canAct =
       f.action === 'idle' ||
       f.action === 'block' ||
+      canSlipOutOfHitstun ||
       (f.action === 'dodge' &&
-        f.perfectDodgeTimerMs > 0 &&
+        (f.perfectDodgeTimerMs > 0 || f.whiffDodgeTimerMs > 0) &&
         (input.jabPressed ||
           input.hookPressed ||
           input.crossPressed ||
@@ -750,6 +773,11 @@ export class MatchEngine {
     if (!canAct) return;
 
     if (input.dodgePressed && f.dodgeCooldownMs <= 0 && f.action !== 'dodge') {
+      if (f.action === 'block') {
+        this.exitBlock(f);
+        f.action = 'idle';
+        return;
+      }
       this.startDodge(f);
       return;
     }
@@ -806,14 +834,17 @@ export class MatchEngine {
 
   private exitBlock(f: FighterState): void {
     if (f.action === 'block' || f.blockHeldMs > 0) {
-      // Brief cooldown prevents mashing Block to fish for free Parries
+      // Brief cooldown prevents mashing Block to fish for free Parries and stops instant Block -> Dodge baiting
       f.parryCooldownMs = Math.max(f.parryCooldownMs, 340);
+      f.dodgeCooldownMs = Math.max(f.dodgeCooldownMs, 140);
       f.blockHeldMs = 0;
     }
   }
 
   private prepareAttackLaunch(f: FighterState, kind: PunchKind): void {
+    const isDodgeCounter = f.perfectDodgeTimerMs > 0 || f.whiffDodgeTimerMs > 0;
     this.exitBlock(f);
+    f.whiffDodgeTimerMs = 0;
     f.currentAttackUndodgeable = f.nextAttackUndodgeable;
     f.nextAttackUndodgeable = false;
     f.extraRecoverMs = 0;
@@ -821,10 +852,28 @@ export class MatchEngine {
     if (kind === 'flurry' || kind === 'super') {
       f.currentAttackStale = 0;
       f.currentAttackMixup = false;
+      f.currentAttackOverheat = 0;
       f.repeatAttackCount = 0;
       f.lastAttackKind = null;
       f.repeatDecayMs = 0;
+      f.rapidSwingCount = 0;
+      f.rapidSwingDecayMs = 0;
       return;
+    }
+
+    // Hydraulic Overheat: nonstop 4+ punch mashing across any buttons adds vent recovery lag
+    if (isDodgeCounter) {
+      f.rapidSwingCount = 1;
+      f.rapidSwingDecayMs = 850;
+      f.currentAttackOverheat = 0;
+    } else {
+      f.rapidSwingCount = f.rapidSwingDecayMs > 0 ? Math.min(6, f.rapidSwingCount + 1) : 1;
+      f.rapidSwingDecayMs = 850;
+      f.currentAttackOverheat =
+        f.rapidSwingCount >= 5 ? 2 : f.rapidSwingCount === 4 ? 1 : 0;
+      if (f.currentAttackOverheat > 0) {
+        f.extraRecoverMs = f.currentAttackOverheat >= 2 ? 90 : 45;
+      }
     }
 
     if (f.lastAttackKind === kind && f.repeatDecayMs > 0) {
@@ -833,7 +882,10 @@ export class MatchEngine {
       f.currentAttackMixup = false;
     } else {
       f.currentAttackMixup =
-        f.comboCount >= 1 && f.lastAttackKind !== null && f.lastAttackKind !== kind;
+        f.currentAttackOverheat === 0 &&
+        f.comboCount >= 1 &&
+        f.lastAttackKind !== null &&
+        f.lastAttackKind !== kind;
       f.repeatAttackCount = 0;
       f.currentAttackStale = 0;
     }
@@ -848,6 +900,10 @@ export class MatchEngine {
     f.actionTimerMs = 0;
     f.actionDurationMs = stats.dodgeMs;
     f.actionHitApplied = false;
+    f.whiffDodgeTimerMs = 0;
+    f.rapidSwingCount = 0;
+    f.rapidSwingDecayMs = 0;
+    f.currentAttackOverheat = 0;
     f.currentAttackUndodgeable = false;
     f.extraRecoverMs = 0;
     f.consecutiveHitsTaken = 0;
@@ -948,11 +1004,11 @@ export class MatchEngine {
     f.perfectDodgeTimerMs = 0;
     f.action = 'flurry_windup';
     f.actionTimerMs = 0;
-    f.actionDurationMs = 85;
+    f.actionDurationMs = 65;
     f.actionHitApplied = false;
     f.flurryHitsApplied = 0;
     f.flurryStep = 0;
-    f.telegraphFlashMs = 85;
+    f.telegraphFlashMs = 65;
     f.telegraphKind = 'flurry';
     f.fluidPulse = 1;
     sound.playFlurryStart();
@@ -1017,7 +1073,7 @@ export class MatchEngine {
       case 'jab_active':
         f.action = 'jab_recover';
         f.actionTimerMs = 0;
-        f.actionDurationMs = stats.jabRecoverMs + consumeExtraRecover();
+        f.actionDurationMs = stats.jabRecoverMs + 35 + consumeExtraRecover();
         f.currentAttackUndodgeable = false;
         break;
       case 'hook_windup':
@@ -1030,7 +1086,7 @@ export class MatchEngine {
       case 'hook_active':
         f.action = 'hook_recover';
         f.actionTimerMs = 0;
-        f.actionDurationMs = stats.hookRecoverMs + consumeExtraRecover();
+        f.actionDurationMs = stats.hookRecoverMs + 35 + consumeExtraRecover();
         f.currentAttackUndodgeable = false;
         break;
       case 'cross_windup':
@@ -1043,7 +1099,7 @@ export class MatchEngine {
       case 'cross_active':
         f.action = 'cross_recover';
         f.actionTimerMs = 0;
-        f.actionDurationMs = 220 + consumeExtraRecover();
+        f.actionDurationMs = 255 + consumeExtraRecover();
         f.currentAttackUndodgeable = false;
         break;
       case 'sweep_windup':
@@ -1088,7 +1144,7 @@ export class MatchEngine {
       case 'flurry_windup':
         f.action = 'flurry_active';
         f.actionTimerMs = 0;
-        f.actionDurationMs = 360;
+        f.actionDurationMs = 285;
         f.flurryHitsApplied = 0;
         f.flurryStep = 1;
         f.telegraphKind = 'none';
@@ -1184,32 +1240,32 @@ export class MatchEngine {
       } else {
         defBout.dodges += 1;
         defender.consecutiveHitsTaken = 0;
-        const isPerfect = defender.actionTimerMs <= defStats.perfectWindowMs;
+        const isPerfect = defender.actionTimerMs <= defStats.perfectWindowMs + 35;
         attacker.counterWindowMs =
           kind === 'hammer'
-            ? 700
+            ? 780
             : kind === 'uppercut' || kind === 'super'
-              ? 640
+              ? 720
               : kind === 'sweep'
-                ? 560
+                ? 640
                 : kind === 'hook'
-                  ? 520
+                  ? 620
                   : kind === 'cross'
-                    ? 480
-                    : 420;
+                    ? 580
+                    : 520;
         // Subtle whiff recovery penalty when swinging blindly into a dodge
         const whiffExtra =
           kind === 'jab'
-            ? 75
+            ? 95
             : kind === 'hook' || kind === 'cross'
-              ? 90
+              ? 110
               : kind === 'flurry'
                 ? 55
-                : 115;
+                : 130;
         attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, whiffExtra);
 
         if (isPerfect) {
-          defender.perfectDodgeTimerMs = 640;
+          defender.perfectDodgeTimerMs = 700;
           defender.nextAttackUndodgeable = true;
           defender.dodgeCooldownMs = 0;
           defender.repeatAttackCount = 0;
@@ -1224,7 +1280,7 @@ export class MatchEngine {
                   ? 28
                   : kind === 'hook' || kind === 'cross'
                     ? 26
-                    : 22;
+                    : 24;
           this.addPressure(defender, dodgePsi);
           s.perfectDodges[defender.side] += 1;
           defBout.perfectDodges += 1;
@@ -1242,7 +1298,9 @@ export class MatchEngine {
             1.1,
           );
         } else {
-          this.addPressure(defender, 10);
+          defender.whiffDodgeTimerMs = 480;
+          defender.dodgeCooldownMs = 0;
+          this.addPressure(defender, 18);
           sound.playWhiff();
           if (kind !== 'flurry' || flurryHitIndex === 1) {
             this.spawnCallout('WHIFF!', undefined, impactX, 225, '#E2E8F0', '#334155', 0.85);
@@ -1255,10 +1313,10 @@ export class MatchEngine {
     // 2. Check BLOCK!
     let bypassedBlock = false;
     if (defender.action === 'block') {
-      if (kind === 'hook' || kind === 'sweep') {
-        // Low Body Hook and wide Hydro-Sweep GO RIGHT THROUGH high Block!
+      if (kind === 'hook' || kind === 'sweep' || kind === 'flurry') {
+        // Low Body Hook, wide Hydro-Sweep, and Perfect-Dodge Piston Flurry GO RIGHT THROUGH high Block!
         bypassedBlock = true;
-      } else if (kind === 'jab' || kind === 'flurry' || kind === 'cross') {
+      } else if (kind === 'jab' || kind === 'cross') {
         defBout.blocks += 1;
         defender.consecutiveHitsTaken = 0;
 
@@ -1271,14 +1329,15 @@ export class MatchEngine {
         const isParry =
           parryWindowMs > 0 &&
           defender.blockHeldMs <= parryWindowMs &&
-          defender.parryCooldownMs <= 0 &&
-          (kind !== 'flurry' || flurryHitIndex === 1);
+          defender.parryCooldownMs <= 0;
 
         if (isParry) {
           defender.parryCooldownMs = 280;
           defender.repeatAttackCount = 0;
           defender.lastAttackKind = null;
           defender.repeatDecayMs = 0;
+          defender.rapidSwingCount = 0;
+          defender.rapidSwingDecayMs = 0;
           attacker.counterWindowMs = Math.max(attacker.counterWindowMs, 480);
           attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, 140);
           this.addPressure(defender, 14);
@@ -1300,7 +1359,7 @@ export class MatchEngine {
         }
 
         // Normal Block Recoil: adds slight recovery to attacker so blocker gets the next turn
-        attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, kind === 'flurry' ? 50 : 95);
+        attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, 95);
 
         const chipScale = kind === 'cross' ? 1.4 : 1;
         const chip =
@@ -1314,31 +1373,27 @@ export class MatchEngine {
           defender.resistFlashMs = 200;
           defBout.resistedHits += 1;
         }
-        this.addPressure(defender, kind === 'flurry' ? 4 : 7);
+        this.addPressure(defender, 7);
         this.addPressure(attacker, chip === 0 ? 1 : 2);
-        s.hitStopMs = kind === 'flurry' ? 24 : 36;
+        s.hitStopMs = 36;
         s.shakeMs = 65;
         s.shakeIntensity = 3;
         if (chip === 0) {
           sound.playResistDeflect();
           this.spawnBurst(impactX, impactY, '#E2E8F0', 8, 'spark');
-          if (kind !== 'flurry' || flurryHitIndex === 1) {
-            this.spawnCallout(
-              defTrait.resistCallout,
-              '0 CHIP!',
-              impactX,
-              230,
-              '#E2E8F0',
-              '#1E293B',
-              0.9,
-            );
-          }
+          this.spawnCallout(
+            defTrait.resistCallout,
+            '0 CHIP!',
+            impactX,
+            230,
+            '#E2E8F0',
+            '#1E293B',
+            0.9,
+          );
         } else {
           sound.playBlockClank();
           this.spawnBurst(impactX, impactY, '#FDE047', 8, 'spark');
-          if (kind !== 'flurry' || flurryHitIndex === 1) {
-            this.spawnCallout('CLANK!', undefined, impactX, 235, '#CBD5E1', '#1E293B', 0.85);
-          }
+          this.spawnCallout('CLANK!', undefined, impactX, 235, '#CBD5E1', '#1E293B', 0.85);
         }
         return;
       } else {
@@ -1418,11 +1473,11 @@ export class MatchEngine {
       defender.action === 'super_windup';
     const interrupted = kind === 'cross' && defenderInWindup;
 
+    const isPerfectDodgeCounter =
+      undodgeableStrike || kind === 'flurry' || attacker.perfectDodgeTimerMs > 0;
     const isCounter =
       interrupted ||
-      undodgeableStrike ||
-      kind === 'flurry' ||
-      attacker.perfectDodgeTimerMs > 0 ||
+      isPerfectDodgeCounter ||
       defender.counterWindowMs > 0 ||
       defender.action === 'guard_break' ||
       defender.action === 'uppercut_windup' ||
@@ -1444,13 +1499,13 @@ export class MatchEngine {
     } else if (kind === 'uppercut') {
       baseDmg = atkStats.uppercutDamage;
     } else if (kind === 'hook') {
-      baseDmg = atkStats.hookDamage * (bypassedBlock ? 1.15 : 1);
+      baseDmg = atkStats.hookDamage * (bypassedBlock ? 1.15 : isCounter ? 1 : 0.9);
     } else if (kind === 'cross') {
-      baseDmg = atkStats.jabDamage * 1.5;
+      baseDmg = atkStats.jabDamage * (interrupted ? 1.5 : 1.3);
     } else if (kind === 'sweep') {
       baseDmg = atkStats.jabDamage * 1.45 * (bypassedBlock ? 1.2 : 1);
     } else if (kind === 'flurry') {
-      const stepMult = flurryHitIndex === 1 ? 0.72 : flurryHitIndex === 2 ? 0.82 : 1.15;
+      const stepMult = flurryHitIndex === 1 ? 0.8 : flurryHitIndex === 2 ? 0.92 : 1.28;
       baseDmg = atkStats.jabDamage * stepMult;
     } else {
       baseDmg = atkStats.jabDamage;
@@ -1458,22 +1513,30 @@ export class MatchEngine {
 
     if (interrupted) {
       baseDmg *= 1.5;
+    } else if (isPerfectDodgeCounter) {
+      baseDmg *= 1.55;
     } else if (isCounter) {
       baseDmg *= 1.45;
     }
     baseDmg *= traitEval.multiplier;
 
-    // Stale Move Scaling & Mix-Up Reward: repeating one button tapers lightly; mixing attacks hits harder!
+    // Stale Move Scaling, Hydraulic Overheat & Mix-Up Reward
     const staleLevel = !isCounter && !bypassedBlock ? attacker.currentAttackStale : 0;
+    const overheatLevel = !isCounter && !bypassedBlock ? attacker.currentAttackOverheat : 0;
     const staleMult = staleLevel >= 2 ? 0.72 : staleLevel === 1 ? 0.88 : 1;
-    const isMixup = attacker.currentAttackMixup && staleLevel === 0 && traitEval.outcome !== 'resist';
+    const overheatMult = overheatLevel >= 2 ? 0.76 : overheatLevel === 1 ? 0.88 : 1;
+    const isMixup =
+      attacker.currentAttackMixup &&
+      staleLevel === 0 &&
+      overheatLevel === 0 &&
+      traitEval.outcome !== 'resist';
     const mixupMult = isMixup ? 1.1 : 1;
-    baseDmg *= staleMult * mixupMult;
+    baseDmg *= staleMult * overheatMult * mixupMult;
 
     attacker.comboCount += 1;
     attacker.comboDecayMs = 1350;
 
-    if (staleLevel >= 2) {
+    if (staleLevel >= 2 || overheatLevel >= 1) {
       this.spawnPuff(attacker.side === 0 ? 355 : 605, 290, '#CBD5E1');
     }
 
@@ -1520,25 +1583,29 @@ export class MatchEngine {
     if (pressureDrained > 0) atkBout.psiDrained += pressureDrained;
     if (kind === 'super') atkBout.supersLanded += 1;
 
-    // Hydraulic pressure gains (resisted & stale repeat hits build less pressure; weakness hits build extra!)
+    // Hydraulic pressure gains: reward dodges, counters, and heavies over raw fast-poke mashing
     if (kind !== 'super') {
       const baseGain =
-        kind === 'uppercut'
+        kind === 'uppercut' || kind === 'hammer'
           ? 18
-          : kind === 'hammer'
-            ? 16
+          : kind === 'sweep'
+            ? 12
             : kind === 'cross'
-              ? 14
-              : kind === 'hook' || kind === 'sweep'
-                ? 13
+              ? 10
+              : kind === 'hook'
+                ? 9
                 : kind === 'flurry'
                   ? 8
-                  : 11;
+                  : 7;
       const counterBonus = kind === 'flurry' ? 0 : isCounter ? 11 : 0;
       const gainMod =
         traitEval.outcome === 'resist' ? 0.55 : traitEval.outcome === 'weak' ? 1.25 : 1;
       const stalePsiMod = staleLevel >= 2 ? 0.68 : staleLevel === 1 ? 0.85 : 1;
-      this.addPressure(attacker, Math.round((baseGain + counterBonus) * gainMod * stalePsiMod));
+      const overheatPsiMod = overheatLevel >= 2 ? 0.65 : overheatLevel === 1 ? 0.82 : 1;
+      this.addPressure(
+        attacker,
+        Math.round((baseGain + counterBonus) * gainMod * stalePsiMod * overheatPsiMod),
+      );
     } else {
       s.supersLanded[attacker.side] += 1;
     }
@@ -1660,58 +1727,76 @@ export class MatchEngine {
       return;
     }
 
-    // Standard hitstun & specialty feedback (with gentle hitstun decay after 3+ hits to prevent stunlock!)
-    defender.action = 'hitstun';
-    defender.actionTimerMs = 0;
-    defender.currentAttackUndodgeable = false;
-    defender.hitstunDecayMs = 1500;
-    if (kind !== 'flurry' || flurryHitIndex === 1) {
-      defender.consecutiveHitsTaken += 1;
+    // Heavy windups (Uppercut, Hammer, Super) armor through plain Jabs & Hooks!
+    // Use Piston Cross (Interrupt!), Dodge, or a Heavy/Counter to stop them!
+    const defenderInHeavyWindup =
+      defender.action === 'uppercut_windup' ||
+      defender.action === 'hammer_windup' ||
+      defender.action === 'super_windup';
+    const armoredThrough =
+      defenderInHeavyWindup &&
+      (kind === 'jab' || kind === 'hook') &&
+      !isPerfectDodgeCounter &&
+      traitEval.outcome !== 'weak';
+
+    if (!armoredThrough) {
+      // Standard hitstun & specialty feedback (with gentle hitstun decay after 3+ hits to prevent stunlock!)
+      defender.action = 'hitstun';
+      defender.actionTimerMs = 0;
+      defender.currentAttackUndodgeable = false;
+      defender.hitstunDecayMs = 1500;
+      if (kind !== 'flurry' || flurryHitIndex === 1) {
+        defender.consecutiveHitsTaken += 1;
+      }
+      const baseHitstunMs =
+        traitEval.outcome === 'resist'
+          ? 125
+          : interrupted
+            ? 340
+            : undodgeableStrike
+              ? 330
+              : kind === 'hammer'
+                ? 400
+                : kind === 'uppercut'
+                  ? 350
+                  : kind === 'sweep'
+                    ? bypassedBlock
+                      ? 310
+                      : 240
+                    : kind === 'cross'
+                      ? isCounter
+                        ? 240
+                        : 175
+                      : kind === 'hook'
+                        ? bypassedBlock
+                          ? 285
+                          : isCounter
+                            ? 230
+                            : 170
+                        : kind === 'flurry'
+                          ? flurryHitIndex === 3
+                            ? 330
+                            : 220
+                          : isCounter
+                            ? 260
+                            : 130;
+      const hitstunDecayScale =
+        kind === 'flurry' && flurryHitIndex < 3
+          ? 1
+          : defender.consecutiveHitsTaken >= 4
+            ? 0.55
+            : defender.consecutiveHitsTaken === 3
+              ? 0.78
+              : 1;
+      defender.actionDurationMs = Math.max(105, Math.round(baseHitstunMs * hitstunDecayScale));
+      if (defender.consecutiveHitsTaken >= 4 && kind !== 'flurry') {
+        this.spawnPuff(impactX, 260, '#E2E8F0');
+      }
+      if (interrupted) {
+        defender.counterWindowMs = 360;
+      }
+      defender.telegraphKind = 'none';
     }
-    const baseHitstunMs =
-      traitEval.outcome === 'resist'
-        ? 145
-        : interrupted
-          ? 340
-          : undodgeableStrike
-            ? 330
-            : kind === 'hammer'
-              ? 400
-              : kind === 'uppercut'
-                ? 350
-                : kind === 'sweep'
-                  ? bypassedBlock
-                    ? 310
-                    : 255
-                  : kind === 'cross'
-                    ? 240
-                    : kind === 'hook'
-                      ? bypassedBlock
-                        ? 285
-                        : 245
-                      : kind === 'flurry'
-                        ? flurryHitIndex === 3
-                          ? 330
-                          : 220
-                        : isCounter
-                          ? 270
-                          : 195;
-    const hitstunDecayScale =
-      kind === 'flurry' && flurryHitIndex < 3
-        ? 1
-        : defender.consecutiveHitsTaken >= 4
-          ? 0.55
-          : defender.consecutiveHitsTaken === 3
-            ? 0.78
-            : 1;
-    defender.actionDurationMs = Math.max(115, Math.round(baseHitstunMs * hitstunDecayScale));
-    if (defender.consecutiveHitsTaken >= 4 && kind !== 'flurry') {
-      this.spawnPuff(impactX, 260, '#E2E8F0');
-    }
-    if (interrupted) {
-      defender.counterWindowMs = 360;
-    }
-    defender.telegraphKind = 'none';
     defender.headSpringVel =
       kind === 'hammer'
         ? 0.014
@@ -2100,6 +2185,7 @@ export class MatchEngine {
       f.flurryStep = 0;
       f.counterWindowMs = 0;
       f.perfectDodgeTimerMs = 0;
+      f.whiffDodgeTimerMs = 0;
       f.nextAttackUndodgeable = false;
       f.currentAttackUndodgeable = false;
       f.comboCount = 0;
@@ -2109,6 +2195,9 @@ export class MatchEngine {
       f.repeatDecayMs = 0;
       f.currentAttackStale = 0;
       f.currentAttackMixup = false;
+      f.rapidSwingCount = 0;
+      f.rapidSwingDecayMs = 0;
+      f.currentAttackOverheat = 0;
       f.blockHeldMs = 0;
       f.parryCooldownMs = 0;
       f.extraRecoverMs = 0;

@@ -340,7 +340,16 @@ class StylePlayer {
       }
     }
 
-    if (me.action !== 'idle' && me.action !== 'block') return input;
+    const inLateHitstun =
+      me.action === 'hitstun' && me.actionDurationMs - me.actionTimerMs <= 45;
+    if (
+      me.action !== 'idle' &&
+      me.action !== 'block' &&
+      !inLateHitstun &&
+      !(me.action === 'dodge' && me.whiffDodgeTimerMs > 0)
+    ) {
+      return input;
+    }
 
     // 2. Reactive Defense
     if (oppInWindup && opp.actionTimerMs >= this.cfg.reactionMs) {

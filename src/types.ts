@@ -212,6 +212,7 @@ export interface FighterState {
 
   dodgeCooldownMs: number;
   perfectDodgeTimerMs: number;
+  whiffDodgeTimerMs: number;
   nextAttackUndodgeable: boolean;
   currentAttackUndodgeable: boolean;
   counterWindowMs: number;
@@ -222,6 +223,9 @@ export interface FighterState {
   repeatDecayMs: number;
   currentAttackStale: number;
   currentAttackMixup: boolean;
+  rapidSwingCount: number;
+  rapidSwingDecayMs: number;
+  currentAttackOverheat: number;
   blockHeldMs: number;
   parryCooldownMs: number;
   extraRecoverMs: number;
