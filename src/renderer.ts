@@ -3,6 +3,8 @@ import type { ArenaId, BotId, FighterState, MatchState } from './types';
 
 export const CANVAS_W = 960;
 export const CANVAS_H = 540;
+export const PORTRAIT_W = 600;
+export const PORTRAIT_H = 490;
 
 const INK = '#182230';
 
@@ -30,14 +32,26 @@ export function renderMatch(
   timeMs: number,
   activeKeys?: { p1: Record<string, boolean>; p2: Record<string, boolean> },
   localOnlineSide?: 0 | 1,
+  portraitMode = false,
 ): void {
+  const viewW = portraitMode ? PORTRAIT_W : CANVAS_W;
+  const viewH = portraitMode ? PORTRAIT_H : CANVAS_H;
+  const camX = portraitMode ? (PORTRAIT_W - CANVAS_W) / 2 : 0;
+
   ctx.save();
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, 0, viewW, viewH);
 
   if (state.shakeMs > 0) {
     const mag = state.shakeIntensity * Math.min(1, state.shakeMs / 180);
     const sx = (Math.random() - 0.5) * mag * 2;
     const sy = (Math.random() - 0.5) * mag * 2;
     ctx.translate(sx, sy);
+  }
+
+  ctx.save();
+  if (portraitMode) {
+    ctx.translate(camX, 0);
   }
 
   drawArenaBackdrop(ctx, state, timeMs);
@@ -57,21 +71,28 @@ export function renderMatch(
 
   drawRingFrontRopes(ctx, state.arenaId);
   drawParticles(ctx, state);
-  drawCallouts(ctx, state);
+  drawCallouts(
+    ctx,
+    state,
+    portraitMode ? -camX + 94 : undefined,
+    portraitMode ? -camX + viewW - 94 : undefined,
+  );
+
+  ctx.restore();
 
   if (state.flashAlpha > 0.01) {
     ctx.save();
     ctx.globalAlpha = state.flashAlpha;
     ctx.fillStyle = state.flashColor;
-    ctx.fillRect(-30, -30, CANVAS_W + 60, CANVAS_H + 60);
+    ctx.fillRect(-30, -30, viewW + 60, viewH + 60);
     ctx.restore();
   }
 
   ctx.restore();
 
-  drawHud(ctx, state, timeMs, activeKeys, localOnlineSide);
+  drawHud(ctx, state, timeMs, activeKeys, localOnlineSide, portraitMode);
   if (state.phase === 'ready_banner') {
-    drawCenterBanner(ctx, state.bannerText, state.bannerSubtext, timeMs);
+    drawCenterBanner(ctx, state.bannerText, state.bannerSubtext, timeMs, viewW, viewH);
   }
 }
 
@@ -3113,15 +3134,22 @@ function drawParticles(ctx: CanvasRenderingContext2D, state: MatchState): void {
   }
 }
 
-function drawCallouts(ctx: CanvasRenderingContext2D, state: MatchState): void {
+function drawCallouts(
+  ctx: CanvasRenderingContext2D,
+  state: MatchState,
+  minX?: number,
+  maxX?: number,
+): void {
   for (const c of state.callouts) {
     const progress = 1 - c.lifeMs / c.maxLifeMs;
     const popScale = progress < 0.14 ? 0.6 + (progress / 0.14) * 0.55 : 1.0;
     const alpha = Math.min(1, c.lifeMs / 240);
+    const drawX =
+      minX !== undefined && maxX !== undefined ? Math.max(minX, Math.min(maxX, c.x)) : c.x;
 
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
-    ctx.translate(c.x, c.y);
+    ctx.translate(drawX, c.y);
     ctx.scale(c.scale * popScale, c.scale * popScale);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -3152,15 +3180,68 @@ function drawHud(
   timeMs: number,
   activeKeys?: { p1: Record<string, boolean>; p2: Record<string, boolean> },
   localOnlineSide?: 0 | 1,
+  portraitMode = false,
 ): void {
-  drawFighterHudPanel(ctx, state.fighters[0], 18, 12, false, timeMs);
-  drawFighterHudPanel(ctx, state.fighters[1], CANVAS_W - 356, 12, true, timeMs);
-
   const isVersus = state.mode === 'versus';
   const isOnline = state.mode === 'online';
   const localIdx: 0 | 1 = isOnline && localOnlineSide === 1 ? 1 : 0;
-  const p1FlurryReady = state.fighters[localIdx].perfectDodgeTimerMs > 0;
-  const p1SuperReady = state.fighters[localIdx].pressure >= 100;
+  const localFighter = state.fighters[localIdx];
+  const p1FlurryReady = localFighter.perfectDodgeTimerMs > 0;
+  const p1SuperReady = localFighter.pressure >= 100;
+
+  if (portraitMode) {
+    const panelW = 286;
+    drawFighterHudPanel(ctx, state.fighters[0], 10, 8, false, timeMs, panelW);
+    drawFighterHudPanel(ctx, state.fighters[1], PORTRAIT_W - 10 - panelW, 8, true, timeMs, panelW);
+
+    const localCornerPalette = CORNER_PALETTES[localIdx];
+    const barW = PORTRAIT_W - 24;
+    const barX = 12;
+    const barY = PORTRAIT_H - 32;
+    let statusText = 'HOOK=LOW • CROSS=INTERRUPT • SWEEP=ANTI-DODGE • HAMMER=PIERCE';
+    let borderCol = localCornerPalette.primary;
+    let textCol = '#E2E8F0';
+    let bgCol = 'rgba(15, 23, 42, 0.88)';
+
+    if (p1FlurryReady) {
+      statusText = '⚡ PERFECT DODGE! TAP JAB FOR 3-HIT FLURRY! ⚡';
+      borderCol = '#38BDF8';
+      textCol = '#7DD3FC';
+      bgCol = 'rgba(12, 74, 110, 0.94)';
+    } else if (localFighter.nextAttackUndodgeable) {
+      statusText = '🎯 LOCK-ON ACTIVE — NEXT ATTACK IS UNDODGEABLE!';
+      borderCol = '#38BDF8';
+      textCol = '#BAE6FD';
+      bgCol = 'rgba(12, 74, 110, 0.92)';
+    } else if (p1SuperReady) {
+      statusText = '⚡ 100% PRESSURE! TAP UPPER FOR HYDRO-SUPER! ⚡';
+      borderCol = '#FACC15';
+      textCol = '#FEF08A';
+      bgCol = 'rgba(113, 63, 18, 0.94)';
+    } else if (isOnline) {
+      statusText = `🌐 ONLINE 2P — YOU ARE ${localIdx === 0 ? 'BLUE (LEFT)' : 'ORANGE (RIGHT)'}`;
+      textCol = localCornerPalette.primaryLight;
+    }
+
+    ctx.save();
+    ctx.fillStyle = bgCol;
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 2;
+    roundRect(ctx, barX, barY, barW, 24, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = textCol;
+    ctx.font = '700 10.5px "Chakra Petch", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(statusText, PORTRAIT_W / 2, barY + 12.5, barW - 16);
+    ctx.restore();
+    return;
+  }
+
+  drawFighterHudPanel(ctx, state.fighters[0], 18, 12, false, timeMs);
+  drawFighterHudPanel(ctx, state.fighters[1], CANVAS_W - 356, 12, true, timeMs);
+
   const p2FlurryReady = state.fighters[1].perfectDodgeTimerMs > 0;
   const p2SuperReady = state.fighters[1].pressure >= 100;
   const localKeys = localIdx === 1 ? activeKeys?.p2 : activeKeys?.p1;
@@ -3359,8 +3440,9 @@ function drawFighterHudPanel(
   y: number,
   alignRight: boolean,
   timeMs: number,
+  panelW = 338,
 ): void {
-  const w = 338;
+  const w = panelW;
   const h = 82;
   const chassis = BOT_ROSTER[f.chassisId];
   const head = BOT_ROSTER[f.headId];
@@ -3423,9 +3505,9 @@ function drawFighterHudPanel(
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
-  ctx.strokeText(`CHASSIS HP ${Math.ceil(f.hp)}/${f.maxHp}`, barX + barW / 2, barY + barH / 2 + 0.5);
+  ctx.strokeText(`CHASSIS HP ${Math.ceil(f.hp)}/${f.maxHp}`, barX + barW / 2, barY + barH / 2 + 0.5, barW - 8);
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(`CHASSIS HP ${Math.ceil(f.hp)}/${f.maxHp}`, barX + barW / 2, barY + barH / 2 + 0.5);
+  ctx.fillText(`CHASSIS HP ${Math.ceil(f.hp)}/${f.maxHp}`, barX + barW / 2, barY + barH / 2 + 0.5, barW - 8);
 
   // Hydraulic Pressure Gauge
   const pBarY = y + 44;
@@ -3446,18 +3528,20 @@ function drawFighterHudPanel(
   }
 
   const pLabel = superReady
-    ? '⚡ HYDRO-SUPER READY! PRESS UPPERCUT ⚡'
+    ? panelW < 300
+      ? '⚡ HYDRO-SUPER READY! TAP UPPER ⚡'
+      : '⚡ HYDRO-SUPER READY! PRESS UPPERCUT ⚡'
     : `HYDRAULIC PRESSURE ${Math.round(f.pressure)}%`;
   ctx.font = '700 9.5px "Chakra Petch", sans-serif';
   if (superReady) {
     ctx.fillStyle = INK;
-    ctx.fillText(pLabel, barX + barW / 2, pBarY + pBarH / 2 + 0.5);
+    ctx.fillText(pLabel, barX + barW / 2, pBarY + pBarH / 2 + 0.5, barW - 8);
   } else {
     ctx.lineWidth = 3;
     ctx.strokeStyle = INK;
-    ctx.strokeText(pLabel, barX + barW / 2, pBarY + pBarH / 2 + 0.5);
+    ctx.strokeText(pLabel, barX + barW / 2, pBarY + pBarH / 2 + 0.5, barW - 8);
     ctx.fillStyle = '#F8FAFC';
-    ctx.fillText(pLabel, barX + barW / 2, pBarY + pBarH / 2 + 0.5);
+    ctx.fillText(pLabel, barX + barW / 2, pBarY + pBarH / 2 + 0.5, barW - 8);
   }
 
   // Compact specialty trait strip right inside HUD card!
@@ -3478,11 +3562,14 @@ function drawCenterBanner(
   title: string,
   subtitle: string,
   timeMs: number,
+  viewW = CANVAS_W,
+  viewH = CANVAS_H,
 ): void {
   const pulse = 1 + Math.sin(timeMs * 0.014) * 0.035;
+  const fitScale = viewW < 700 ? 0.88 : 1;
   ctx.save();
-  ctx.translate(CANVAS_W / 2, CANVAS_H / 2 - 20);
-  ctx.scale(pulse, pulse);
+  ctx.translate(viewW / 2, viewH / 2 - 16);
+  ctx.scale(pulse * fitScale, pulse * fitScale);
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.strokeStyle = '#F59E0B';
@@ -3496,14 +3583,14 @@ function drawCenterBanner(
   ctx.font = '700 44px "Bungee", sans-serif';
   ctx.lineWidth = 7;
   ctx.strokeStyle = INK;
-  ctx.strokeText(title, 0, subtitle ? -12 : 2);
+  ctx.strokeText(title, 0, subtitle ? -12 : 2, 448);
   ctx.fillStyle = '#FEF08A';
-  ctx.fillText(title, 0, subtitle ? -12 : 2);
+  ctx.fillText(title, 0, subtitle ? -12 : 2, 448);
 
   if (subtitle) {
     ctx.font = '700 15px "Chakra Petch", sans-serif';
     ctx.fillStyle = '#E2E8F0';
-    ctx.fillText(subtitle, 0, 28);
+    ctx.fillText(subtitle, 0, 28, 448);
   }
   ctx.restore();
 }

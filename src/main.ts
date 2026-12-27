@@ -8,7 +8,14 @@ import {
   type NetMessage,
   type NetStatus,
 } from './net';
-import { CANVAS_H, CANVAS_W, drawBotPreview, renderMatch } from './renderer';
+import {
+  CANVAS_H,
+  CANVAS_W,
+  PORTRAIT_H,
+  PORTRAIT_W,
+  drawBotPreview,
+  renderMatch,
+} from './renderer';
 import {
   ALL_ARENA_IDS,
   ALL_BOT_IDS,
@@ -40,15 +47,18 @@ import type {
 
 class WeirdGuyBoxingApp {
   private root: HTMLElement;
+  private stageShell!: HTMLElement;
   private canvas!: HTMLCanvasElement;
   private ctx!: CanvasRenderingContext2D;
   private overlay!: HTMLElement;
   private touchDeck!: HTMLElement;
   private touchJabBtn!: HTMLButtonElement;
   private touchUpperBtn!: HTMLButtonElement;
+  private touchBlockBtn!: HTMLButtonElement;
   private onlinePill!: HTMLElement;
   private muteBtn!: HTMLButtonElement;
   private touchToggleBtn!: HTMLButtonElement;
+  private landscapeBtn!: HTMLButtonElement;
   private pauseBtn!: HTMLButtonElement;
   private menuBtn!: HTMLButtonElement;
 
@@ -59,6 +69,7 @@ class WeirdGuyBoxingApp {
   private pausedAtMs = 0;
   private showHelpModal = false;
   private forceTouchDeck = false;
+  private portraitMode = false;
   private confirmResetChars = false;
 
   // Fighter Select + Interchangeable Head-Swapper + Arena Picker state
@@ -122,6 +133,7 @@ class WeirdGuyBoxingApp {
     dodge: false,
   };
   private heldKeys = new Set<string>();
+  private blockPointerIds = new Set<number>();
   private touchBlockHeld = false;
 
   private lastFrameTime = performance.now();
@@ -142,14 +154,19 @@ class WeirdGuyBoxingApp {
     this.bindGlobalEvents();
 
     const roomParam = new URLSearchParams(window.location.search).get('room');
-    if (roomParam && normalizeRoomCode(roomParam).length >= 3) {
-      this.onlineJoinCode = normalizeRoomCode(roomParam);
+    const inviteCode = roomParam ? normalizeRoomCode(roomParam) : '';
+    if (inviteCode.length >= 3) {
+      this.onlineJoinCode = inviteCode;
       this.mode = 'online';
       this.screen = 'online-lobby';
     }
 
     this.renderOverlay();
     this.updateOnlinePill();
+
+    if (inviteCode.length >= 3) {
+      this.net.joinRoom(inviteCode);
+    }
 
     requestAnimationFrame((t) => this.loop(t));
   }
@@ -179,72 +196,89 @@ class WeirdGuyBoxingApp {
           </div>
           <div class="topbar-actions">
             <span id="online-pill" class="online-pill" style="display:none;"></span>
-            <button id="btn-pause" class="btn btn-sm" style="display:none;" title="Pause / Resume Match (Esc)">⏸ Pause</button>
-            <button id="btn-touch-toggle" class="btn btn-sm" title="Toggle On-Screen Touch Controls">Touch Pad</button>
-            <button id="btn-mute" class="btn btn-sm" title="Toggle Audio">${this.stats.muted ? 'Sound: OFF' : 'Sound: ON'}</button>
+            <button id="btn-pause" class="btn btn-sm" style="display:none;" title="Pause / Resume Match (Esc)" aria-label="Pause or Resume Match">⏸ Pause</button>
+            <button id="btn-landscape" class="btn btn-sm landscape-btn" style="display:none;" title="Fullscreen Landscape Mode" aria-label="Toggle Fullscreen Landscape">⛶ Wide</button>
+            <button id="btn-touch-toggle" class="btn btn-sm touch-toggle-btn" title="Toggle On-Screen Touch Controls">Touch Pad</button>
+            <button id="btn-mute" class="btn btn-sm" title="Toggle Audio" aria-label="Toggle Audio">${this.stats.muted ? 'Sound: OFF' : 'Sound: ON'}</button>
             <button id="btn-menu" class="btn btn-sm" style="display:none;">Main Menu</button>
           </div>
         </header>
 
-        <main class="canvas-frame">
-          <canvas id="game-canvas"></canvas>
-          <div id="overlay-layer" class="overlay-layer active"></div>
-        </main>
+        <div class="play-stage">
+          <main class="canvas-frame">
+            <canvas id="game-canvas"></canvas>
+            <div id="overlay-layer" class="overlay-layer active"></div>
+          </main>
 
-        <section id="touch-deck" class="touch-deck auto-touch" aria-label="Touch Controls">
-          <button id="touch-dodge" class="touch-btn dodge" type="button">
-            <span>DODGE</span>
-            <span class="touch-sub">LEAN BACK</span>
-          </button>
-          <button id="touch-block" class="touch-btn block" type="button">
-            <span>BLOCK</span>
-            <span class="touch-sub">HOLD HIGH</span>
-          </button>
-          <button id="touch-jab" class="touch-btn jab" type="button">
-            <span>JAB</span>
-            <span class="touch-sub">FAST / FLURRY</span>
-          </button>
-          <button id="touch-hook" class="touch-btn hook" type="button">
-            <span>HOOK</span>
-            <span class="touch-sub">LOW • DRAIN</span>
-          </button>
-          <button id="touch-cross" class="touch-btn cross" type="button">
-            <span>CROSS</span>
-            <span class="touch-sub">INTERRUPT!</span>
-          </button>
-          <button id="touch-sweep" class="touch-btn sweep" type="button">
-            <span>SWEEP</span>
-            <span class="touch-sub">CATCH DODGE</span>
-          </button>
-          <button id="touch-upper" class="touch-btn upper" type="button">
-            <span>UPPER</span>
-            <span class="touch-sub">CRACK / SUPER</span>
-          </button>
-          <button id="touch-hammer" class="touch-btn hammer" type="button">
-            <span>HAMMER</span>
-            <span class="touch-sub">ARMOR PIERCE</span>
-          </button>
-        </section>
+          <section id="touch-deck" class="touch-deck auto-touch" aria-label="Touch Controls">
+            <div class="touch-group touch-left">
+              <button id="touch-dodge" class="touch-btn dodge" type="button">
+                <span>DODGE</span>
+                <span class="touch-sub">LEAN BACK</span>
+              </button>
+              <button id="touch-block" class="touch-btn block" type="button">
+                <span>BLOCK</span>
+                <span class="touch-sub">HOLD HIGH</span>
+              </button>
+              <button id="touch-cross" class="touch-btn cross" type="button">
+                <span>CROSS</span>
+                <span class="touch-sub">INTERRUPT!</span>
+              </button>
+              <button id="touch-sweep" class="touch-btn sweep" type="button">
+                <span>SWEEP</span>
+                <span class="touch-sub">CATCH DODGE</span>
+              </button>
+            </div>
+            <div class="touch-group touch-right">
+              <button id="touch-jab" class="touch-btn jab" type="button">
+                <span>JAB</span>
+                <span class="touch-sub">FAST / FLURRY</span>
+              </button>
+              <button id="touch-hook" class="touch-btn hook" type="button">
+                <span>HOOK</span>
+                <span class="touch-sub">LOW • DRAIN</span>
+              </button>
+              <button id="touch-upper" class="touch-btn upper" type="button">
+                <span>UPPER</span>
+                <span class="touch-sub">CRACK / SUPER</span>
+              </button>
+              <button id="touch-hammer" class="touch-btn hammer" type="button">
+                <span>HAMMER</span>
+                <span class="touch-sub">ARMOR PIERCE</span>
+              </button>
+            </div>
+          </section>
+        </div>
       </div>
     `;
 
+    this.stageShell = this.root.querySelector('.stage-shell') as HTMLElement;
     this.canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
     this.ctx = this.canvas.getContext('2d')!;
     this.overlay = document.getElementById('overlay-layer') as HTMLElement;
     this.touchDeck = document.getElementById('touch-deck') as HTMLElement;
     this.touchJabBtn = document.getElementById('touch-jab') as HTMLButtonElement;
     this.touchUpperBtn = document.getElementById('touch-upper') as HTMLButtonElement;
+    this.touchBlockBtn = document.getElementById('touch-block') as HTMLButtonElement;
     this.onlinePill = document.getElementById('online-pill') as HTMLElement;
     this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
     this.touchToggleBtn = document.getElementById('btn-touch-toggle') as HTMLButtonElement;
+    this.landscapeBtn = document.getElementById('btn-landscape') as HTMLButtonElement;
     this.pauseBtn = document.getElementById('btn-pause') as HTMLButtonElement;
     this.menuBtn = document.getElementById('btn-menu') as HTMLButtonElement;
 
     this.setupCanvasResolution();
+    this.updateMuteLabel();
 
     this.pauseBtn.addEventListener('click', () => {
       sound.unlock();
       this.togglePause();
+    });
+
+    this.landscapeBtn.addEventListener('click', () => {
+      sound.unlock();
+      sound.playUiClick();
+      void this.toggleFullscreenLandscape();
     });
 
     this.muteBtn.addEventListener('click', () => {
@@ -252,7 +286,7 @@ class WeirdGuyBoxingApp {
       this.stats.muted = !this.stats.muted;
       sound.setMuted(this.stats.muted);
       saveStats(this.stats);
-      this.muteBtn.textContent = this.stats.muted ? 'Sound: OFF' : 'Sound: ON';
+      this.updateMuteLabel();
       if (!this.stats.muted) sound.playUiClick();
     });
 
@@ -260,6 +294,7 @@ class WeirdGuyBoxingApp {
       sound.playUiClick();
       this.forceTouchDeck = !this.forceTouchDeck;
       this.touchDeck.classList.toggle('visible', this.forceTouchDeck);
+      this.syncViewportClasses();
     });
 
     this.menuBtn.addEventListener('click', () => {
@@ -275,9 +310,14 @@ class WeirdGuyBoxingApp {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         sound.unlock();
+        el.classList.add('pressed');
         if (this.screen !== 'fight' || this.paused) return;
         this.p1Queued[key] = true;
       });
+      const release = () => el.classList.remove('pressed');
+      el.addEventListener('pointerup', release);
+      el.addEventListener('pointercancel', release);
+      el.addEventListener('pointerleave', release);
     };
     bindTap('touch-dodge', 'dodge');
     bindTap('touch-jab', 'jab');
@@ -287,30 +327,144 @@ class WeirdGuyBoxingApp {
     bindTap('touch-upper', 'uppercut');
     bindTap('touch-hammer', 'hammer');
 
-    const blockEl = document.getElementById('touch-block')!;
-    blockEl.addEventListener('pointerdown', (e) => {
+    this.touchBlockBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       sound.unlock();
       if (this.screen !== 'fight' || this.paused) return;
+      this.blockPointerIds.add(e.pointerId);
       this.touchBlockHeld = true;
+      this.touchBlockBtn.classList.add('pressed');
+      try {
+        this.touchBlockBtn.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture isn't supported
+      }
     });
-    const endBlock = () => {
-      this.touchBlockHeld = false;
+    const endBlock = (e: PointerEvent) => {
+      this.blockPointerIds.delete(e.pointerId);
+      if (this.blockPointerIds.size === 0) {
+        this.touchBlockHeld = false;
+        this.touchBlockBtn.classList.remove('pressed');
+      }
     };
-    blockEl.addEventListener('pointerup', endBlock);
-    blockEl.addEventListener('pointercancel', endBlock);
-    blockEl.addEventListener('pointerleave', endBlock);
+    this.touchBlockBtn.addEventListener('pointerup', endBlock);
+    this.touchBlockBtn.addEventListener('pointercancel', endBlock);
+    this.touchBlockBtn.addEventListener('lostpointercapture', endBlock);
+  }
+
+  private isPortraitViewport(): boolean {
+    return window.innerWidth <= 780 && window.innerHeight > window.innerWidth;
+  }
+
+  private isTouchDevice(): boolean {
+    return (
+      window.matchMedia('(hover: none) and (pointer: coarse)').matches ||
+      (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) <= 920)
+    );
+  }
+
+  private supportsFullscreen(): boolean {
+    const doc = document as Document & { webkitFullscreenEnabled?: boolean };
+    return Boolean(doc.fullscreenEnabled || doc.webkitFullscreenEnabled);
+  }
+
+  private isFullscreenActive(): boolean {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+  }
+
+  private async toggleFullscreenLandscape(): Promise<void> {
+    const doc = document as Document & {
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const rootEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: string) => Promise<void>;
+      unlock?: () => void;
+    };
+
+    try {
+      if (this.isFullscreenActive()) {
+        orientation?.unlock?.();
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      } else {
+        if (rootEl.requestFullscreen) {
+          await rootEl.requestFullscreen();
+        } else if (rootEl.webkitRequestFullscreen) {
+          await rootEl.webkitRequestFullscreen();
+        }
+        if (orientation?.lock) {
+          await orientation.lock('landscape').catch(() => {});
+        }
+      }
+    } catch {
+      // Orientation lock or fullscreen may be blocked by browser policy
+    } finally {
+      this.setupCanvasResolution();
+    }
+  }
+
+  private updateMuteLabel(): void {
+    const compact = window.innerWidth <= 560;
+    this.muteBtn.textContent = compact
+      ? this.stats.muted
+        ? '🔇'
+        : '🔊'
+      : this.stats.muted
+        ? 'Sound: OFF'
+        : 'Sound: ON';
+    this.muteBtn.setAttribute('aria-label', this.stats.muted ? 'Unmute Sound' : 'Mute Sound');
+  }
+
+  private syncViewportClasses(): void {
+    if (!this.stageShell) return;
+    const isPortrait = this.portraitMode;
+    const isTouch = this.isTouchDevice();
+    const isCompactLandscape =
+      !isPortrait &&
+      window.innerWidth > window.innerHeight &&
+      (window.innerHeight <= 540 || (isTouch && window.innerHeight <= 620));
+    const touchActive = this.forceTouchDeck || isTouch;
+
+    this.stageShell.classList.toggle('portrait-mode', isPortrait);
+    this.stageShell.classList.toggle('compact-landscape', isCompactLandscape);
+    this.stageShell.classList.toggle('touch-active', touchActive);
+
+    const showLandscapeBtn = this.supportsFullscreen() && (isTouch || window.innerWidth <= 920);
+    this.landscapeBtn.style.display = showLandscapeBtn ? 'inline-block' : 'none';
+    const isFs = this.isFullscreenActive();
+    this.landscapeBtn.textContent = isFs ? '✕ Exit' : '⛶ Wide';
+    this.landscapeBtn.setAttribute(
+      'aria-label',
+      isFs ? 'Exit Fullscreen Landscape' : 'Enter Fullscreen Landscape',
+    );
+    this.menuBtn.textContent = window.innerWidth <= 560 ? 'Menu' : 'Main Menu';
+    this.updateMuteLabel();
   }
 
   private setupCanvasResolution(): void {
+    this.portraitMode = this.isPortraitViewport();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = CANVAS_W * dpr;
-    this.canvas.height = CANVAS_H * dpr;
+    const logicalW = this.portraitMode ? PORTRAIT_W : CANVAS_W;
+    const logicalH = this.portraitMode ? PORTRAIT_H : CANVAS_H;
+    this.canvas.width = logicalW * dpr;
+    this.canvas.height = logicalH * dpr;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.syncViewportClasses();
   }
 
   private bindGlobalEvents(): void {
-    window.addEventListener('resize', () => this.setupCanvasResolution());
+    const handleResize = () => this.setupCanvasResolution();
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
+    document.addEventListener('fullscreenchange', handleResize);
+    screen.orientation?.addEventListener?.('change', handleResize);
 
     window.addEventListener('keydown', (e) => {
       const activeTag = document.activeElement?.tagName;
@@ -404,7 +558,9 @@ class WeirdGuyBoxingApp {
 
     window.addEventListener('blur', () => {
       this.heldKeys.clear();
+      this.blockPointerIds.clear();
       this.touchBlockHeld = false;
+      this.touchBlockBtn?.classList.remove('pressed');
     });
   }
 
@@ -437,7 +593,9 @@ class WeirdGuyBoxingApp {
 
   private clearQueuedInputs(): void {
     this.heldKeys.clear();
+    this.blockPointerIds.clear();
     this.touchBlockHeld = false;
+    this.touchBlockBtn?.classList.remove('pressed');
     this.p1Queued = {
       jab: false,
       hook: false,
@@ -824,6 +982,12 @@ class WeirdGuyBoxingApp {
       this.net.disconnect();
     }
     this.onlineNotice = '';
+    this.onlineJoinCode = '';
+    if (window.location.search.includes('room=')) {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('room');
+      window.history.replaceState({}, '', cleanUrl.toString());
+    }
     this.p1Ready = false;
     this.p2Ready = false;
     this.p1Rematch = false;
@@ -1091,11 +1255,16 @@ class WeirdGuyBoxingApp {
     this.menuBtn.style.display = this.screen === 'title' ? 'none' : 'inline-block';
 
     const inFight = this.screen === 'fight';
+    const activeFight = inFight && !this.paused && !this.showHelpModal;
+    this.stageShell.classList.toggle('in-fight', activeFight);
+    this.stageShell.classList.toggle('has-overlay', !activeFight);
+    document.body.classList.toggle('in-fight-lock', activeFight);
+
     this.pauseBtn.style.display = inFight && this.mode !== 'online' ? 'inline-block' : 'none';
     this.pauseBtn.textContent = this.paused ? '▶ Resume' : '⏸ Pause';
     this.pauseBtn.classList.toggle('btn-amber', this.paused);
 
-    if (inFight && !this.paused) {
+    if (activeFight) {
       this.overlay.className = 'overlay-layer';
       this.overlay.innerHTML = '';
       return;
@@ -1211,6 +1380,8 @@ class WeirdGuyBoxingApp {
     const isJoining = this.net.role === 'guest' && this.net.status === 'joining';
     const hasErr = this.net.status === 'error' || this.net.status === 'disconnected' || Boolean(this.onlineNotice);
     const statusText = this.onlineNotice || this.net.statusDetail;
+    const inviteFirst = !isHosting && this.onlineJoinCode.length >= 3;
+    const canShare = typeof navigator.share === 'function';
 
     this.overlay.innerHTML = `
       <div class="panel online-lobby-panel">
@@ -1219,17 +1390,22 @@ class WeirdGuyBoxingApp {
           <button id="btn-online-back" class="btn btn-sm">Back</button>
         </div>
 
-        <div class="online-lobby-grid">
-          <div class="online-card">
+        <div class="online-lobby-grid ${inviteFirst ? 'invite-mode' : ''}">
+          <div class="online-card online-card-host">
             <h3>1. Host a Room (P1 • Blue)</h3>
             ${
               isHosting
                 ? `
-                  <p>Share this room code or invite link with your friend:</p>
+                  <p>Keep this tab open and share this code or link with your friend:</p>
                   <div class="room-code-box">${this.net.roomCode}</div>
                   <div class="cta-row">
+                    ${
+                      canShare
+                        ? `<button id="btn-share-invite" class="btn btn-teal btn-sm">Share Link</button>`
+                        : ''
+                    }
                     <button id="btn-copy-invite" class="btn btn-amber btn-sm">
-                      ${this.onlineCopyFeedback ? '✓ Invite Link Copied!' : 'Copy Invite Link'}
+                      ${this.onlineCopyFeedback ? '✓ Link Copied!' : 'Copy Invite Link'}
                     </button>
                     <button id="btn-new-room" class="btn btn-sm">New Code</button>
                   </div>
@@ -1241,7 +1417,7 @@ class WeirdGuyBoxingApp {
             }
           </div>
 
-          <div class="online-card">
+          <div class="online-card online-card-join">
             <h3>2. Join a Friend (P2 • Orange)</h3>
             <p>Enter your friend's 4-letter room code (or open their invite link directly):</p>
             <input
@@ -1288,10 +1464,40 @@ class WeirdGuyBoxingApp {
       this.net.hostRoom();
     });
 
+    document.getElementById('btn-share-invite')?.addEventListener('click', () => {
+      sound.playUiClick();
+      const inviteUrl = buildInviteUrl(this.net.roomCode);
+      navigator
+        .share?.({
+          title: 'Weird Guy Boxing — Online 2P',
+          text: `Fight me in Weird Guy Boxing! Room code: ${this.net.roomCode}`,
+          url: inviteUrl,
+        })
+        .catch(() => {});
+    });
+
     document.getElementById('btn-copy-invite')?.addEventListener('click', () => {
       sound.playUiClick();
       const inviteUrl = buildInviteUrl(this.net.roomCode);
-      navigator.clipboard?.writeText(inviteUrl).catch(() => {});
+      const fallbackCopy = () => {
+        const ta = document.createElement('textarea');
+        ta.value = inviteUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+        } catch {
+          // Ignore
+        }
+        document.body.removeChild(ta);
+      };
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(inviteUrl).catch(fallbackCopy);
+      } else {
+        fallbackCopy();
+      }
       this.onlineCopyFeedback = true;
       this.renderOverlay();
     });
@@ -2358,6 +2564,7 @@ class WeirdGuyBoxingApp {
       renderNow,
       activeKeys,
       this.mode === 'online' ? (isOnlineGuest ? 1 : 0) : undefined,
+      this.portraitMode,
     );
 
     for (const item of this.previewCanvases) {

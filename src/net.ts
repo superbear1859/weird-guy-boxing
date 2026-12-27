@@ -69,22 +69,44 @@ export function buildInviteUrl(code: string): string {
 function getPeerOptions(): PeerOptions {
   const params = new URLSearchParams(window.location.search);
   const customHost = params.get('peerHost');
-  const opts: PeerOptions = {
+
+  if (customHost) {
+    const opts: PeerOptions = {
+      host: customHost,
+      path: params.get('peerPath') || '/peerjs',
+      secure: params.get('peerSecure') === 'true',
+      config: {
+        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      },
+    };
+    const portStr = params.get('peerPort');
+    if (portStr) opts.port = Number(portStr);
+    return opts;
+  }
+
+  // Keep Google + Cloudflare STUN AND PeerJS's US/EU TURN relays (UDP + TCP).
+  // Passing custom iceServers without TURN replaces PeerJS defaults and breaks
+  // cellular 4G/5G carrier-grade NAT and strict symmetric firewalls!
+  return {
+    pingInterval: 5000,
     config: {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        {
+          urls: [
+            'turn:us-0.turn.peerjs.com:3478',
+            'turn:us-0.turn.peerjs.com:3478?transport=tcp',
+            'turn:eu-0.turn.peerjs.com:3478',
+            'turn:eu-0.turn.peerjs.com:3478?transport=tcp',
+          ],
+          username: 'peerjs',
+          credential: 'peerjsp',
+        },
       ],
     },
   };
-  if (customHost) {
-    opts.host = customHost;
-    const portStr = params.get('peerPort');
-    if (portStr) opts.port = Number(portStr);
-    opts.path = params.get('peerPath') || '/peerjs';
-    opts.secure = params.get('peerSecure') === 'true';
-  }
-  return opts;
 }
 
 export interface OnlineNetCallbacks {
@@ -106,11 +128,36 @@ export class OnlineNetClient {
 
   private pingTimer: number | null = null;
   private connectTimeout: number | null = null;
+  private reconnectTimer: number | null = null;
   private idRetries = 0;
+  private hostReconnectAttempts = 0;
+  private joinStage: 'signaling' | 'offering' | 'ice' | 'open' = 'signaling';
 
   constructor(callbacks: OnlineNetCallbacks) {
     this.callbacks = callbacks;
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
+
+  private handleVisibilityChange = (): void => {
+    if (document.visibilityState !== 'visible') return;
+    if (this.role !== 'host' || !this.roomCode || this.isConnected()) return;
+    if (this.status !== 'waiting' && this.status !== 'disconnected') return;
+
+    // On iOS/Android, switching apps to text an invite link suspends WebSockets.
+    // Automatically revive the exact same room code when the Host returns!
+    if (this.peer && !this.peer.destroyed) {
+      if (this.peer.disconnected) {
+        this.setStatus('waiting', `Reconnecting room ${this.roomCode}...`);
+        try {
+          this.peer.reconnect();
+        } catch {
+          this.startHostPeer(this.roomCode);
+        }
+      }
+    } else {
+      this.startHostPeer(this.roomCode);
+    }
+  };
 
   public isConnected(): boolean {
     return this.status === 'connected' && this.conn !== null && this.conn.open;
@@ -120,19 +167,39 @@ export class OnlineNetClient {
     this.disconnect(false);
     this.role = 'host';
     this.idRetries = 0;
+    this.hostReconnectAttempts = 0;
     this.startHostPeer(customCode ? normalizeRoomCode(customCode) : generateRoomCode());
   }
 
   private startHostPeer(code: string): void {
+    this.clearConnectTimeout();
+    this.clearReconnectTimer();
+    this.cleanupPeer();
     this.roomCode = code;
-    this.setStatus('creating', `Opening room ${code}...`);
+    this.setStatus('creating', `Opening room ${code} on signaling server...`);
 
     const peer = new Peer(`${PEER_PREFIX}${code}`, getPeerOptions());
     this.peer = peer;
 
+    this.connectTimeout = window.setTimeout(() => {
+      if (this.peer === peer && this.status === 'creating') {
+        this.setStatus(
+          'error',
+          'Timed out reaching signaling server (0.peerjs.com). Check your connection or try again.',
+        );
+        this.cleanupPeer();
+      }
+    }, 15_000);
+
     peer.on('open', () => {
       if (this.peer !== peer) return;
-      this.setStatus('waiting', `Room ${code} ready! Share the code or invite link.`);
+      this.clearConnectTimeout();
+      this.clearReconnectTimer();
+      this.hostReconnectAttempts = 0;
+      this.setStatus(
+        'waiting',
+        `Room ${code} ready! Keep this tab open and share the code or invite link.`,
+      );
     });
 
     peer.on('connection', (incoming) => {
@@ -141,6 +208,7 @@ export class OnlineNetClient {
         incoming.close();
         return;
       }
+      this.setStatus('waiting', `Friend found! Establishing WebRTC link for room ${code}...`);
       this.attachConnection(incoming);
     });
 
@@ -148,17 +216,44 @@ export class OnlineNetClient {
       if (this.peer !== peer) return;
       if (err.type === 'unavailable-id' && this.idRetries < 4) {
         this.idRetries += 1;
+        this.clearConnectTimeout();
         peer.destroy();
         this.startHostPeer(generateRoomCode());
         return;
       }
+      if (this.isConnected()) return;
+      this.clearConnectTimeout();
       this.setStatus('error', this.formatPeerError(err.type, err.message));
     });
 
     peer.on('disconnected', () => {
       if (this.peer !== peer) return;
+      // Once WebRTC P2P is connected, signaling socket drops do not affect gameplay
+      if (this.isConnected()) return;
       if (this.status === 'waiting') {
-        this.setStatus('disconnected', 'Signaling server disconnected. Try creating a new room.');
+        if (this.hostReconnectAttempts < 5 && !peer.destroyed) {
+          this.hostReconnectAttempts += 1;
+          const delay = Math.min(4000, 1000 * this.hostReconnectAttempts);
+          this.setStatus(
+            'waiting',
+            `Room ${code} reconnecting to signaling (${this.hostReconnectAttempts}/5)...`,
+          );
+          this.clearReconnectTimer();
+          this.reconnectTimer = window.setTimeout(() => {
+            if (this.peer === peer && !peer.destroyed && peer.disconnected && !this.isConnected()) {
+              try {
+                peer.reconnect();
+              } catch {
+                this.startHostPeer(code);
+              }
+            }
+          }, delay);
+        } else {
+          this.setStatus(
+            'disconnected',
+            `Room ${code} paused while tab was inactive. Tap "Create Online Room" or return to retry.`,
+          );
+        }
       }
     });
   }
@@ -173,23 +268,29 @@ export class OnlineNetClient {
     this.disconnect(false);
     this.role = 'guest';
     this.roomCode = code;
-    this.setStatus('joining', `Connecting to room ${code}...`);
+    this.joinStage = 'signaling';
+    this.setStatus('joining', `Connecting to signaling server for room ${code}...`);
 
     const peer = new Peer(getPeerOptions());
     this.peer = peer;
 
     this.connectTimeout = window.setTimeout(() => {
       if (this.status === 'joining') {
-        this.setStatus(
-          'error',
-          `Timed out connecting to room ${code}. Double-check the code or try again.`,
-        );
+        const msg =
+          this.joinStage === 'signaling'
+            ? 'Timed out reaching signaling server (0.peerjs.com). Check your internet/VPN and retry.'
+            : this.joinStage === 'offering'
+              ? `Room "${code}" did not respond. Make sure the Host still has the room open on screen!`
+              : `Room "${code}" found, but WebRTC/TURN relay timed out (carrier NAT or strict firewall). Try Wi-Fi or tap Join again.`;
+        this.setStatus('error', msg);
         this.cleanupPeer();
       }
-    }, 12_000);
+    }, 22_000);
 
     peer.on('open', () => {
       if (this.peer !== peer) return;
+      this.joinStage = 'offering';
+      this.setStatus('joining', `Signaling ready — reaching room ${code}...`);
       const conn = peer.connect(`${PEER_PREFIX}${code}`, {
         reliable: true,
         serialization: 'binary',
@@ -199,6 +300,7 @@ export class OnlineNetClient {
 
     peer.on('error', (err) => {
       if (this.peer !== peer) return;
+      if (this.isConnected()) return;
       this.clearConnectTimeout();
       this.setStatus('error', this.formatPeerError(err.type, err.message));
     });
@@ -207,9 +309,26 @@ export class OnlineNetClient {
   private attachConnection(conn: DataConnection): void {
     this.conn = conn;
 
+    conn.on('iceStateChanged', (iceState) => {
+      if (this.conn !== conn) return;
+      if (iceState === 'checking' && this.status === 'joining') {
+        this.joinStage = 'ice';
+        this.setStatus('joining', `Room ${this.roomCode} found — negotiating WebRTC/TURN link...`);
+      } else if (iceState === 'failed' && this.status === 'joining') {
+        this.clearConnectTimeout();
+        this.setStatus(
+          'error',
+          `Room "${this.roomCode}" found, but WebRTC/TURN relay failed (strict firewall or carrier NAT). Try Wi-Fi or retry.`,
+        );
+        this.cleanupPeer();
+      }
+    });
+
     conn.on('open', () => {
       if (this.conn !== conn) return;
+      this.joinStage = 'open';
       this.clearConnectTimeout();
+      this.clearReconnectTimer();
       this.setStatus('connected', `Connected to room ${this.roomCode}!`);
       this.startPingLoop();
     });
@@ -258,11 +377,13 @@ export class OnlineNetClient {
 
   public disconnect(notifyIdle = true): void {
     this.clearConnectTimeout();
+    this.clearReconnectTimer();
     this.stopPingLoop();
     this.cleanupPeer();
     this.role = null;
     this.roomCode = '';
     this.pingMs = null;
+    this.hostReconnectAttempts = 0;
     if (notifyIdle) {
       this.setStatus('idle', '');
     }
@@ -313,6 +434,13 @@ export class OnlineNetClient {
     }
   }
 
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
   private setStatus(status: NetStatus, detail = ''): void {
     this.status = status;
     this.statusDetail = detail;
@@ -322,11 +450,11 @@ export class OnlineNetClient {
   private formatPeerError(type: string, fallback: string): string {
     switch (type) {
       case 'peer-unavailable':
-        return `Room "${this.roomCode}" was not found. Make sure the Host has it open!`;
+        return `Room "${this.roomCode}" was not found. Make sure the Host still has the room open!`;
       case 'network':
       case 'server-error':
       case 'socket-error':
-        return 'Could not reach the WebRTC signaling server. Check your internet connection.';
+        return 'Could not reach the WebRTC signaling server (0.peerjs.com). Check your internet/VPN.';
       case 'unavailable-id':
         return 'Room code already in use. Try creating a new room.';
       default:
