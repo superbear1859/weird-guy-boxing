@@ -1,6 +1,8 @@
+import { ALL_BOT_IDS } from './roster';
 import type { BotId, SavedStats } from './types';
 
 const STORAGE_KEY = 'weird_guy_boxing_save_v1';
+const MAX_BOUT_INDEX = ALL_BOT_IDS.length - 2;
 
 const DEFAULT_SAVE: SavedStats = {
   muted: false,
@@ -30,14 +32,14 @@ export function loadStats(): SavedStats {
       ? Array.from(
           new Set(
             parsed.defeatedBouts.filter(
-              (n): n is number => typeof n === 'number' && n >= 0 && n <= 14,
+              (n): n is number => typeof n === 'number' && n >= 0 && n <= MAX_BOUT_INDEX,
             ),
           ),
         ).sort((a, b) => a - b)
       : [];
     const activeBoutIndex =
       typeof parsed.activeBoutIndex === 'number'
-        ? Math.max(0, Math.min(14, parsed.activeBoutIndex))
+        ? Math.max(0, Math.min(MAX_BOUT_INDEX, parsed.activeBoutIndex))
         : 0;
     return {
       muted: Boolean(parsed.muted),
@@ -108,7 +110,7 @@ export function recordBoutCleared(
 }
 
 export function setActiveBout(stats: SavedStats, boutIndex: number): SavedStats {
-  const clamped = Math.max(0, Math.min(14, boutIndex));
+  const clamped = Math.max(0, Math.min(MAX_BOUT_INDEX, boutIndex));
   if (stats.activeBoutIndex === clamped) return stats;
   const next: SavedStats = {
     ...stats,
@@ -141,27 +143,7 @@ export function recordCircuitWin(stats: SavedStats, starterId: BotId, totalSec: 
   const belts = stats.championshipBelts.includes(starterId)
     ? stats.championshipBelts
     : [...stats.championshipBelts, starterId];
-  const unlocked = Array.from(
-    new Set<BotId>([
-      ...stats.unlockedBots,
-      'robo-boxer',
-      'kangaroo-bot',
-      'toast-o-tron',
-      'plunger-pal',
-      'cactus-jack',
-      'sponge-slinger',
-      'drill-bit',
-      'blender-bruiser',
-      'lamp-champ',
-      'claw-cruncher',
-      'magnet-head',
-      'espresso-bot',
-      'gumball-bot',
-      'microwave-mike',
-      'weird-guy-mech',
-      'pressure-king',
-    ]),
-  );
+  const unlocked = Array.from(new Set<BotId>([...stats.unlockedBots, ...ALL_BOT_IDS]));
   const best = stats.bestCircuitSec === null ? totalSec : Math.min(stats.bestCircuitSec, totalSec);
   const next: SavedStats = {
     ...stats,

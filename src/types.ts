@@ -6,15 +6,19 @@ export type BotId =
   | 'cactus-jack'
   | 'sponge-slinger'
   | 'drill-bit'
+  | 'fan-fury'
   | 'blender-bruiser'
   | 'lamp-champ'
   | 'claw-cruncher'
   | 'magnet-head'
   | 'espresso-bot'
+  | 'clock-knocker'
   | 'gumball-bot'
   | 'microwave-mike'
+  | 'fridge-freezer'
   | 'weird-guy-mech'
-  | 'pressure-king';
+  | 'pressure-king'
+  | 'mega-hydron';
 
 export type ArenaId = 'workbench' | 'breakroom' | 'hydro-lab';
 
@@ -91,7 +95,11 @@ export type BotTraitId =
   | 'sugar-shell'
   | 'radiation-shield'
   | 'mech-overdrive'
-  | 'titan-pressure';
+  | 'titan-pressure'
+  | 'turbo-draft'
+  | 'clockwork-spring'
+  | 'cryo-armor'
+  | 'apex-overdrive';
 
 export interface BotTrait {
   id: BotTraitId;

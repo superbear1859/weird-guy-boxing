@@ -1316,7 +1316,9 @@ function drawTorsoChassis(
     f.chassisId === 'claw-cruncher' ||
     f.chassisId === 'pressure-king' ||
     f.chassisId === 'weird-guy-mech' ||
-    f.chassisId === 'microwave-mike'
+    f.chassisId === 'microwave-mike' ||
+    f.chassisId === 'fridge-freezer' ||
+    f.chassisId === 'mega-hydron'
   ) {
     ctx.beginPath();
     ctx.moveTo(-36, -82);
@@ -1456,6 +1458,78 @@ function drawTorsoChassis(
     ctx.fillRect(-18, -23, 12, 4);
     ctx.fillStyle = '#FACC15';
     ctx.fillRect(4, -23, 14, 4);
+  } else if (f.chassisId === 'fan-fury') {
+    // Retro desk fan speed-button bar (OFF / 1 / 2 / 3)
+    ctx.fillStyle = '#E2E8F0';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    roundRect(ctx, -22, -26, 44, 10, 3);
+    ctx.fill();
+    ctx.stroke();
+    const btnColors = ['#94A3B8', '#38BDF8', '#22C55E', '#EF4444'];
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = btnColors[i];
+      ctx.fillRect(-18 + i * 10, -24, 6, 6);
+    }
+  } else if (f.chassisId === 'clock-knocker') {
+    // Brass clockwork wind-up key & gear band
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-10, -21, 5.5, 0, Math.PI * 2);
+    ctx.arc(10, -21, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#D97706';
+    roundRect(ctx, -6, -24, 12, 6, 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (f.chassisId === 'fridge-freezer') {
+    // Stainless ice-cube dispenser chute + frost trim
+    ctx.fillStyle = '#0F172A';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    roundRect(ctx, -20, -27, 40, 12, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#BAE6FD';
+    ctx.fillRect(-14, -24, 8, 6);
+    ctx.fillRect(-3, -24, 8, 6);
+    ctx.fillRect(8, -24, 8, 6);
+  } else if (f.chassisId === 'mega-hydron') {
+    // 500-PSI APEX FINAL BOSS: Twin pressurized shoulder turbine stacks + golden reactor belt!
+    const pulse = 0.65 + 0.35 * Math.sin(timeMs * 0.018);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+
+    // Left & Right twin pressurized glass exhaust towers
+    for (const sx of [-46, 30]) {
+      ctx.fillStyle = '#1E293B';
+      roundRect(ctx, sx, -94, 16, 32, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      roundRect(ctx, sx - 2, -96, 20, 6, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = sx < 0 ? '#22D3EE' : '#F97316';
+      ctx.globalAlpha = pulse;
+      roundRect(ctx, sx + 3, -87, 10, 20, 3);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Golden 500-PSI apex belt plate
+    ctx.fillStyle = '#F59E0B';
+    roundRect(ctx, -28, -28, 56, 12, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0F172A';
+    roundRect(ctx, -18, -25, 36, 6, 2);
+    ctx.fill();
+    ctx.fillStyle = Math.sin(timeMs * 0.02) > 0 ? '#FEF08A' : '#EF4444';
+    ctx.fillRect(-14, -24, 28, 4);
   } else if (f.chassisId === 'weird-guy-mech') {
     // Vol. #11 Ultra-Future Mech tribute: dual Lava (orange) & Water (cyan) shoulder pods + blinking LED panel!
     ctx.fillStyle = '#1E293B';
@@ -3091,6 +3165,422 @@ function drawInterchangeableHead(
       // Corner-colored POP start button
       ctx.fillStyle = cornerPal.primary;
       ctx.fillRect(17, -11, 8, 2.5);
+      break;
+    }
+
+    case 'fan-fury': {
+      // Oscillating turbo tabletop fan head with spinning 4-blade turbine, chrome wire grille & hub eyes!
+      const spinAngle = timeMs * (isPopped ? 0.045 : 0.016);
+
+      // Rear motor housing cylinder in corner color (Blue on Left, Orange on Right!)
+      ctx.fillStyle = cornerPal.primaryDark;
+      roundRect(ctx, -30, -39, 18, 26, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Main circular fan shroud rim
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(3, -27, 27, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner metallic air chamber
+      const fGrad = ctx.createRadialGradient(3, -27, 4, 3, -27, 25);
+      fGrad.addColorStop(0, '#E0F2FE');
+      fGrad.addColorStop(0.65, '#38BDF8');
+      fGrad.addColorStop(1, '#0284C7');
+      ctx.fillStyle = fGrad;
+      ctx.beginPath();
+      ctx.arc(3, -27, 23, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Spinning 4-blade turbo propeller!
+      ctx.save();
+      ctx.translate(3, -27);
+      ctx.rotate(spinAngle);
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.fillStyle = i % 2 === 0 ? '#F8FAFC' : '#BAE6FD';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(11, 0, 10, 5.5, 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Chrome wire safety cage spokes & concentric ring
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(3, -27, 16, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(3 + Math.cos(a) * 10, -27 + Math.sin(a) * 10);
+        ctx.lineTo(3 + Math.cos(a) * 23, -27 + Math.sin(a) * 23);
+        ctx.stroke();
+      }
+
+      // Corner-colored outer cage bezel ring
+      ctx.strokeStyle = cornerPal.primary;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(3, -27, 25.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(3, -27, 27.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Center hub badge with fierce eyes!
+      ctx.fillStyle = cornerPal.primary;
+      ctx.beginPath();
+      ctx.arc(3, -27, 11.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, -28, 3.8, 0, Math.PI * 2);
+      ctx.arc(8.5, -28, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPopped ? '#EF4444' : INK;
+      ctx.beginPath();
+      ctx.arc(1.2, -28, 1.8, 0, Math.PI * 2);
+      ctx.arc(9.7, -28, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'clock-knocker': {
+      // Classic twin-bell alarm clock head with hammering brass clapper, ticking hands & fierce brows!
+      const bellBuzz = isPopped ? Math.sin(timeMs * 0.08) * 5 : Math.sin(timeMs * 0.025) * 1.4;
+      const handAngle = timeMs * (isPopped ? 0.02 : 0.0025);
+
+      // Twin brass alarm bells on top!
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      for (const [bx, rot] of [
+        [-17, -0.45],
+        [21, 0.45],
+      ] as const) {
+        ctx.save();
+        ctx.translate(bx + bellBuzz * 0.5, -48);
+        ctx.rotate(rot);
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Oscillating top brass hammer clapper between the bells
+      ctx.save();
+      ctx.translate(2, -46);
+      ctx.rotate(Math.sin(timeMs * (isPopped ? 0.09 : 0.018)) * (isPopped ? 0.65 : 0.25));
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -14);
+      ctx.stroke();
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.arc(0, -15, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Corner-colored outer alarm clock casing (Blue on Left, Orange on Right!)
+      const clkGrad = ctx.createLinearGradient(-24, -50, 28, -2);
+      clkGrad.addColorStop(0, cornerPal.primaryLight);
+      clkGrad.addColorStop(0.55, cornerPal.primary);
+      clkGrad.addColorStop(1, cornerPal.primaryDark);
+      ctx.fillStyle = clkGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(2, -26, 25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cream vintage clock dial face
+      ctx.fillStyle = '#FFFBEB';
+      ctx.beginPath();
+      ctx.arc(2, -26, 19.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 12/3/6/9 tick marks
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(2 + Math.cos(a) * 14, -26 + Math.sin(a) * 14);
+        ctx.lineTo(2 + Math.cos(a) * 18, -26 + Math.sin(a) * 18);
+        ctx.stroke();
+      }
+
+      // Spinning clock hands
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(2, -26);
+      ctx.lineTo(2 + Math.cos(handAngle) * 13, -26 + Math.sin(handAngle) * 13);
+      ctx.stroke();
+      ctx.strokeStyle = '#DC2626';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(2, -26);
+      ctx.lineTo(2 + Math.cos(handAngle * 4) * 15, -26 + Math.sin(handAngle * 4) * 15);
+      ctx.stroke();
+
+      // Fierce eyes right on the clock dial
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(-4, -31, 5, 0, Math.PI * 2);
+      ctx.arc(10, -31, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPopped ? '#EF4444' : INK;
+      ctx.beginPath();
+      ctx.arc(-2.5, -31, 2.2, 0, Math.PI * 2);
+      ctx.arc(11.5, -31, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Angry V-brows
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-10, -38);
+      ctx.lineTo(0, -35);
+      ctx.moveTo(16, -38);
+      ctx.lineTo(6, -35);
+      ctx.stroke();
+      break;
+    }
+
+    case 'fridge-freezer': {
+      // Chunky retro frosty mini-fridge head with icy freezer top, dangling icicles & glowing cryo eyes!
+      const doorSwing = isPopped ? 0.3 : 0;
+
+      // Main sturdy rounded retro fridge body tinted with icy sheen + corner trim!
+      const frGrad = ctx.createLinearGradient(-26, -54, 28, -2);
+      frGrad.addColorStop(0, '#F0F9FF');
+      frGrad.addColorStop(0.55, '#BAE6FD');
+      frGrad.addColorStop(1, '#7DD3FC');
+      ctx.fillStyle = frGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      roundRect(ctx, -26, -54, 54, 52, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Corner-colored top retro crown stripe (Blue on Left, Orange on Right!)
+      ctx.fillStyle = cornerPal.primary;
+      roundRect(ctx, -26, -54, 54, 11, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Freezer / fridge divider seam
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-25, -26);
+      ctx.lineTo(27, -26);
+      ctx.stroke();
+
+      // Swinging freezer door panel with glowing icy eyes inside!
+      ctx.save();
+      if (doorSwing > 0) {
+        ctx.translate(-24, -40);
+        ctx.rotate(-doorSwing);
+        ctx.translate(24, 40);
+      }
+      ctx.fillStyle = '#0C4A6E';
+      roundRect(ctx, -18, -42, 38, 14, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing icy cyan eyes inside frost slit!
+      ctx.fillStyle = isPopped ? '#EF4444' : isHurt ? '#FEF08A' : '#67E8F9';
+      ctx.beginPath();
+      ctx.arc(-5, -35, 4.2, 0, Math.PI * 2);
+      ctx.arc(10, -35, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dangling crystal icicles along the freezer lip!
+      ctx.fillStyle = '#E0F2FE';
+      ctx.strokeStyle = '#0284C7';
+      ctx.lineWidth = 1.6;
+      for (const [ix, ih] of [
+        [-16, 8],
+        [-7, 11],
+        [3, 7],
+        [13, 10],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(ix - 3, -26);
+        ctx.lineTo(ix + 3, -26);
+        ctx.lineTo(ix, -26 + ih);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Vertical retro chrome fridge handle on front edge!
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      roundRect(ctx, 19, -22, 6, 16, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Corner-colored freezer logo badge on lower door
+      ctx.fillStyle = cornerPal.primary;
+      roundRect(ctx, -14, -15, 24, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'mega-hydron': {
+      // 500-PSI APEX FINAL BOSS: Horned twin-turbine hydraulic overlord helmet with bubbling glass horns & red-zone crown gauge!
+      const reactorPulse = 0.65 + 0.35 * Math.sin(timeMs * 0.022);
+      const gaugeNeedle = -0.3 + Math.sin(timeMs * (isPopped ? 0.08 : 0.015)) * 0.55;
+
+      // Twin curved pressurized glass hydraulic horns on left & right of helmet!
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      for (const dir of [-1, 1] as const) {
+        ctx.save();
+        ctx.scale(dir, 1);
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.moveTo(22, -40);
+        ctx.quadraticCurveTo(38, -50, 34, -68);
+        ctx.lineTo(24, -64);
+        ctx.quadraticCurveTo(27, -50, 18, -44);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing pressurized fluid inside horn
+        ctx.fillStyle = dir === -1 ? '#22D3EE' : '#F97316';
+        ctx.globalAlpha = reactorPulse;
+        ctx.beginPath();
+        ctx.moveTo(24, -44);
+        ctx.quadraticCurveTo(34, -52, 31, -64);
+        ctx.lineTo(27, -62);
+        ctx.quadraticCurveTo(29, -52, 22, -46);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+
+      // Main armored apex boss helmet tinted with corner color (Blue on Left, Orange on Right!) + obsidian steel
+      const mhGrad = ctx.createLinearGradient(-30, -56, 30, 0);
+      mhGrad.addColorStop(0, cornerPal.primaryLight);
+      mhGrad.addColorStop(0.5, cornerPal.primary);
+      mhGrad.addColorStop(1, '#1E293B');
+      ctx.fillStyle = mhGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-26, -48);
+      ctx.lineTo(26, -48);
+      ctx.lineTo(31, -18);
+      ctx.lineTo(20, -2);
+      ctx.lineTo(-20, -2);
+      ctx.lineTo(-31, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Golden imperial boss crown crest on forehead!
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.moveTo(-22, -48);
+      ctx.lineTo(-14, -63);
+      ctx.lineTo(-4, -53);
+      ctx.lineTo(2, -67);
+      ctx.lineTo(8, -53);
+      ctx.lineTo(18, -63);
+      ctx.lineTo(24, -48);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Spinning 500-PSI red-zone pressure dial mounted right on the brow!
+      ctx.fillStyle = '#FFFBEB';
+      ctx.beginPath();
+      ctx.arc(2, -47, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(2, -47, 6.2, -0.7, 0.9);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(2, -47);
+      ctx.lineTo(2 + Math.cos(gaugeNeedle) * 6.5, -47 + Math.sin(gaugeNeedle) * 6.5);
+      ctx.stroke();
+
+      // Menacing angular dark plasma visor slit!
+      ctx.fillStyle = '#090D16';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-22, -36);
+      ctx.lineTo(26, -36);
+      ctx.lineTo(22, -21);
+      ctx.lineTo(-18, -21);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Fierce glowing crimson/gold scanner eyes inside visor!
+      ctx.fillStyle = isPopped ? '#EF4444' : isHurt ? '#FFFFFF' : '#FDE047';
+      ctx.beginPath();
+      ctx.moveTo(-14, -33);
+      ctx.lineTo(-1, -29);
+      ctx.lineTo(-12, -25);
+      ctx.closePath();
+      ctx.moveTo(20, -33);
+      ctx.lineTo(7, -29);
+      ctx.lineTo(18, -25);
+      ctx.closePath();
+      ctx.fill();
+
+      // Articulated chrome steam-vent jaw grille!
+      ctx.fillStyle = '#CBD5E1';
+      roundRect(ctx, -14, -17, 30, 12, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2;
+      for (let gx = -9; gx <= 11; gx += 5) {
+        ctx.beginPath();
+        ctx.moveTo(gx, -15);
+        ctx.lineTo(gx, -7);
+        ctx.stroke();
+      }
       break;
     }
   }

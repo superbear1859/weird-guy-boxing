@@ -1618,8 +1618,8 @@ class WeirdGuyBoxingApp {
             <div>A <strong>Perfect Dodge</strong> makes your <strong>next attack completely UNDODGEABLE</strong> (and pressing Jab triggers a <strong>3-Hit Flurry</strong>!). <strong>Piston Cross</strong> interrupts slow windups for 1.5x. <strong>Hydro-Sweep</strong> goes right through Blocks (counter it by Dodging!). <strong>Body Hook</strong> bypasses Block &amp; drains PSI. <strong>Hammer Slam</strong> shatters heavy armor!</div>
           </div>
           <div class="help-box">
-            <h3>🏆 16 Bots • 3 Arena Levels • Blue vs Orange</h3>
-            <div>Left corner is always <strong>BLUE</strong> and right corner is always <strong>ORANGE</strong>! Check each bot's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> badges—including newcomers <strong>Cactus-Jack</strong>, <strong>Lamp-Champ</strong>, and <strong>Microwave-Mike</strong>. First to <strong>3 Head-Pops (TKO)</strong> wins!</div>
+            <h3>🏆 20 Bots • 3 Arena Levels • Final Boss</h3>
+            <div>Left corner is always <strong>BLUE</strong> and right corner is always <strong>ORANGE</strong>! Check each bot's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> badges—including newcomers <strong>Fan-Fury</strong>, <strong>Clock-Knocker</strong>, <strong>Fridge-Freezer</strong>, and the 500-PSI Final Boss <strong>Mega-Hydron</strong>! First to <strong>3 Head-Pops (TKO)</strong> wins!</div>
           </div>
         </div>
         <div class="cta-row">
@@ -1844,25 +1844,28 @@ class WeirdGuyBoxingApp {
       const unlocked = allUnlocked || this.stats.unlockedBots.includes(id);
       const selected = id === chassisId;
       const isMechBoss = id === 'weird-guy-mech';
+      const isFinalBoss = id === 'mega-hydron';
       return `
         <button
-          class="chassis-btn ${selected ? 'selected' : ''} ${!unlocked ? 'locked' : ''} ${isMechBoss ? 'boss-btn' : ''}"
+          class="chassis-btn ${selected ? 'selected' : ''} ${!unlocked ? 'locked' : ''} ${isMechBoss ? 'boss-btn' : ''} ${isFinalBoss ? 'final-boss-btn' : ''}"
           data-side="${side}"
           data-chassis="${id}"
           ${!unlocked || readOnly ? 'disabled' : ''}
           ${!unlocked ? 'title="Defeat in Arcade Circuit to unlock!"' : ''}
         >
-          ${unlocked ? (isMechBoss ? '⚡ Weird Guy' : bot.name) : `🔒 ${bot.name}`}
+          ${unlocked ? (isFinalBoss ? '👑 Mega-Hydron' : isMechBoss ? '⚡ Weird Guy' : bot.name) : `🔒 ${bot.name}`}
         </button>
       `;
     }).join('');
 
     const fighterBadge =
-      chassisId === 'weird-guy-mech'
-        ? 'Mech Boss'
-        : chassis.kitOfficial
-          ? 'Kit Bot'
-          : 'Weird Bot';
+      chassisId === 'mega-hydron'
+        ? 'Final Boss 👑'
+        : chassisId === 'weird-guy-mech'
+          ? 'Mech Boss'
+          : chassis.kitOfficial
+            ? 'Kit Bot'
+            : 'Weird Bot';
 
     const cornerClass = visualCorner === 0 ? 'blue-corner' : 'orange-corner';
     const cornerTag = isOnline ? '★ YOU • BLUE' : visualCorner === 0 ? 'BLUE' : 'ORANGE';
@@ -1998,7 +2001,9 @@ class WeirdGuyBoxingApp {
         const bot = BOT_ROSTER[bout.opponentId];
         const isDone = c.completedBouts.includes(idx);
         const isCurrent = idx === c.currentBoutIndex;
-        const status = `${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''}`.trim();
+        const isFinalBoss = bout.opponentId === 'mega-hydron';
+        const status =
+          `${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''} ${isFinalBoss ? 'final-boss-node' : ''}`.trim();
         return `
           <div class="ladder-node ${status}" data-bout-idx="${idx}" title="Click to select Bout ${idx + 1}">
             <span class="ladder-bout-num">${isDone ? '✓ ' : ''}${bout.label}</span>
@@ -2243,7 +2248,7 @@ class WeirdGuyBoxingApp {
       this.circuit.currentBoutIndex >= this.circuit.bouts.length - 1;
 
     const headline = isCircuitComplete
-      ? '🏆 200-PSI WORLD LAB CHAMPION! 🏆'
+      ? '🏆 500-PSI WORLD LAB CHAMPION! 🏆'
       : isOnline
         ? localOnlineWon
           ? `🏆 YOU WIN BY ${res.method}!`

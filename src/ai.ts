@@ -114,7 +114,9 @@ export class PunchOutAI {
           (me.chassisId === 'claw-cruncher' ||
             me.chassisId === 'pressure-king' ||
             me.chassisId === 'microwave-mike' ||
-            me.chassisId === 'weird-guy-mech') &&
+            me.chassisId === 'fridge-freezer' ||
+            me.chassisId === 'weird-guy-mech' ||
+            me.chassisId === 'mega-hydron') &&
           Math.random() < 0.34
         ) {
           input.blockHeld = true;
@@ -197,19 +199,23 @@ export class PunchOutAI {
       'cactus-jack': 0.24,
       'sponge-slinger': 0.24,
       'drill-bit': 0.28,
+      'fan-fury': 0.34,
       'blender-bruiser': 0.42,
       'lamp-champ': 0.44,
       'claw-cruncher': 0.22,
       'magnet-head': 0.45,
       'espresso-bot': 0.54,
+      'clock-knocker': 0.48,
       'gumball-bot': 0.38,
       'microwave-mike': 0.34,
+      'fridge-freezer': 0.32,
       'weird-guy-mech': 0.58,
       'robo-boxer': 0.48,
       'kangaroo-bot': 0.56,
       'pressure-king': 0.54,
+      'mega-hydron': 0.62,
     };
-    return Math.min(0.72, map[id] + (isHeavy ? 0.06 : 0) + (diff - 1) * 0.02);
+    return Math.min(0.75, map[id] + (isHeavy ? 0.06 : 0) + (diff - 1) * 0.02);
   }
 
   private getBlockChance(id: BotId, diff: number): number {
@@ -219,19 +225,23 @@ export class PunchOutAI {
       'cactus-jack': 0.34,
       'sponge-slinger': 0.42,
       'drill-bit': 0.48,
+      'fan-fury': 0.32,
       'blender-bruiser': 0.34,
       'lamp-champ': 0.38,
       'claw-cruncher': 0.68,
       'magnet-head': 0.44,
       'espresso-bot': 0.36,
+      'clock-knocker': 0.46,
       'gumball-bot': 0.56,
       'microwave-mike': 0.58,
+      'fridge-freezer': 0.64,
       'weird-guy-mech': 0.62,
       'robo-boxer': 0.52,
       'kangaroo-bot': 0.38,
       'pressure-king': 0.58,
+      'mega-hydron': 0.64,
     };
-    return Math.min(0.76, map[id] + diff * 0.015);
+    return Math.min(0.78, map[id] + diff * 0.015);
   }
 
   private buildNextPattern(id: BotId, intensity: number, opp: FighterState): AiStep[] {
@@ -859,6 +869,192 @@ export class PunchOutAI {
           { kind: 'block', durationMs: s(380) },
           { kind: 'cross', durationMs: 115 },
           { kind: 'wait', durationMs: s(480) },
+        ];
+      }
+
+      case 'fan-fury': {
+        // Oscillating whirlwind rhythm: quick sweeps, breezy jab-crosses, and occasional dodge!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'wait', durationMs: s(340) },
+            { kind: 'jab', durationMs: 110 },
+            { kind: 'wait', durationMs: s(180) },
+            { kind: 'sweep', durationMs: 115 },
+            { kind: 'wait', durationMs: s(520) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'dodge', durationMs: 250 },
+            { kind: 'wait', durationMs: s(160) },
+            { kind: 'cross', durationMs: 115 },
+            { kind: 'wait', durationMs: s(540) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'wait', durationMs: s(380) },
+            { kind: 'sweep', durationMs: 115 },
+            { kind: 'wait', durationMs: s(220) },
+            { kind: 'hook', durationMs: 115 },
+            { kind: 'wait', durationMs: s(560) },
+          ];
+        }
+        return [
+          { kind: 'taunt', durationMs: 240 },
+          { kind: 'wait', durationMs: s(180) },
+          { kind: 'uppercut', durationMs: 115 },
+          { kind: 'wait', durationMs: s(560) },
+        ];
+      }
+
+      case 'clock-knocker': {
+        // Metronomic tick-tock combos, alarm taunts, and crisp cross-uppercut wake-up calls!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'wait', durationMs: s(260) },
+            { kind: 'jab', durationMs: 105 },
+            { kind: 'wait', durationMs: s(180) },
+            { kind: 'cross', durationMs: 110 },
+            { kind: 'wait', durationMs: s(180) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(480) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'taunt', durationMs: 220 },
+            { kind: 'wait', durationMs: s(130) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'sweep', durationMs: 110 },
+            { kind: 'wait', durationMs: s(500) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'block', durationMs: s(360) },
+            { kind: 'cross', durationMs: 110 },
+            { kind: 'wait', durationMs: s(190) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(540) },
+          ];
+        }
+        return [
+          { kind: 'dodge', durationMs: 240 },
+          { kind: 'wait', durationMs: s(140) },
+          { kind: 'jab', durationMs: 105 },
+          { kind: 'wait', durationMs: s(170) },
+          { kind: 'uppercut', durationMs: 110 },
+          { kind: 'wait', durationMs: s(480) },
+        ];
+      }
+
+      case 'fridge-freezer': {
+        // Heavy cryo-wall: guards tight, drops chilling Hammer Slams, Sweeps & Body Hooks!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'block', durationMs: s(460) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(240) },
+            { kind: 'sweep', durationMs: 115 },
+            { kind: 'wait', durationMs: s(540) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'wait', durationMs: s(300) },
+            { kind: 'hook', durationMs: 115 },
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'uppercut', durationMs: 115 },
+            { kind: 'wait', durationMs: s(520) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'taunt', durationMs: 240 },
+            { kind: 'wait', durationMs: s(160) },
+            { kind: 'cross', durationMs: 115 },
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(560) },
+          ];
+        }
+        return [
+          { kind: 'block', durationMs: s(380) },
+          { kind: 'sweep', durationMs: 115 },
+          { kind: 'wait', durationMs: s(200) },
+          { kind: 'hook', durationMs: 115 },
+          { kind: 'wait', durationMs: s(500) },
+        ];
+      }
+
+      case 'mega-hydron': {
+        // 500-PSI FINAL BOSS: relentless all-8-move mix-ups, guard-breaking sweeps & hammers, klaxon feints & dodge counters!
+        const pick = p % 6;
+        if (pick === 0) {
+          return [
+            { kind: 'wait', durationMs: s(210) },
+            { kind: 'jab', durationMs: 100 },
+            { kind: 'wait', durationMs: s(130) },
+            { kind: 'cross', durationMs: 105 },
+            { kind: 'wait', durationMs: s(165) },
+            { kind: 'sweep', durationMs: 110 },
+            { kind: 'wait', durationMs: s(440) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'block', durationMs: s(320) },
+            { kind: 'wait', durationMs: s(110) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(170) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(460) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'taunt', durationMs: 210 },
+            { kind: 'wait', durationMs: s(110) },
+            { kind: 'sweep', durationMs: 110 },
+            { kind: 'wait', durationMs: s(160) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(480) },
+          ];
+        }
+        if (pick === 3) {
+          return [
+            { kind: 'dodge', durationMs: 230 },
+            { kind: 'wait', durationMs: s(110) },
+            { kind: 'cross', durationMs: 105 },
+            { kind: 'wait', durationMs: s(140) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(165) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(450) },
+          ];
+        }
+        if (pick === 4) {
+          return [
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'hook', durationMs: 105 },
+            { kind: 'wait', durationMs: s(145) },
+            { kind: 'sweep', durationMs: 110 },
+            { kind: 'wait', durationMs: s(180) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(470) },
+          ];
+        }
+        return [
+          { kind: 'block', durationMs: s(280) },
+          { kind: 'cross', durationMs: 105 },
+          { kind: 'wait', durationMs: s(140) },
+          { kind: 'uppercut', durationMs: 110 },
+          { kind: 'wait', durationMs: s(430) },
         ];
       }
 

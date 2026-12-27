@@ -563,6 +563,30 @@ class SoundEngine {
         this.playTone(460, 940, 0.12, 'sawtooth', 0.22, 0.15);
         this.playNoise(0.14, 2400, 800, 1.8, 0.22, 0.04);
         break;
+      case 'fan-fury':
+        // Turbo desk fan whoosh + blade rev!
+        this.playNoise(0.22, 1200, 3200, 2.0, 0.24, 0);
+        this.playTone(260, 620, 0.16, 'triangle', 0.18, 0.02);
+        break;
+      case 'clock-knocker':
+        // Crisp twin-bell alarm trill!
+        this.playTone(1760, 1760, 0.05, 'sine', 0.22, 0);
+        this.playTone(2093, 2093, 0.05, 'sine', 0.22, 0.06);
+        this.playTone(1760, 1760, 0.05, 'sine', 0.22, 0.12);
+        this.playTone(2093, 2093, 0.07, 'sine', 0.22, 0.18);
+        break;
+      case 'fridge-freezer':
+        // Sub-zero compressor hum + frost chime!
+        this.playTone(110, 85, 0.18, 'sawtooth', 0.2, 0);
+        this.playTone(1980, 2420, 0.12, 'sine', 0.18, 0.06);
+        break;
+      case 'mega-hydron':
+        // 500-PSI apex boss klaxon + twin turbine roar!
+        this.playTone(180, 95, 0.24, 'sawtooth', 0.28, 0);
+        this.playTone(540, 880, 0.12, 'square', 0.2, 0.06);
+        this.playTone(880, 420, 0.16, 'sawtooth', 0.24, 0.18);
+        this.playNoise(0.24, 4800, 1100, 1.6, 0.28, 0.04);
+        break;
       default:
         this.playNoise(0.14, 3400, 1200, 2.2, 0.2, 0);
         this.playTone(360, 580, 0.12, 'triangle', 0.18, 0.02);
@@ -601,6 +625,11 @@ class SoundEngine {
         this.playTone(920, 190, 0.24, 'sawtooth', 0.22, 0.2);
         this.playNoise(0.22, 3400, 1100, 2.2, 0.28, 0.08);
         break;
+      case 'fan-fury':
+        // High-speed fan spin-down + whoosh!
+        this.playNoise(0.32, 3600, 700, 1.6, 0.3, 0.05);
+        this.playTone(880, 190, 0.28, 'triangle', 0.24, 0.06);
+        break;
       case 'blender-bruiser':
         this.playTone(760, 180, 0.28, 'sawtooth', 0.22, 0.06);
         this.playNoise(0.2, 2600, 600, 1.2, 0.32, 0.12);
@@ -624,6 +653,12 @@ class SoundEngine {
         this.playTone(1860, 1840, 0.12, 'sine', 0.26, 0.12);
         this.playTone(2480, 2450, 0.16, 'sine', 0.22, 0.22);
         break;
+      case 'clock-knocker':
+        // Frantic twin-bell BRRRRRING alarm ring-out!
+        for (let i = 0; i < 6; i++) {
+          this.playTone(i % 2 === 0 ? 1860 : 2240, i % 2 === 0 ? 1860 : 2240, 0.045, 'sine', 0.26, 0.05 + i * 0.05);
+        }
+        break;
       case 'gumball-bot':
         this.playTone(1568, 2093, 0.08, 'sine', 0.28, 0.05);
         this.playTone(2637, 2637, 0.22, 'sine', 0.26, 0.12);
@@ -637,6 +672,13 @@ class SoundEngine {
         this.playTone(1880, 1880, 0.07, 'sine', 0.26, 0.14);
         this.playTone(2340, 2340, 0.34, 'sine', 0.3, 0.24);
         break;
+      case 'fridge-freezer':
+        // Crystalline ice-cube shatter + chilly wind burst!
+        this.playTone(2400, 1500, 0.08, 'sine', 0.26, 0.04);
+        this.playTone(2950, 1900, 0.09, 'sine', 0.24, 0.11);
+        this.playTone(2150, 1200, 0.12, 'triangle', 0.22, 0.19);
+        this.playNoise(0.28, 5600, 2200, 2.2, 0.28, 0.06);
+        break;
       case 'weird-guy-mech':
         // Glass canopy latch POP + comical cartoon "ZOING!" + angry comic "WHAAAT?!" pitch-slide!
         this.playNoise(0.12, 4200, 1400, 2.4, 0.3, 0.04);
@@ -649,6 +691,13 @@ class SoundEngine {
         this.playTone(1480, 1760, 0.35, 'sine', 0.3, 0.05);
         this.playTone(1505, 1785, 0.35, 'triangle', 0.18, 0.05);
         this.playNoise(0.36, 4600, 1400, 1.8, 0.32, 0.08);
+        break;
+      case 'mega-hydron':
+        // Epic 500-PSI reactor blowout + twin-turbine powerdown + boss gong!
+        this.playNoise(0.45, 5800, 900, 1.5, 0.36, 0.03);
+        this.playTone(960, 110, 0.42, 'sawtooth', 0.28, 0.05);
+        this.playTone(1320, 240, 0.36, 'square', 0.2, 0.12);
+        this.playTone(220, 110, 0.45, 'triangle', 0.34, 0.22);
         break;
       case 'kangaroo-bot':
         this.playTone(240, 660, 0.12, 'sine', 0.3, 0.06);

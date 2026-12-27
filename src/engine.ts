@@ -403,6 +403,67 @@ function evaluateBotTrait(
         };
       }
       return { multiplier: 1, outcome: 'normal' };
+
+    case 'turbo-draft': // Fan-Fury: Strong vs Crosses & Hydro-Sweeps; Weak vs Uppercuts & Hammer Slams
+      if ((kind === 'cross' || kind === 'sweep') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'uppercut' || kind === 'hammer') {
+        return {
+          multiplier: 1.3,
+          outcome: 'weak',
+          callout: trait.weakCallout,
+          pierced: kind === 'hammer',
+        };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'clockwork-spring': // Clock-Knocker: Strong vs Jabs & Hydro-Sweeps; Weak vs Piston Crosses & Counters
+      if ((kind === 'jab' || kind === 'sweep') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'cross' || isCounter) {
+        return { multiplier: 1.35, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'cryo-armor': // Fridge-Freezer: Strong vs Hooks & Uppercuts; Weak vs Sweeps, Hammers & Supers
+      if ((kind === 'hook' || kind === 'uppercut') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.58, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'sweep' || kind === 'hammer' || kind === 'super') {
+        return {
+          multiplier: 1.32,
+          outcome: 'weak',
+          callout: trait.weakCallout,
+          pierced: kind === 'hammer',
+        };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'apex-overdrive': // Mega-Hydron (Final Boss): Strong vs Raw Jabs/Crosses/Hooks & High-HP Supers; Weak vs Counters, Sweeps & Hammers
+      if (kind === 'super') {
+        const survivesInstantPop = defender.hp > defender.maxHp * 0.35;
+        return {
+          multiplier: survivesInstantPop ? 0.65 : 1.15,
+          outcome: survivesInstantPop ? 'resist' : 'weak',
+          callout: survivesInstantPop ? trait.resistCallout : trait.weakCallout,
+          blockInstantSuperPop: survivesInstantPop,
+        };
+      }
+      if (isCounter) {
+        return { multiplier: 1.4, outcome: 'weak', callout: trait.weakCallout };
+      }
+      if (kind === 'hammer') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout, pierced: true };
+      }
+      if (kind === 'sweep') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
+      }
+      if ((kind === 'jab' || kind === 'cross' || kind === 'hook') && !wasGuarding) {
+        return { multiplier: 0.52, outcome: 'resist', callout: trait.resistCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
   }
 }
 
@@ -1378,6 +1439,22 @@ export class MatchEngine {
       this.spawnBurst(defHeadX, 215, '#FEF08A', 9, 'spark');
     } else if (defender.headId === 'microwave-mike' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
       this.spawnPuff(defHeadX, 210, '#FEF9C3');
+    } else if (defender.headId === 'fan-fury' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnPuff(defHeadX, 215, '#E0F2FE');
+      this.spawnBurst(defHeadX, 215, '#38BDF8', 7, 'spark');
+    } else if (defender.headId === 'clock-knocker' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnBolts(defHeadX, 215, 5);
+      this.spawnBurst(defHeadX, 210, '#FACC15', 8, 'star');
+    } else if (defender.headId === 'fridge-freezer' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnBurst(defHeadX, 215, '#BAE6FD', 10, 'droplet');
+      this.spawnPuff(defHeadX, 205, '#E0F2FE');
+    } else if (
+      defender.headId === 'mega-hydron' &&
+      (traitEval.outcome === 'weak' || kind === 'hammer' || kind === 'sweep')
+    ) {
+      this.spawnBurst(defHeadX, 210, '#FACC15', 9, 'spark');
+      this.spawnBurst(defHeadX, 215, '#22D3EE', 8, 'droplet');
+      this.spawnPuff(defHeadX, 205, '#FEF08A');
     } else if (defender.headId === 'drill-bit' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
       this.spawnBurst(defHeadX, 225, '#F97316', 10, 'spark');
     } else if (defender.headId === 'magnet-head' && traitEval.outcome !== 'normal') {
@@ -1752,6 +1829,24 @@ export class MatchEngine {
     } else if (defender.headId === 'pressure-king') {
       this.spawnPuff(popX, 180, '#F8FAFC');
       this.spawnPuff(popX, 165, '#FEF08A');
+    } else if (defender.headId === 'fan-fury') {
+      this.spawnPuff(popX, 185, '#E0F2FE');
+      this.spawnPuff(popX, 165, '#BAE6FD');
+      this.spawnBurst(popX, 195, '#38BDF8', 22, 'spark');
+    } else if (defender.headId === 'clock-knocker') {
+      this.spawnBolts(popX, 195, 14);
+      this.spawnBurst(popX, 190, '#FACC15', 24, 'star');
+    } else if (defender.headId === 'fridge-freezer') {
+      this.spawnBurst(popX, 195, '#E0F2FE', 26, 'droplet');
+      this.spawnBurst(popX, 185, '#38BDF8', 18, 'star');
+      this.spawnPuff(popX, 175, '#FFFFFF');
+    } else if (defender.headId === 'mega-hydron') {
+      this.spawnPuff(popX, 180, '#FEF08A');
+      this.spawnPuff(popX, 160, '#E0F2FE');
+      this.spawnBolts(popX, 195, 14);
+      this.spawnBurst(popX, 190, '#FACC15', 26, 'star');
+      this.spawnBurst(popX, 195, '#22D3EE', 20, 'droplet');
+      this.spawnBurst(popX, 200, '#F97316', 20, 'spark');
     }
 
     this.spawnCallout(
