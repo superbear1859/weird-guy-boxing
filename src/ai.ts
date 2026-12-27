@@ -3,7 +3,7 @@ import { BOT_ROSTER } from './roster';
 import type { BotId, FighterInput, FighterState, MatchState } from './types';
 
 interface AiStep {
-  kind: 'wait' | 'block' | 'jab' | 'hook' | 'uppercut' | 'hammer' | 'dodge' | 'taunt';
+  kind: 'wait' | 'block' | 'jab' | 'hook' | 'cross' | 'sweep' | 'uppercut' | 'hammer' | 'dodge' | 'taunt';
   durationMs: number;
 }
 
@@ -31,6 +31,8 @@ export class PunchOutAI {
     const input: FighterInput = {
       jabPressed: false,
       hookPressed: false,
+      crossPressed: false,
+      sweepPressed: false,
       uppercutPressed: false,
       hammerPressed: false,
       dodgePressed: false,
@@ -47,7 +49,6 @@ export class PunchOutAI {
 
     this.reactionCooldownMs = Math.max(0, this.reactionCooldownMs - dtMs);
 
-    // If AI just scored a Perfect Dodge, higher-tier bots can launch the 3-Hit Piston Flurry!
     if (
       me.perfectDodgeTimerMs > 0 &&
       (me.action === 'dodge' || me.action === 'idle') &&
@@ -77,8 +78,8 @@ export class PunchOutAI {
     }
 
     if (this.reactionCooldownMs <= 0) {
-      const oppJabbing = opp.action === 'jab_windup';
-      const oppHooking = opp.action === 'hook_windup';
+      const oppJabOrSweep = opp.action === 'jab_windup' || opp.action === 'sweep_windup';
+      const oppHookingOrCross = opp.action === 'hook_windup' || opp.action === 'cross_windup';
       const oppHeavy =
         opp.action === 'uppercut_windup' ||
         opp.action === 'hammer_windup' ||
@@ -87,6 +88,14 @@ export class PunchOutAI {
       if (oppHeavy && opp.actionTimerMs > 120) {
         const isSuperOrHammer =
           opp.action === 'super_windup' || opp.action === 'hammer_windup';
+        // Smart bots occasionally intercept slow windups with a Piston Cross!
+        if (diff >= 3 && Math.random() < 0.22) {
+          input.crossPressed = true;
+          this.reactionCooldownMs = 520 / intensity;
+          this.queue = [];
+          this.currentStep = null;
+          return input;
+        }
         const dodgeChance = this.getDodgeChance(me.chassisId, diff, isSuperOrHammer);
         if (Math.random() < dodgeChance) {
           input.dodgePressed = true;
@@ -99,6 +108,7 @@ export class PunchOutAI {
           opp.action !== 'hammer_windup' &&
           (me.chassisId === 'claw-cruncher' ||
             me.chassisId === 'pressure-king' ||
+            me.chassisId === 'microwave-mike' ||
             me.chassisId === 'weird-guy-mech') &&
           Math.random() < 0.34
         ) {
@@ -106,8 +116,7 @@ export class PunchOutAI {
           return input;
         }
         this.reactionCooldownMs = 360;
-      } else if (oppHooking && opp.actionTimerMs > 95) {
-        // High Block cannot stop a low Body Hook—AI tries to Dodge!
+      } else if (oppHookingOrCross && opp.actionTimerMs > 95) {
         const dodgeChance = this.getDodgeChance(me.chassisId, diff, false) * 0.85;
         if (Math.random() < dodgeChance) {
           input.dodgePressed = true;
@@ -117,10 +126,11 @@ export class PunchOutAI {
           return input;
         }
         this.reactionCooldownMs = 320;
-      } else if (oppJabbing && opp.actionTimerMs > 70) {
+      } else if (oppJabOrSweep && opp.actionTimerMs > 70) {
+        // Blocking cleanly stops both Jabs AND Hydro-Sweeps!
         const blockChance = this.getBlockChance(me.chassisId, diff);
         if (Math.random() < blockChance) {
-          this.currentStep = { kind: 'block', durationMs: 260 };
+          this.currentStep = { kind: 'block', durationMs: 280 };
           this.stepTimerMs = 0;
           this.reactionCooldownMs = 420 / intensity;
           input.blockHeld = true;
@@ -151,6 +161,8 @@ export class PunchOutAI {
 
       if (this.currentStep.kind === 'jab') input.jabPressed = true;
       else if (this.currentStep.kind === 'hook') input.hookPressed = true;
+      else if (this.currentStep.kind === 'cross') input.crossPressed = true;
+      else if (this.currentStep.kind === 'sweep') input.sweepPressed = true;
       else if (this.currentStep.kind === 'uppercut') input.uppercutPressed = true;
       else if (this.currentStep.kind === 'hammer') input.hammerPressed = true;
       else if (this.currentStep.kind === 'dodge') input.dodgePressed = true;
@@ -175,13 +187,16 @@ export class PunchOutAI {
     const map: Record<BotId, number> = {
       'toast-o-tron': 0.12,
       'plunger-pal': 0.3,
+      'cactus-jack': 0.24,
       'sponge-slinger': 0.24,
       'drill-bit': 0.28,
       'blender-bruiser': 0.42,
+      'lamp-champ': 0.44,
       'claw-cruncher': 0.22,
       'magnet-head': 0.45,
       'espresso-bot': 0.54,
       'gumball-bot': 0.38,
+      'microwave-mike': 0.34,
       'weird-guy-mech': 0.58,
       'robo-boxer': 0.48,
       'kangaroo-bot': 0.56,
@@ -194,13 +209,16 @@ export class PunchOutAI {
     const map: Record<BotId, number> = {
       'toast-o-tron': 0.18,
       'plunger-pal': 0.3,
+      'cactus-jack': 0.34,
       'sponge-slinger': 0.42,
       'drill-bit': 0.48,
       'blender-bruiser': 0.34,
+      'lamp-champ': 0.38,
       'claw-cruncher': 0.68,
       'magnet-head': 0.44,
       'espresso-bot': 0.36,
       'gumball-bot': 0.56,
+      'microwave-mike': 0.58,
       'weird-guy-mech': 0.62,
       'robo-boxer': 0.52,
       'kangaroo-bot': 0.38,
@@ -213,7 +231,14 @@ export class PunchOutAI {
     const s = (ms: number) => Math.max(115, Math.round(ms / intensity));
     const p = this.patternIndex++;
 
-    // Punish a blocking player with low Body Hooks (guard bypass + PSI drain!) or Guard-Cracking Uppercuts/Hammers
+    // Catch a dodging player with Hydro-Sweep!
+    if (opp.action === 'dodge' && id !== 'toast-o-tron' && Math.random() < 0.42) {
+      return [
+        { kind: 'sweep', durationMs: 120 },
+        { kind: 'wait', durationMs: s(480) },
+      ];
+    }
+
     if (opp.action === 'block' && id !== 'toast-o-tron' && Math.random() < 0.68) {
       const roll = Math.random();
       if (roll < 0.5 || opp.pressure >= 65) {
@@ -724,13 +749,120 @@ export class PunchOutAI {
         ];
       }
 
+      case 'cactus-jack': {
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'block', durationMs: s(460) },
+            { kind: 'sweep', durationMs: 120 },
+            { kind: 'wait', durationMs: s(540) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'wait', durationMs: s(420) },
+            { kind: 'hook', durationMs: 120 },
+            { kind: 'wait', durationMs: s(260) },
+            { kind: 'hammer', durationMs: 120 },
+            { kind: 'wait', durationMs: s(640) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'wait', durationMs: s(380) },
+            { kind: 'cross', durationMs: 120 },
+            { kind: 'wait', durationMs: s(560) },
+          ];
+        }
+        return [
+          { kind: 'wait', durationMs: s(400) },
+          { kind: 'jab', durationMs: 120 },
+          { kind: 'wait', durationMs: s(240) },
+          { kind: 'sweep', durationMs: 120 },
+          { kind: 'wait', durationMs: s(600) },
+        ];
+      }
+
+      case 'lamp-champ': {
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'dodge', durationMs: 260 },
+            { kind: 'wait', durationMs: s(140) },
+            { kind: 'cross', durationMs: 110 },
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'sweep', durationMs: 110 },
+            { kind: 'wait', durationMs: s(500) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'wait', durationMs: s(300) },
+            { kind: 'jab', durationMs: 110 },
+            { kind: 'wait', durationMs: s(160) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(480) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'wait', durationMs: s(340) },
+            { kind: 'sweep', durationMs: 110 },
+            { kind: 'wait', durationMs: s(220) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(540) },
+          ];
+        }
+        return [
+          { kind: 'block', durationMs: s(320) },
+          { kind: 'cross', durationMs: 110 },
+          { kind: 'wait', durationMs: s(480) },
+        ];
+      }
+
+      case 'microwave-mike': {
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'block', durationMs: s(440) },
+            { kind: 'cross', durationMs: 115 },
+            { kind: 'wait', durationMs: s(220) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(580) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'wait', durationMs: s(320) },
+            { kind: 'sweep', durationMs: 115 },
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'uppercut', durationMs: 115 },
+            { kind: 'wait', durationMs: s(520) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'wait', durationMs: s(360) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(260) },
+            { kind: 'hook', durationMs: 115 },
+            { kind: 'wait', durationMs: s(540) },
+          ];
+        }
+        return [
+          { kind: 'block', durationMs: s(380) },
+          { kind: 'cross', durationMs: 115 },
+          { kind: 'wait', durationMs: s(480) },
+        ];
+      }
+
       case 'robo-boxer':
       default: {
         const pick = p % 4;
         if (pick === 0) {
           return [
             { kind: 'block', durationMs: s(380) },
-            { kind: 'jab', durationMs: 110 },
+            { kind: 'cross', durationMs: 110 },
             { kind: 'wait', durationMs: s(200) },
             { kind: 'hook', durationMs: 110 },
             { kind: 'wait', durationMs: s(500) },
@@ -741,7 +873,7 @@ export class PunchOutAI {
             { kind: 'wait', durationMs: s(300) },
             { kind: 'jab', durationMs: 110 },
             { kind: 'wait', durationMs: s(185) },
-            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'sweep', durationMs: 110 },
             { kind: 'wait', durationMs: s(460) },
           ];
         }

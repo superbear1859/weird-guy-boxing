@@ -2,7 +2,14 @@ import './style.css';
 import { sound } from './audio';
 import { createMatch, MatchEngine } from './engine';
 import { CANVAS_H, CANVAS_W, drawBotPreview, renderMatch } from './renderer';
-import { ALL_ARENA_IDS, ALL_BOT_IDS, ARENAS, BOT_ROSTER, getCircuitBouts } from './roster';
+import {
+  ALL_ARENA_IDS,
+  ALL_BOT_IDS,
+  ARENAS,
+  BOT_ROSTER,
+  CORNER_PALETTES,
+  getCircuitBouts,
+} from './roster';
 import {
   loadStats,
   recordBoutCleared,
@@ -59,8 +66,24 @@ class WeirdGuyBoxingApp {
     facing: 1 | -1;
   }> = [];
 
-  private p1Queued = { jab: false, hook: false, uppercut: false, hammer: false, dodge: false };
-  private p2Queued = { jab: false, hook: false, uppercut: false, hammer: false, dodge: false };
+  private p1Queued = {
+    jab: false,
+    hook: false,
+    cross: false,
+    sweep: false,
+    uppercut: false,
+    hammer: false,
+    dodge: false,
+  };
+  private p2Queued = {
+    jab: false,
+    hook: false,
+    cross: false,
+    sweep: false,
+    uppercut: false,
+    hammer: false,
+    dodge: false,
+  };
   private heldKeys = new Set<string>();
   private touchBlockHeld = false;
 
@@ -100,7 +123,7 @@ class WeirdGuyBoxingApp {
         <header class="topbar">
           <div class="brand-mini">
             <span class="brand-mini-title">WEIRD GUY BOXING</span>
-            <span class="brand-mini-tag">6 Attacks • 12 Bots + Weird Guy Mech • 3 Arena Levels</span>
+            <span class="brand-mini-tag">8 Attacks • ${ALL_BOT_IDS.length} Bots • 3 Arena Levels • Blue vs Orange</span>
           </div>
           <div class="topbar-actions">
             <button id="btn-touch-toggle" class="btn btn-sm" title="Toggle On-Screen Touch Controls">Touch Pad</button>
@@ -130,6 +153,14 @@ class WeirdGuyBoxingApp {
           <button id="touch-hook" class="touch-btn hook" type="button">
             <span>HOOK</span>
             <span class="touch-sub">LOW • DRAIN</span>
+          </button>
+          <button id="touch-cross" class="touch-btn cross" type="button">
+            <span>CROSS</span>
+            <span class="touch-sub">INTERRUPT!</span>
+          </button>
+          <button id="touch-sweep" class="touch-btn sweep" type="button">
+            <span>SWEEP</span>
+            <span class="touch-sub">CATCH DODGE</span>
           </button>
           <button id="touch-upper" class="touch-btn upper" type="button">
             <span>UPPER</span>
@@ -175,7 +206,10 @@ class WeirdGuyBoxingApp {
       this.goToTitle();
     });
 
-    const bindTap = (id: string, key: 'jab' | 'hook' | 'uppercut' | 'hammer' | 'dodge') => {
+    const bindTap = (
+      id: string,
+      key: 'jab' | 'hook' | 'cross' | 'sweep' | 'uppercut' | 'hammer' | 'dodge',
+    ) => {
       const el = document.getElementById(id)!;
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -186,6 +220,8 @@ class WeirdGuyBoxingApp {
     bindTap('touch-dodge', 'dodge');
     bindTap('touch-jab', 'jab');
     bindTap('touch-hook', 'hook');
+    bindTap('touch-cross', 'cross');
+    bindTap('touch-sweep', 'sweep');
     bindTap('touch-upper', 'uppercut');
     bindTap('touch-hammer', 'hammer');
 
@@ -249,6 +285,8 @@ class WeirdGuyBoxingApp {
       if (code === 'KeyA') this.p1Queued.dodge = true;
       if (code === 'KeyD') this.p1Queued.jab = true;
       if (code === 'KeyE') this.p1Queued.hook = true;
+      if (code === 'KeyR') this.p1Queued.cross = true;
+      if (code === 'KeyF') this.p1Queued.sweep = true;
       if (code === 'KeyW') this.p1Queued.uppercut = true;
       if (code === 'KeyQ') this.p1Queued.hammer = true;
 
@@ -256,14 +294,20 @@ class WeirdGuyBoxingApp {
         if (code === 'ArrowLeft') this.p1Queued.dodge = true;
         if (code === 'ArrowRight') this.p1Queued.jab = true;
         if (code === 'KeyZ') this.p1Queued.hook = true;
+        if (code === 'KeyC') this.p1Queued.cross = true;
+        if (code === 'KeyV') this.p1Queued.sweep = true;
         if (code === 'ArrowUp') this.p1Queued.uppercut = true;
         if (code === 'KeyX') this.p1Queued.hammer = true;
       } else {
         if (code === 'ArrowRight' || code === 'KeyL') this.p2Queued.dodge = true;
         if (code === 'ArrowLeft' || code === 'KeyJ') this.p2Queued.jab = true;
         if (code === 'KeyU' || code === 'Comma' || code === 'Numpad1') this.p2Queued.hook = true;
+        if (code === 'KeyP' || code === 'Slash' || code === 'Numpad3') this.p2Queued.cross = true;
+        if (code === 'Semicolon' || code === 'KeyN' || code === 'Numpad0')
+          this.p2Queued.sweep = true;
         if (code === 'ArrowUp' || code === 'KeyI') this.p2Queued.uppercut = true;
-        if (code === 'KeyO' || code === 'Period' || code === 'Numpad2') this.p2Queued.hammer = true;
+        if (code === 'KeyO' || code === 'Period' || code === 'Numpad2')
+          this.p2Queued.hammer = true;
       }
     });
 
@@ -416,8 +460,24 @@ class WeirdGuyBoxingApp {
     sound.playUiConfirm();
     this.screen = 'fight';
     this.heldKeys.clear();
-    this.p1Queued = { jab: false, hook: false, uppercut: false, hammer: false, dodge: false };
-    this.p2Queued = { jab: false, hook: false, uppercut: false, hammer: false, dodge: false };
+    this.p1Queued = {
+      jab: false,
+      hook: false,
+      cross: false,
+      sweep: false,
+      uppercut: false,
+      hammer: false,
+      dodge: false,
+    };
+    this.p2Queued = {
+      jab: false,
+      hook: false,
+      cross: false,
+      sweep: false,
+      uppercut: false,
+      hammer: false,
+      dodge: false,
+    };
     const isWorldLevel = this.engine.state.arenaId === 'hydro-lab';
     sound.startMusic(isWorldLevel ? 'intense' : 'fight');
     this.renderOverlay();
@@ -531,16 +591,16 @@ class WeirdGuyBoxingApp {
 
     this.overlay.innerHTML = `
       <div class="panel title-panel">
-        <div class="title-kicker">6 Attacks • 12 Bots + Weird Guy Mech • 3 Arena Levels</div>
+        <div class="title-kicker">8 Attacks • ${ALL_BOT_IDS.length} Bots • 3 Arena Levels • Left Blue vs Right Orange</div>
         <h1 class="hero-title">WEIRD GUY BOXING</h1>
         <p class="hero-sub">
-          Master <strong>6 distinct attacks</strong>—Jab, guard-bypassing <strong>Body Hook</strong>, Uppercut, armor-piercing <strong>Hammer Slam</strong>, Perfect-Dodge <strong>3-Hit Piston Flurry</strong>, and <strong>Hydro-Super</strong>—to <strong>POP their head back!</strong>
+          Master <strong>8 distinct hydraulic attacks</strong>—Jab, guard-bypassing <strong>Body Hook</strong>, windup-breaking <strong>Piston Cross</strong>, dodge-catching <strong>Hydro-Sweep</strong>, Uppercut, armor-piercing <strong>Hammer Slam</strong>, <strong>3-Hit Piston Flurry</strong>, and <strong>Hydro-Super</strong>—to <strong>POP their head back!</strong>
         </p>
         <div class="cta-stack">
           <button id="btn-start-arcade" class="btn btn-primary">1P Arcade Circuit (3 Levels • ${ALL_BOT_IDS.length - 1} Bouts)</button>
           <button id="btn-start-versus" class="btn btn-orange">2P Local Versus (All ${ALL_BOT_IDS.length} Fighters &amp; 3 Arenas)</button>
           <div class="cta-row">
-            <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; 6-Attack Guide</button>
+            <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; 8-Attack Guide</button>
             ${
               this.stats.unlockedBots.length > 2
                 ? `<button id="btn-title-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
@@ -576,35 +636,37 @@ class WeirdGuyBoxingApp {
 
   private renderHelpOverlay(): void {
     this.overlay.innerHTML = `
-      <div class="panel modal-panel" style="width:min(740px,96%);">
+      <div class="panel modal-panel" style="width:min(760px,96%);">
         <div class="panel-header">
-          <h2 class="panel-title">6-ATTACK ARSENAL &amp; CONTROLS</h2>
+          <h2 class="panel-title">8-ATTACK ARSENAL &amp; CONTROLS</h2>
           <button id="btn-close-help" class="btn btn-sm">Close</button>
         </div>
         <div class="help-grid">
           <div class="help-box">
-            <h3>Player 1 Controls (1P: Arrows + Z/X)</h3>
-            <div><strong>D</strong> (or →) — Fast <strong>Jab</strong> / <strong>3-Hit Piston Flurry</strong> after Perfect Dodge!</div>
-            <div><strong>E</strong> (or Z) — Low <strong>Body Hook</strong> (bypasses high Block &amp; drains PSI!)</div>
+            <h3>Player 1 — Blue Corner (1P: Arrows + Z/C/V/X)</h3>
+            <div><strong>D</strong> (or →) — Fast <strong>Jab</strong> / <strong>3-Hit Flurry</strong> after Perfect Dodge!</div>
+            <div><strong>E</strong> (or Z) — Low <strong>Body Hook</strong> (bypasses Block &amp; drains PSI!)</div>
+            <div><strong>R</strong> (or C) — <strong>Piston Cross</strong> (interrupts opponent windups for 1.5x!)</div>
+            <div><strong>F</strong> (or V) — <strong>Hydro-Sweep</strong> (wide arc that <strong>catches Dodges</strong>!)</div>
             <div><strong>W</strong> (or ↑) — Heavy <strong>Uppercut</strong> / <strong>Hydro-Super</strong> at 100% PSI</div>
-            <div><strong>Q</strong> (or X) — <strong>Overhead Hammer Slam</strong> (pierces bot resistances!)</div>
-            <div><strong>A</strong> / <strong>S</strong> — Lean-Back <strong>Dodge</strong> / Hold High <strong>Block</strong></div>
+            <div><strong>Q</strong> (or X) — <strong>Hammer Slam</strong> (armor-piercing!) • <strong>A</strong> Dodge • <strong>S</strong> Block</div>
           </div>
           <div class="help-box">
-            <h3>Player 2 Controls (2P Versus)</h3>
+            <h3>Player 2 — Orange Corner (2P Versus)</h3>
             <div><strong>← or J</strong> — Fast <strong>Jab</strong> / <strong>3-Hit Piston Flurry</strong></div>
             <div><strong>U or ,</strong> — Low <strong>Body Hook</strong> (bypasses Block &amp; drains PSI)</div>
+            <div><strong>P or /</strong> — <strong>Piston Cross</strong> (interrupts opponent windups!)</div>
+            <div><strong>; or N</strong> — <strong>Hydro-Sweep</strong> (catches Dodges!)</div>
             <div><strong>↑ or I</strong> — Heavy <strong>Uppercut / Hydro-Super</strong></div>
-            <div><strong>O or .</strong> — <strong>Overhead Hammer Slam</strong> (armor-piercing!)</div>
-            <div><strong>→ / L</strong> &amp; <strong>↓ / K</strong> — <strong>Dodge</strong> &amp; Hold <strong>Block</strong></div>
+            <div><strong>O or .</strong> — <strong>Hammer Slam</strong> • <strong>→ / L</strong> Dodge • <strong>↓ / K</strong> Block</div>
           </div>
           <div class="help-box">
-            <h3>⚡ Special Tactical Counters</h3>
-            <div><strong>Body Hook</strong> bypasses high Block &amp; drains PSI (crushes Plunger-Pal, Sponge-Slinger, Claw-Cruncher, Magnet-Head, Gumball-Bot &amp; Weird Guy Mech!). <strong>Hammer Slam</strong> shatters heavy armor (Toast-O-Tron, Blender, Claw, Espresso-Bot, Weird Guy Mech &amp; Pressure-King), while bouncy/magnetic/glass-dome bots resist raw Hammers. <strong>Perfect Dodge + Jab</strong> = automatic <strong>3-Hit Piston Flurry</strong>!</div>
+            <h3>⚡ Tactical Counters (Rock-Paper-Pistons!)</h3>
+            <div><strong>Piston Cross</strong> breaks slow windups (Uppercuts, Hammers, Sweeps) for <strong>INTERRUPT!</strong> bonus damage. <strong>Hydro-Sweep</strong> punishes dodging bots (<strong>DODGE CATCH!</strong>), while <strong>Block</strong> stops Sweeps cleanly. <strong>Body Hook</strong> bypasses high Block &amp; drains PSI. <strong>Hammer Slam</strong> shatters heavy armor!</div>
           </div>
           <div class="help-box">
-            <h3>🏆 3 Arena Levels &amp; Head-Pop TKO</h3>
-            <div>Watch each fighter's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> HUD badges across <strong>Garage Workbench</strong>, <strong>Breakroom Counter</strong>, and <strong>High-PSI Lab</strong>. First to <strong>3 Head-Pops (TKO)</strong> wins!</div>
+            <h3>🏆 16 Bots • 3 Arena Levels • Blue vs Orange</h3>
+            <div>Left corner is always <strong>BLUE</strong> and right corner is always <strong>ORANGE</strong>! Check each bot's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> badges—including newcomers <strong>Cactus-Jack</strong>, <strong>Lamp-Champ</strong>, and <strong>Microwave-Mike</strong>. First to <strong>3 Head-Pops (TKO)</strong> wins!</div>
           </div>
         </div>
         <div class="cta-row">
@@ -730,7 +792,7 @@ class WeirdGuyBoxingApp {
           data-chassis="${id}"
           ${!unlocked ? 'disabled title="Defeat in Arcade Circuit to unlock!"' : ''}
         >
-          ${unlocked ? (isMechBoss ? `⚡ ${bot.name} (Piloted Boss)` : bot.name) : `🔒 ${bot.name}`}
+          ${unlocked ? (isMechBoss ? '⚡ Weird Guy' : bot.name) : `🔒 ${bot.name}`}
         </button>
       `;
     }).join('');
@@ -742,8 +804,11 @@ class WeirdGuyBoxingApp {
           ? 'Kit Bot'
           : 'Weird Bot';
 
+    const cornerClass = side === 0 ? 'blue-corner' : 'orange-corner';
+    const cornerTag = side === 0 ? 'BLUE' : 'ORANGE';
+
     return `
-      <div class="picker-box">
+      <div class="picker-box ${cornerClass}">
         <div class="picker-top">
           <div class="preview-wrap">
             <canvas id="preview-canvas-${side}" class="preview-canvas" width="296" height="284"></canvas>
@@ -751,6 +816,7 @@ class WeirdGuyBoxingApp {
           <div class="bot-meta">
             <div class="bot-name-row">
               <span class="bot-name">${side === 0 ? 'P1' : 'P2'}: ${chassis.name}</span>
+              <span class="corner-pill ${cornerClass}">${cornerTag}</span>
               <span class="kit-tag">${fighterBadge}</span>
             </div>
             <p class="bot-bio">${chassis.trait.description}</p>
@@ -964,8 +1030,8 @@ class WeirdGuyBoxingApp {
         </div>
 
         <div class="vs-row">
-          <div class="corner-card">
-            <span class="kit-tag">LEFT CORNER</span>
+          <div class="corner-card blue-corner">
+            <span class="corner-pill blue-corner">LEFT CORNER • BLUE</span>
             <div class="preview-wrap" style="width:128px;height:122px;">
               <canvas id="intro-canvas-0" class="preview-canvas" width="256" height="244"></canvas>
             </div>
@@ -978,8 +1044,8 @@ class WeirdGuyBoxingApp {
 
           <div class="vs-badge">VS</div>
 
-          <div class="corner-card">
-            <span class="kit-tag">RIGHT CORNER</span>
+          <div class="corner-card orange-corner">
+            <span class="corner-pill orange-corner">RIGHT CORNER • ORANGE</span>
             <div class="preview-wrap" style="width:128px;height:122px;">
               <canvas id="intro-canvas-1" class="preview-canvas" width="256" height="244"></canvas>
             </div>
@@ -997,7 +1063,7 @@ class WeirdGuyBoxingApp {
         ${
           this.mode === 'arcade'
             ? `<div class="tip-box"><strong>SCOUTING TIP:</strong> ${p2.cornerTip}</div>`
-            : `<div class="tip-box"><strong>P1:</strong> A Dodge / S Block / D Jab / E Hook / W Upper / Q Hammer &nbsp;•&nbsp; <strong>P2:</strong> → Dodge / ↓ Block / ← Jab / U Hook / ↑ Upper / O Hammer</div>`
+            : `<div class="tip-box"><strong>P1 (BLUE):</strong> A Dodge / S Block / D Jab / E Hook / R Cross / F Sweep / W Upper / Q Hammer &nbsp;•&nbsp; <strong>P2 (ORANGE):</strong> → Dodge / ↓ Block / ← Jab / U Hook / P Cross / ; Sweep / ↑ Upper / O Hammer</div>`
         }
 
         <div class="cta-row">
@@ -1024,7 +1090,6 @@ class WeirdGuyBoxingApp {
 
   private renderRoundBreakOverlay(): void {
     const s = this.engine.state;
-    const p1 = BOT_ROSTER[s.fighters[0].chassisId];
     const p2 = BOT_ROSTER[s.fighters[1].chassisId];
     const goingSuddenDeath = s.round >= s.maxRounds;
     const banter = p2.betweenRoundQuotes[(s.round - 1) % p2.betweenRoundQuotes.length];
@@ -1035,9 +1100,9 @@ class WeirdGuyBoxingApp {
           ${goingSuddenDeath ? '⚡ TIED AFTER 3 ROUNDS! ⚡' : `END OF ROUND ${s.round}`}
         </h2>
         <div class="score-summary">
-          <span class="score-pill" style="background:${p1.palette.primary};">${s.fighters[0].headPopsScored}</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${s.fighters[0].headPopsScored}</span>
           <span>–</span>
-          <span class="score-pill" style="background:${p2.palette.primary};">${s.fighters[1].headPopsScored}</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${s.fighters[1].headPopsScored}</span>
         </div>
         <div class="quote-box"><strong>${p2.name}:</strong> "${banter}"</div>
         <div class="tip-box">
@@ -1104,6 +1169,8 @@ class WeirdGuyBoxingApp {
       const items: Array<[string, number]> = [
         ['JAB', st.landedByKind.jab],
         ['HOOK', st.landedByKind.hook],
+        ['CRS', st.landedByKind.cross],
+        ['SWP', st.landedByKind.sweep],
         ['UPP', st.landedByKind.uppercut],
         ['HAM', st.landedByKind.hammer],
         ['FLR', st.landedByKind.flurry],
@@ -1127,20 +1194,20 @@ class WeirdGuyBoxingApp {
         </div>
 
         <div class="score-summary match-over-scores">
-          <span class="score-fighter-name left">P1: ${p1.name}</span>
-          <span class="score-pill" style="background:${p1.palette.primary};">${res.scores[0]}</span>
+          <span class="score-fighter-name left">P1 (BLUE): ${p1.name}</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${res.scores[0]}</span>
           <span class="score-dash">–</span>
-          <span class="score-pill" style="background:${p2.palette.primary};">${res.scores[1]}</span>
-          <span class="score-fighter-name right">${isArcade ? 'CPU' : 'P2'}: ${p2.name}</span>
+          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${res.scores[1]}</span>
+          <span class="score-fighter-name right">${isArcade ? 'CPU' : 'P2'} (ORANGE): ${p2.name}</span>
         </div>
 
         <div class="quote-box match-over-quote"><strong>${winner.name}:</strong> "${winner.victoryQuote}"</div>
 
         <div class="bout-stats-card">
           <div class="bout-stats-head">
-            <span class="bout-head-name" style="color:${p1.palette.primaryDark};">${p1.name}</span>
+            <span class="bout-head-name" style="color:${CORNER_PALETTES[0].primaryDark};">${p1.name}</span>
             <span class="bout-head-title">OFFICIAL BOUT STATS</span>
-            <span class="bout-head-name right" style="color:${p2.palette.primaryDark};">${p2.name}</span>
+            <span class="bout-head-name right" style="color:${CORNER_PALETTES[1].primaryDark};">${p2.name}</span>
           </div>
           ${statRow(
             'Landed / Thrown',
@@ -1244,6 +1311,8 @@ class WeirdGuyBoxingApp {
     const p1: FighterInput = {
       jabPressed: this.p1Queued.jab,
       hookPressed: this.p1Queued.hook,
+      crossPressed: this.p1Queued.cross,
+      sweepPressed: this.p1Queued.sweep,
       uppercutPressed: this.p1Queued.uppercut,
       hammerPressed: this.p1Queued.hammer,
       dodgePressed: this.p1Queued.dodge,
@@ -1252,6 +1321,8 @@ class WeirdGuyBoxingApp {
     const p2: FighterInput = {
       jabPressed: this.p2Queued.jab,
       hookPressed: this.p2Queued.hook,
+      crossPressed: this.p2Queued.cross,
+      sweepPressed: this.p2Queued.sweep,
       uppercutPressed: this.p2Queued.uppercut,
       hammerPressed: this.p2Queued.hammer,
       dodgePressed: this.p2Queued.dodge,
@@ -1260,11 +1331,15 @@ class WeirdGuyBoxingApp {
 
     this.p1Queued.jab = false;
     this.p1Queued.hook = false;
+    this.p1Queued.cross = false;
+    this.p1Queued.sweep = false;
     this.p1Queued.uppercut = false;
     this.p1Queued.hammer = false;
     this.p1Queued.dodge = false;
     this.p2Queued.jab = false;
     this.p2Queued.hook = false;
+    this.p2Queued.cross = false;
+    this.p2Queued.sweep = false;
     this.p2Queued.uppercut = false;
     this.p2Queued.hammer = false;
     this.p2Queued.dodge = false;
@@ -1281,6 +1356,8 @@ class WeirdGuyBoxingApp {
         const empty: FighterInput = {
           jabPressed: false,
           hookPressed: false,
+          crossPressed: false,
+          sweepPressed: false,
           uppercutPressed: false,
           hammerPressed: false,
           dodgePressed: false,
@@ -1323,6 +1400,8 @@ class WeirdGuyBoxingApp {
           (this.mode === 'arcade' && this.heldKeys.has('ArrowDown')),
         jab: this.heldKeys.has('KeyD') || (this.mode === 'arcade' && this.heldKeys.has('ArrowRight')),
         hook: this.heldKeys.has('KeyE') || (this.mode === 'arcade' && this.heldKeys.has('KeyZ')),
+        cross: this.heldKeys.has('KeyR') || (this.mode === 'arcade' && this.heldKeys.has('KeyC')),
+        sweep: this.heldKeys.has('KeyF') || (this.mode === 'arcade' && this.heldKeys.has('KeyV')),
         uppercut: this.heldKeys.has('KeyW') || (this.mode === 'arcade' && this.heldKeys.has('ArrowUp')),
         hammer: this.heldKeys.has('KeyQ') || (this.mode === 'arcade' && this.heldKeys.has('KeyX')),
       },
@@ -1334,6 +1413,14 @@ class WeirdGuyBoxingApp {
           this.heldKeys.has('KeyU') ||
           this.heldKeys.has('Comma') ||
           this.heldKeys.has('Numpad1'),
+        cross:
+          this.heldKeys.has('KeyP') ||
+          this.heldKeys.has('Slash') ||
+          this.heldKeys.has('Numpad3'),
+        sweep:
+          this.heldKeys.has('Semicolon') ||
+          this.heldKeys.has('KeyN') ||
+          this.heldKeys.has('Numpad0'),
         uppercut: this.heldKeys.has('ArrowUp') || this.heldKeys.has('KeyI'),
         hammer:
           this.heldKeys.has('KeyO') ||

@@ -1,4 +1,33 @@
-import type { ArenaId, ArenaTheme, BotId, BotProfile, CircuitBout } from './types';
+import type { ArenaId, ArenaTheme, BotId, BotPalette, BotProfile, CircuitBout } from './types';
+
+export const CORNER_PALETTES: [BotPalette, BotPalette] = [
+  {
+    primary: '#1E78D6',
+    primaryDark: '#124D94',
+    primaryLight: '#5FB0FF',
+    accent: '#FFCB2E',
+    frame: '#F1F5F9',
+    frameShade: '#CBD5E1',
+    fluid: '#22D3EE',
+    fluidGlow: '#67E8F9',
+    glove: '#1D4ED8',
+    gloveHighlight: '#60A5FA',
+    eye: '#38BDF8',
+  },
+  {
+    primary: '#F26A1B',
+    primaryDark: '#B84308',
+    primaryLight: '#FF9E57',
+    accent: '#FACC15',
+    frame: '#F8FAFC',
+    frameShade: '#CBD5E1',
+    fluid: '#FB923C',
+    fluidGlow: '#FDBA74',
+    glove: '#EA580C',
+    gloveHighlight: '#FDBA74',
+    eye: '#FEF08A',
+  },
+];
 
 export const ARENAS: Record<ArenaId, ArenaTheme> = {
   workbench: {
@@ -935,6 +964,180 @@ export const BOT_ROSTER: Record<BotId, BotProfile> = {
       guardMitigation: 0.08,
     },
   },
+
+  'cactus-jack': {
+    id: 'cactus-jack',
+    name: 'Cactus-Jack',
+    nickname: 'The Potted Prickler',
+    origin: 'Windowsill Terracotta Planter',
+    record: '6-3 (4 Pokey Wins)',
+    kitOfficial: false,
+    starter: false,
+    difficulty: 2,
+    tier: 'minor',
+    homeArena: 'workbench',
+    weightLabel: 'TERRACOTTA WELTERWEIGHT',
+    headGagLabel: 'Flying Petals & Pot Wobble',
+    bio: 'A feisty potted cactus with a pink bloom on top! Raw Jabs poke your glove for 2-HP thorn recoil—hit low with Body Hooks or sweep him with Hydro-Sweep!',
+    introQuote: 'OUCH! Touch my needles with a jab and feel the prickle!',
+    betweenRoundQuotes: [
+      'Water my hydraulics? Thanks, I am blooming even stronger!',
+      'Keep jabbing my needles—my flower is barely shaking!',
+    ],
+    cornerTip: 'Cactus-Jack resists raw Jabs and pokes you for 2-HP recoil! Use Body Hooks (E), Hydro-Sweeps (F), or Hammer Slams (Q) to crack his pot!',
+    victoryQuote: 'Looking sharp! Another challenger stuck in the mud!',
+    trait: {
+      id: 'prickly-thorns',
+      name: 'Prickly Thorns',
+      strongAgainst: 'Raw Jabs (Thorn Recoil)',
+      weakAgainst: 'Body Hooks & Sweeps',
+      resistCallout: 'THORN POKE!',
+      weakCallout: 'POT CRACKED!',
+      description: 'Cuts raw Jab damage by 35% + 2-HP thorn recoil, but takes +30% from Body Hooks & Hydro-Sweeps!',
+    },
+    palette: CORNER_PALETTES[1],
+    stats: {
+      maxHp: 102,
+      jabDamage: 9,
+      hookDamage: 14,
+      uppercutDamage: 20,
+      hammerDamage: 25,
+      superDamage: 43,
+      jabWindupMs: 185,
+      jabActiveMs: 110,
+      jabRecoverMs: 195,
+      hookWindupMs: 245,
+      hookActiveMs: 115,
+      hookRecoverMs: 225,
+      hookPressureDrain: 20,
+      uppercutWindupMs: 370,
+      uppercutActiveMs: 135,
+      uppercutRecoverMs: 310,
+      hammerWindupMs: 470,
+      hammerActiveMs: 145,
+      hammerRecoverMs: 390,
+      dodgeMs: 315,
+      dodgeCooldownMs: 145,
+      perfectWindowMs: 175,
+      guardMitigation: 0.18,
+    },
+  },
+
+  'lamp-champ': {
+    id: 'lamp-champ',
+    name: 'Lamp-Champ',
+    nickname: 'The 100-Watt Flash',
+    origin: 'Drafting Desk Corner',
+    record: '10-2 (7 Bright Ideas)',
+    kitOfficial: false,
+    starter: false,
+    difficulty: 3,
+    tier: 'major',
+    homeArena: 'breakroom',
+    weightLabel: 'TUNGSTEN MIDDLEWEIGHT',
+    headGagLabel: 'Bulb Flicker & Pull-Chain Spin',
+    bio: 'A retro gooseneck desk lamp with a glowing lightbulb visor! Blinding glare spoils slow Hammer Slams—keep him dim with Piston Crosses & Body Hooks!',
+    introQuote: 'CLICK! Lights out for you—bright idea, huh?!',
+    betweenRoundQuotes: [
+      'Dimmer switch? Never heard of it! Full brightness ahead!',
+      'Careful swinging slow hammers—my 100-watt glare eats them alive!',
+    ],
+    cornerTip: 'Lamp-Champ disrupts slow Hammer Slams with blinding glare! Intercept him with fast Piston Crosses (R) and Body Hooks (E)!',
+    victoryQuote: 'Another dim challenger switched right off!',
+    trait: {
+      id: 'blinding-flash',
+      name: '100-Watt Glare',
+      strongAgainst: 'Hammer Slams',
+      weakAgainst: 'Piston Crosses & Hooks',
+      resistCallout: 'GLARE BLIND!',
+      weakCallout: 'BULB SHATTER!',
+      description: 'Cuts Hammer Slam damage by 45%, but takes +30% bonus damage from Piston Crosses & Body Hooks!',
+    },
+    palette: CORNER_PALETTES[1],
+    stats: {
+      maxHp: 110,
+      jabDamage: 10,
+      hookDamage: 15,
+      uppercutDamage: 22,
+      hammerDamage: 26,
+      superDamage: 46,
+      jabWindupMs: 165,
+      jabActiveMs: 105,
+      jabRecoverMs: 175,
+      hookWindupMs: 230,
+      hookActiveMs: 115,
+      hookRecoverMs: 215,
+      hookPressureDrain: 22,
+      uppercutWindupMs: 345,
+      uppercutActiveMs: 130,
+      uppercutRecoverMs: 295,
+      hammerWindupMs: 455,
+      hammerActiveMs: 145,
+      hammerRecoverMs: 375,
+      dodgeMs: 330,
+      dodgeCooldownMs: 130,
+      perfectWindowMs: 180,
+      guardMitigation: 0.17,
+    },
+  },
+
+  'microwave-mike': {
+    id: 'microwave-mike',
+    name: 'Microwave-Mike',
+    nickname: 'The Popcorn Powerhouse',
+    origin: 'High-Wattage Test Kitchen',
+    record: '18-1 (16 Popcorn Pops)',
+    kitOfficial: false,
+    starter: false,
+    difficulty: 4,
+    tier: 'world',
+    homeArena: 'hydro-lab',
+    weightLabel: '1200-WATT HEAVYWEIGHT',
+    headGagLabel: 'Popcorn Burst & Door Ding',
+    bio: 'A heavy 1200-watt microwave mech with a spinning glass turntable! Shielded door resists Body Hooks & dampens Supers—dent his lid with Hammer Slams & Crosses!',
+    introQuote: 'BEEP-BEEP-BEEP! Setting timer for 30 seconds to POP!',
+    betweenRoundQuotes: [
+      'Adding 30 more seconds! My popcorn kernels are just warming up!',
+      'Shielded door laughs at low hooks—try hitting my top lid instead!',
+    ],
+    cornerTip: 'Microwave-Mike resists Body Hooks & dampens Supers! Smash his top lid with Hammer Slams (Q) and Piston Crosses (R)!',
+    victoryQuote: 'DING! Your hydraulic chassis is officially overcooked!',
+    trait: {
+      id: 'radiation-shield',
+      name: 'Shielded Door',
+      strongAgainst: 'Body Hooks & Supers',
+      weakAgainst: 'Hammer Slams & Crosses',
+      resistCallout: 'DOOR SHIELD!',
+      weakCallout: 'LID DENTED!',
+      description: 'Cuts Body Hooks & Hydro-Super damage by 45%, but Hammer Slams & Piston Crosses deal +35%!',
+    },
+    palette: CORNER_PALETTES[1],
+    stats: {
+      maxHp: 124,
+      jabDamage: 11,
+      hookDamage: 16,
+      uppercutDamage: 25,
+      hammerDamage: 30,
+      superDamage: 50,
+      jabWindupMs: 185,
+      jabActiveMs: 115,
+      jabRecoverMs: 195,
+      hookWindupMs: 250,
+      hookActiveMs: 120,
+      hookRecoverMs: 235,
+      hookPressureDrain: 24,
+      uppercutWindupMs: 365,
+      uppercutActiveMs: 140,
+      uppercutRecoverMs: 315,
+      hammerWindupMs: 465,
+      hammerActiveMs: 150,
+      hammerRecoverMs: 385,
+      dodgeMs: 305,
+      dodgeCooldownMs: 150,
+      perfectWindowMs: 170,
+      guardMitigation: 0.13,
+    },
+  },
 };
 
 export const ALL_BOT_IDS: BotId[] = [
@@ -942,28 +1145,48 @@ export const ALL_BOT_IDS: BotId[] = [
   'kangaroo-bot',
   'toast-o-tron',
   'plunger-pal',
+  'cactus-jack',
   'sponge-slinger',
   'drill-bit',
   'blender-bruiser',
+  'lamp-champ',
   'claw-cruncher',
   'magnet-head',
   'espresso-bot',
   'gumball-bot',
-  'pressure-king',
+  'microwave-mike',
   'weird-guy-mech',
+  'pressure-king',
 ];
 
 export function getCircuitBouts(starterId: BotId): CircuitBout[] {
   const rival: BotId = starterId === 'kangaroo-bot' ? 'robo-boxer' : 'kangaroo-bot';
-  const minorPool: BotId[] = ['toast-o-tron', 'plunger-pal', 'sponge-slinger', 'drill-bit'];
-  const majorPool: BotId[] = ['blender-bruiser', 'claw-cruncher', 'magnet-head', 'espresso-bot'];
-  const worldPool: BotId[] = ['gumball-bot', rival, 'weird-guy-mech', 'pressure-king'];
+  const minorPool: BotId[] = [
+    'toast-o-tron',
+    'plunger-pal',
+    'cactus-jack',
+    'sponge-slinger',
+    'drill-bit',
+  ];
+  const majorPool: BotId[] = [
+    'blender-bruiser',
+    'lamp-champ',
+    'claw-cruncher',
+    'magnet-head',
+    'espresso-bot',
+  ];
+  const worldPool: BotId[] = [
+    'gumball-bot',
+    'microwave-mike',
+    rival,
+    'weird-guy-mech',
+    'pressure-king',
+  ];
 
-  // If player plays as one of the unlocked weird bots, swap their mirror match for the other official kit bot!
   const otherKit: BotId = rival === 'robo-boxer' ? 'kangaroo-bot' : 'robo-boxer';
   const replaceMirror = (id: BotId): BotId => (id === starterId ? otherKit : id);
 
-  const bouts: CircuitBout[] = [
+  return [
     ...minorPool.map((id, i) => ({
       opponentId: replaceMirror(id),
       arenaId: 'workbench' as ArenaId,
@@ -986,21 +1209,25 @@ export function getCircuitBouts(starterId: BotId): CircuitBout[] {
       opponentId: replaceMirror(worldPool[1]),
       arenaId: 'hydro-lab',
       tier: 'world',
-      label: 'SEMI-FINAL',
+      label: 'WORLD 2',
     },
     {
       opponentId: replaceMirror(worldPool[2]),
       arenaId: 'hydro-lab',
       tier: 'world',
-      label: 'MECH BOSS ⚡',
+      label: 'SEMI-FINAL',
     },
     {
       opponentId: replaceMirror(worldPool[3]),
       arenaId: 'hydro-lab',
       tier: 'world',
+      label: 'MECH BOSS ⚡',
+    },
+    {
+      opponentId: replaceMirror(worldPool[4]),
+      arenaId: 'hydro-lab',
+      tier: 'world',
       label: 'GRAND CHAMP 🏆',
     },
   ];
-
-  return bouts;
 }

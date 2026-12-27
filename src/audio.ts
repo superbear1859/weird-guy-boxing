@@ -173,15 +173,25 @@ class SoundEngine {
     this.playTelegraphKind(heavy ? 'uppercut' : 'jab');
   }
 
-  public playTelegraphKind(kind: 'jab' | 'hook' | 'uppercut' | 'hammer' | 'super'): void {
+  public playTelegraphKind(
+    kind: 'jab' | 'hook' | 'cross' | 'sweep' | 'uppercut' | 'hammer' | 'super',
+  ): void {
     switch (kind) {
       case 'hook':
-        // Low swooping waist-shot warning chirp
         this.playTone(300, 520, 0.085, 'sawtooth', 0.16, 0);
         this.playTone(220, 340, 0.08, 'triangle', 0.16, 0.045);
         break;
+      case 'cross':
+        // Sharp jet-thrust snap chirp
+        this.playTone(540, 1280, 0.075, 'triangle', 0.18, 0);
+        this.playNoise(0.06, 3200, 1400, 2.2, 0.14, 0);
+        break;
+      case 'sweep':
+        // Wide whipping backhand warning whoosh
+        this.playTone(760, 340, 0.1, 'sawtooth', 0.17, 0);
+        this.playTone(340, 880, 0.08, 'triangle', 0.17, 0.07);
+        break;
       case 'hammer':
-        // Heavy twin-fisted overhead alarm gong
         this.playTone(280, 190, 0.11, 'sawtooth', 0.2, 0);
         this.playTone(540, 860, 0.12, 'square', 0.2, 0.09);
         this.playNoise(0.12, 1800, 650, 2.0, 0.16, 0.04);
@@ -199,14 +209,31 @@ class SoundEngine {
   }
 
   public playJabHit(): void {
-    // Hollow plastic toy THWACK
     this.playTone(250, 75, 0.09, 'triangle', 0.45);
     this.playTone(540, 220, 0.05, 'square', 0.18);
     this.playNoise(0.065, 1600, 500, 1.4, 0.34);
   }
 
+  public playCrossHit(interrupted: boolean): void {
+    // High-velocity hydraulic jet lunge punch!
+    this.playTone(310, 68, 0.13, 'triangle', 0.56);
+    this.playTone(680, 220, 0.08, 'sawtooth', 0.24);
+    this.playNoise(0.1, 2800, 620, 1.5, 0.42);
+    if (interrupted) {
+      this.playTone(1175, 1760, 0.12, 'square', 0.22, 0.02);
+    }
+  }
+
+  public playSweepHit(caughtDodge: boolean): void {
+    // Wide whipping slap + electric catch zing!
+    this.playNoise(0.14, 3400, 850, 1.4, 0.44);
+    this.playTone(220, 74, 0.14, 'triangle', 0.5);
+    if (caughtDodge) {
+      this.playTone(740, 1480, 0.14, 'sawtooth', 0.22, 0.02);
+    }
+  }
+
   public playHookHit(bypassedBlock: boolean): void {
-    // Deep gut-thud + pressurized fluid drain hiss!
     this.playTone(170, 52, 0.15, 'triangle', 0.52);
     this.playTone(310, 110, 0.11, 'sawtooth', 0.24);
     this.playNoise(0.22, 3400, 720, 2.2, 0.36, 0.03, 'bandpass');
@@ -222,12 +249,10 @@ class SoundEngine {
   }
 
   public playHammerHit(piercedArmor: boolean): void {
-    // Massive two-fisted overhead hydraulic anvil slam!
     this.playTone(135, 34, 0.26, 'triangle', 0.65);
     this.playTone(290, 72, 0.19, 'sawtooth', 0.3);
     this.playNoise(0.2, 2400, 320, 1.1, 0.5);
     if (piercedArmor) {
-      // Crystalline armor-shatter ping
       this.playTone(1240, 620, 0.14, 'square', 0.22, 0.02);
       this.playTone(1680, 960, 0.16, 'triangle', 0.24, 0.05);
     }
@@ -411,22 +436,28 @@ class SoundEngine {
         this.playTone(140, 480, 0.11, 'sine', 0.36, 0.08);
         this.playNoise(0.08, 900, 2400, 3.5, 0.32, 0.14);
         break;
+      case 'cactus-jack':
+        this.playTone(540, 320, 0.08, 'triangle', 0.3, 0.05);
+        this.playTone(720, 410, 0.1, 'triangle', 0.25, 0.14);
+        break;
       case 'sponge-slinger':
-        // Rapid soapy bubble pops!
         this.playTone(320, 720, 0.07, 'sine', 0.28, 0.06);
         this.playTone(440, 960, 0.07, 'sine', 0.28, 0.14);
         this.playTone(560, 1200, 0.08, 'sine', 0.28, 0.22);
         break;
       case 'drill-bit':
-        // High-RPM cordless power-drill runaway spin + metallic chuck rattle!
         this.playTone(240, 920, 0.16, 'sawtooth', 0.24, 0.05);
         this.playTone(920, 190, 0.24, 'sawtooth', 0.22, 0.2);
         this.playNoise(0.22, 3400, 1100, 2.2, 0.28, 0.08);
         break;
       case 'blender-bruiser':
-        // High-RPM blender whir down + splash
         this.playTone(760, 180, 0.28, 'sawtooth', 0.22, 0.06);
         this.playNoise(0.2, 2600, 600, 1.2, 0.32, 0.12);
+        break;
+      case 'lamp-champ':
+        this.playTone(1650, 900, 0.05, 'square', 0.22, 0.04);
+        this.playTone(1250, 420, 0.12, 'sine', 0.28, 0.11);
+        this.playNoise(0.09, 3600, 1400, 2.2, 0.26, 0.11);
         break;
       case 'claw-cruncher':
         this.playTone(1100, 620, 0.05, 'square', 0.24, 0.06);
@@ -434,24 +465,26 @@ class SoundEngine {
         this.playNoise(0.24, 3800, 1200, 2.0, 0.28, 0.2);
         break;
       case 'magnet-head':
-        // Electric coil zap!
         this.playTone(1320, 260, 0.12, 'sawtooth', 0.24, 0.06);
         this.playTone(980, 1680, 0.14, 'square', 0.2, 0.16);
         break;
       case 'espresso-bot':
-        // Loud café milk-frother steam wand PSSSHHH + ceramic espresso cup clink!
         this.playNoise(0.38, 5200, 1600, 1.9, 0.36, 0.04);
         this.playTone(1860, 1840, 0.12, 'sine', 0.26, 0.12);
         this.playTone(2480, 2450, 0.16, 'sine', 0.22, 0.22);
         break;
       case 'gumball-bot':
-        // Coin-op KA-CHING! + bouncing cascade of colorful gumballs!
         this.playTone(1568, 2093, 0.08, 'sine', 0.28, 0.05);
         this.playTone(2637, 2637, 0.22, 'sine', 0.26, 0.12);
         this.playTone(420, 680, 0.055, 'triangle', 0.24, 0.18);
         this.playTone(520, 840, 0.055, 'triangle', 0.24, 0.24);
         this.playTone(360, 620, 0.055, 'triangle', 0.22, 0.3);
         this.playTone(600, 960, 0.06, 'triangle', 0.22, 0.36);
+        break;
+      case 'microwave-mike':
+        this.playTone(1880, 1880, 0.07, 'sine', 0.26, 0.04);
+        this.playTone(1880, 1880, 0.07, 'sine', 0.26, 0.14);
+        this.playTone(2340, 2340, 0.34, 'sine', 0.3, 0.24);
         break;
       case 'weird-guy-mech':
         // Glass canopy latch POP + comical cartoon "ZOING!" + angry comic "WHAAAT?!" pitch-slide!

@@ -3,13 +3,16 @@ export type BotId =
   | 'kangaroo-bot'
   | 'toast-o-tron'
   | 'plunger-pal'
+  | 'cactus-jack'
   | 'sponge-slinger'
   | 'drill-bit'
   | 'blender-bruiser'
+  | 'lamp-champ'
   | 'claw-cruncher'
   | 'magnet-head'
   | 'espresso-bot'
   | 'gumball-bot'
+  | 'microwave-mike'
   | 'weird-guy-mech'
   | 'pressure-king';
 
@@ -38,6 +41,12 @@ export type FighterAction =
   | 'hook_windup'
   | 'hook_active'
   | 'hook_recover'
+  | 'cross_windup'
+  | 'cross_active'
+  | 'cross_recover'
+  | 'sweep_windup'
+  | 'sweep_active'
+  | 'sweep_recover'
   | 'uppercut_windup'
   | 'uppercut_active'
   | 'uppercut_recover'
@@ -55,22 +64,33 @@ export type FighterAction =
   | 'guard_break'
   | 'head_popped';
 
-export type PunchKind = 'jab' | 'hook' | 'uppercut' | 'hammer' | 'flurry' | 'super';
+export type PunchKind =
+  | 'jab'
+  | 'hook'
+  | 'cross'
+  | 'sweep'
+  | 'uppercut'
+  | 'hammer'
+  | 'flurry'
+  | 'super';
 
 export type BotTraitId =
-  | 'precision-brace' // Robo-Boxer: resists 3rd+ consecutive jab combo hits & raw Body Hooks; weak to Counters & Hammers
-  | 'spring-tail' // Kangaroo-Bot: resists raw Uppercuts & Hooks; weak to Jabs & Hammer Slams
-  | 'chrome-shell' // Toast-O-Tron: resists raw Jabs; weak to Uppercuts & Hammer Slams
-  | 'rubber-bounce' // Plunger-Pal: resists raw Uppercuts & Hammers; weak to Jabs & Body Hooks
-  | 'hydro-sponge' // Sponge-Slinger: absorbs Hydro-Supers & raw Hammers; weak to Body Hooks & Uppercuts
-  | 'torque-clutch' // Drill-Bit: resists raw Jabs & Body Hooks; weak to Uppercuts & Counters
-  | 'whirl-blades' // Blender-Bruiser: resists raw Jabs & Body Hooks; weak to Counters & Hammer Slams
-  | 'iron-carapace' // Claw-Cruncher: 0 chip on Block & resists Jabs; weak to Body Hooks & Hammer Slams
-  | 'polarity-repel' // Magnet-Head: repels raw Uppercuts & Hammers; weak to Jabs & Body Hooks
-  | 'caffeine-rush' // Espresso-Bot: resists raw Uppercuts & Hooks; weak to fast Jabs & Hammer Slams
-  | 'sugar-shell' // Gumball-Bot: resists raw Jabs & raw Hammers; weak to Body Hooks & Counters
-  | 'mech-overdrive' // Weird Guy Mech: resists raw Jabs & Uppercuts; weak to Body Hooks, Hammer Slams & Counters
-  | 'titan-pressure'; // Pressure-King: resists raw Jabs/Uppercuts/Hooks; weak to Counters, Hammers & Supers
+  | 'precision-brace'
+  | 'spring-tail'
+  | 'chrome-shell'
+  | 'rubber-bounce'
+  | 'prickly-thorns'
+  | 'hydro-sponge'
+  | 'torque-clutch'
+  | 'whirl-blades'
+  | 'blinding-flash'
+  | 'iron-carapace'
+  | 'polarity-repel'
+  | 'caffeine-rush'
+  | 'sugar-shell'
+  | 'radiation-shield'
+  | 'mech-overdrive'
+  | 'titan-pressure';
 
 export interface BotTrait {
   id: BotTraitId;
@@ -137,7 +157,7 @@ export interface BotProfile {
   record: string;
   kitOfficial: boolean;
   starter: boolean;
-  difficulty: number; // 1-5
+  difficulty: number;
   tier: CircuitTier;
   homeArena: ArenaId;
   weightLabel: string;
@@ -155,6 +175,8 @@ export interface BotProfile {
 export interface FighterInput {
   jabPressed: boolean;
   hookPressed: boolean;
+  crossPressed: boolean;
+  sweepPressed: boolean;
   uppercutPressed: boolean;
   hammerPressed: boolean;
   dodgePressed: boolean;
@@ -169,7 +191,7 @@ export interface FighterState {
 
   hp: number;
   maxHp: number;
-  pressure: number; // 0..100
+  pressure: number;
   headPopsScored: number;
 
   action: FighterAction;
@@ -177,7 +199,7 @@ export interface FighterState {
   actionDurationMs: number;
   actionHitApplied: boolean;
   flurryHitsApplied: number;
-  flurryStep: number; // 0 idle, 1..3 rapid alternating hits
+  flurryStep: number;
 
   dodgeCooldownMs: number;
   perfectDodgeTimerMs: number;
@@ -187,12 +209,24 @@ export interface FighterState {
   hurtFlashMs: number;
   resistFlashMs: number;
   telegraphFlashMs: number;
-  telegraphKind: 'none' | 'jab' | 'hook' | 'uppercut' | 'hammer' | 'flurry' | 'super' | 'feint';
+  telegraphKind:
+    | 'none'
+    | 'jab'
+    | 'hook'
+    | 'cross'
+    | 'sweep'
+    | 'uppercut'
+    | 'hammer'
+    | 'flurry'
+    | 'super'
+    | 'feint';
 
   waistLean: number;
   guardRaise: number;
   armJabExt: number;
   armHookExt: number;
+  armCrossExt: number;
+  armSweepExt: number;
   armUpperExt: number;
   armHammerExt: number;
   headTilt: number;

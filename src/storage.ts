@@ -30,14 +30,14 @@ export function loadStats(): SavedStats {
       ? Array.from(
           new Set(
             parsed.defeatedBouts.filter(
-              (n): n is number => typeof n === 'number' && n >= 0 && n <= 11,
+              (n): n is number => typeof n === 'number' && n >= 0 && n <= 14,
             ),
           ),
         ).sort((a, b) => a - b)
       : [];
     const activeBoutIndex =
       typeof parsed.activeBoutIndex === 'number'
-        ? Math.max(0, Math.min(11, parsed.activeBoutIndex))
+        ? Math.max(0, Math.min(14, parsed.activeBoutIndex))
         : 0;
     return {
       muted: Boolean(parsed.muted),
@@ -101,7 +101,7 @@ export function recordBoutCleared(
 }
 
 export function setActiveBout(stats: SavedStats, boutIndex: number): SavedStats {
-  const clamped = Math.max(0, Math.min(11, boutIndex));
+  const clamped = Math.max(0, Math.min(14, boutIndex));
   if (stats.activeBoutIndex === clamped) return stats;
   const next: SavedStats = {
     ...stats,
@@ -141,13 +141,16 @@ export function recordCircuitWin(stats: SavedStats, starterId: BotId, totalSec: 
       'kangaroo-bot',
       'toast-o-tron',
       'plunger-pal',
+      'cactus-jack',
       'sponge-slinger',
       'drill-bit',
       'blender-bruiser',
+      'lamp-champ',
       'claw-cruncher',
       'magnet-head',
       'espresso-bot',
       'gumball-bot',
+      'microwave-mike',
       'weird-guy-mech',
       'pressure-king',
     ]),

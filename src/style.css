@@ -330,6 +330,38 @@ body {
   gap: 6px;
 }
 
+.picker-box.blue-corner,
+.corner-card.blue-corner {
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1.5px rgba(30, 120, 214, 0.25);
+}
+
+.picker-box.orange-corner,
+.corner-card.orange-corner {
+  border-color: var(--orange);
+  box-shadow: inset 0 0 0 1.5px rgba(242, 106, 27, 0.25);
+}
+
+.corner-pill {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 700;
+  font-size: 0.68rem;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 2px solid var(--ink);
+  color: #ffffff;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.corner-pill.blue-corner {
+  background: var(--blue);
+}
+
+.corner-pill.orange-corner {
+  background: var(--orange);
+}
+
 .picker-top {
   display: grid;
   grid-template-columns: 120px 1fr;
@@ -364,13 +396,17 @@ body {
 .bot-name-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
 .bot-name {
   font-family: 'Bungee', sans-serif;
-  font-size: 1rem;
+  font-size: 0.96rem;
+}
+
+.select-grid.two-col .bot-name {
+  font-size: 0.84rem;
 }
 
 .kit-tag {
@@ -433,11 +469,7 @@ body {
 }
 
 .chassis-btn.boss-btn {
-  grid-column: 1 / -1;
   background: linear-gradient(90deg, #ffedd5 0%, #fef08a 50%, #cffafe 100%);
-  font-size: 0.72rem;
-  padding: 5px 8px;
-  letter-spacing: 0.04em;
 }
 
 .chassis-btn.selected {
@@ -555,9 +587,9 @@ body {
   font-weight: 600;
 }
 
-/* Circuit Ladder (3 Levels / 11 Bouts) */
+/* Circuit Ladder (3 Levels / 15 Bouts: 5 per level!) */
 .ladder-panel {
-  width: min(890px, 97%);
+  width: min(910px, 97%);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -566,7 +598,7 @@ body {
 
 .ladder-track {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 6px;
 }
 
@@ -574,7 +606,7 @@ body {
   background: var(--paper-warm);
   border: 2.5px solid var(--ink);
   border-radius: 10px;
-  padding: 5px 6px;
+  padding: 5px 5px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -599,7 +631,7 @@ body {
 
 .ladder-bout-num {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 0.64rem;
+  font-size: 0.62rem;
   font-weight: 700;
   color: #475569;
   text-transform: uppercase;
@@ -607,11 +639,11 @@ body {
 
 .ladder-bout-name {
   font-family: 'Bungee', sans-serif;
-  font-size: 0.74rem;
+  font-size: 0.7rem;
 }
 
 .ladder-bout-sub {
-  font-size: 0.64rem;
+  font-size: 0.61rem;
   color: #1e3a8a;
   font-weight: 700;
 }
@@ -628,7 +660,7 @@ body {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   gap: 12px;
-  align-items: center;
+  align-items: stretch;
 }
 
 .corner-card {
@@ -639,11 +671,13 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
   gap: 6px;
 }
 
 .vs-badge {
+  align-self: center;
   font-family: 'Bungee', sans-serif;
   font-size: 1.7rem;
   color: var(--orange);
@@ -892,7 +926,7 @@ body {
 .touch-deck {
   display: none;
   container: touchdeck / inline-size;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   padding: 8px;
   background: var(--paper);
@@ -912,13 +946,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-block-size: 52px;
+  min-block-size: 50px;
   min-inline-size: 44px;
   border: 3px solid var(--ink);
   border-radius: 12px;
-  padding: 10px 6px;
+  padding: 8px 6px;
   font-family: 'Bungee', sans-serif;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   line-height: 1.05;
   color: #ffffff;
   box-shadow: var(--shadow-sm);
@@ -947,6 +981,12 @@ body {
 }
 .touch-btn.hook {
   background: #0d9488;
+}
+.touch-btn.cross {
+  background: #0891b2;
+}
+.touch-btn.sweep {
+  background: #be185d;
 }
 .touch-btn.upper {
   background: #d97706;
@@ -990,7 +1030,7 @@ body {
 
 @media (max-width: 780px) {
   .touch-deck {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
   .select-grid.two-col,
   .vs-row,
