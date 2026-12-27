@@ -837,13 +837,13 @@ export class MatchEngine {
   private exitBlock(f: FighterState): void {
     if (f.action === 'block' || f.blockHeldMs > 0) {
       // Brief cooldown prevents mashing Block to fish for free Parries and stops instant Block -> Dodge baiting
-      f.parryCooldownMs = Math.max(f.parryCooldownMs, 340);
-      f.dodgeCooldownMs = Math.max(f.dodgeCooldownMs, 140);
+      f.parryCooldownMs = Math.max(f.parryCooldownMs, 260);
+      f.dodgeCooldownMs = Math.max(f.dodgeCooldownMs, 135);
       f.blockHeldMs = 0;
     }
   }
 
-  private prepareAttackLaunch(f: FighterState, kind: PunchKind): void {
+  private prepareAttackLaunch(f: FighterState, kind: PunchKind): number {
     const isDodgeCounter = f.perfectDodgeTimerMs > 0 || f.whiffDodgeTimerMs > 0;
     this.exitBlock(f);
     f.whiffDodgeTimerMs = 0;
@@ -860,21 +860,43 @@ export class MatchEngine {
       f.repeatDecayMs = 0;
       f.rapidSwingCount = 0;
       f.rapidSwingDecayMs = 0;
-      return;
+      return 0;
     }
 
-    // Hydraulic Overheat: nonstop 4+ punch mashing across any buttons adds vent recovery lag
+    // Hydraulic Overheat & PSI Venting: nonstop 3+ punch mashing vents pressure and slows rapid pistons
+    let windupPenaltyMs = 0;
     if (isDodgeCounter) {
       f.rapidSwingCount = 1;
-      f.rapidSwingDecayMs = 850;
+      f.rapidSwingDecayMs = 1350;
       f.currentAttackOverheat = 0;
     } else {
       f.rapidSwingCount = f.rapidSwingDecayMs > 0 ? Math.min(6, f.rapidSwingCount + 1) : 1;
-      f.rapidSwingDecayMs = 850;
+      f.rapidSwingDecayMs = 1350;
       f.currentAttackOverheat =
-        f.rapidSwingCount >= 5 ? 2 : f.rapidSwingCount === 4 ? 1 : 0;
+        f.rapidSwingCount >= 4 ? 2 : f.rapidSwingCount === 3 ? 1 : 0;
       if (f.currentAttackOverheat > 0) {
-        f.extraRecoverMs = f.currentAttackOverheat >= 2 ? 90 : 45;
+        const ventCost = f.currentAttackOverheat >= 2 ? 14 : 8;
+        f.pressure = Math.max(0, f.pressure - ventCost);
+        const lowPsi = f.pressure < 20;
+        const lowPsiSputter = lowPsi ? 60 : 0;
+        f.extraRecoverMs = (f.currentAttackOverheat >= 2 ? 105 : 45) + lowPsiSputter;
+        if (kind !== 'uppercut' && kind !== 'hammer') {
+          windupPenaltyMs =
+            f.currentAttackOverheat >= 2
+              ? lowPsi
+                ? 85
+                : 50
+              : lowPsi
+                ? 55
+                : 25;
+        }
+        const ventX = f.side === 0 ? 350 : 610;
+        this.spawnPuff(ventX, 275, lowPsi ? '#FCA5A5' : '#CBD5E1');
+        if (lowPsi) {
+          this.spawnCallout('LOW PSI!', 'SLOW PISTONS!', ventX, 210, '#FECACA', '#991B1B', 0.85);
+        } else if (f.currentAttackOverheat >= 2) {
+          this.spawnCallout('VENTING!', `-${ventCost} PSI`, ventX, 215, '#E2E8F0', '#334155', 0.8);
+        }
       }
     }
 
@@ -893,6 +915,7 @@ export class MatchEngine {
     }
     f.lastAttackKind = kind;
     f.repeatDecayMs = 2200;
+    return windupPenaltyMs;
   }
 
   private startDodge(f: FighterState): void {
@@ -917,12 +940,12 @@ export class MatchEngine {
 
   private startJab(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    this.prepareAttackLaunch(f, 'jab');
+    const windup = stats.jabWindupMs + this.prepareAttackLaunch(f, 'jab');
     f.action = 'jab_windup';
     f.actionTimerMs = 0;
-    f.actionDurationMs = stats.jabWindupMs;
+    f.actionDurationMs = windup;
     f.actionHitApplied = false;
-    f.telegraphFlashMs = stats.jabWindupMs;
+    f.telegraphFlashMs = windup;
     f.telegraphKind = 'jab';
     f.fluidPulse = 1;
     sound.playHydraulicHiss('light');
@@ -931,12 +954,12 @@ export class MatchEngine {
 
   private startBodyHook(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    this.prepareAttackLaunch(f, 'hook');
+    const windup = stats.hookWindupMs + this.prepareAttackLaunch(f, 'hook');
     f.action = 'hook_windup';
     f.actionTimerMs = 0;
-    f.actionDurationMs = stats.hookWindupMs;
+    f.actionDurationMs = windup;
     f.actionHitApplied = false;
-    f.telegraphFlashMs = stats.hookWindupMs;
+    f.telegraphFlashMs = windup;
     f.telegraphKind = 'hook';
     f.fluidPulse = 1;
     sound.playHydraulicHiss('light');
@@ -945,8 +968,9 @@ export class MatchEngine {
 
   private startPistonCross(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    const windup = Math.max(175, Math.round(stats.jabWindupMs * 1.18));
-    this.prepareAttackLaunch(f, 'cross');
+    const windup =
+      Math.max(175, Math.round(stats.jabWindupMs * 1.18)) +
+      this.prepareAttackLaunch(f, 'cross');
     f.action = 'cross_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -960,8 +984,9 @@ export class MatchEngine {
 
   private startHydroSweep(f: FighterState): void {
     const stats = BOT_ROSTER[f.chassisId].stats;
-    const windup = Math.max(255, Math.round(stats.hookWindupMs * 1.15));
-    this.prepareAttackLaunch(f, 'sweep');
+    const windup =
+      Math.max(255, Math.round(stats.hookWindupMs * 1.15)) +
+      this.prepareAttackLaunch(f, 'sweep');
     f.action = 'sweep_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -1266,6 +1291,9 @@ export class MatchEngine {
                 ? 55
                 : 130;
         attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, whiffExtra);
+        if (kind !== 'flurry' && kind !== 'super') {
+          attacker.pressure = Math.max(0, attacker.pressure - 7);
+        }
 
         if (isPerfect) {
           defender.perfectDodgeTimerMs = 700;
@@ -1328,7 +1356,7 @@ export class MatchEngine {
           ? BOT_ROSTER[defender.chassisId].difficulty >= 3
             ? 95
             : 0
-          : 155;
+          : 180;
         const isParry =
           parryWindowMs > 0 &&
           defender.blockHeldMs <= parryWindowMs &&
@@ -1362,7 +1390,7 @@ export class MatchEngine {
         }
 
         // Normal Block Recoil: adds slight recovery to attacker so blocker gets the next turn
-        attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, 95);
+        attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, 135);
 
         const chipScale = kind === 'cross' ? 1.4 : 1;
         const chip =
@@ -1376,7 +1404,7 @@ export class MatchEngine {
           defender.resistFlashMs = 200;
           defBout.resistedHits += 1;
         }
-        this.addPressure(defender, 7);
+        this.addPressure(defender, 9);
         this.addPressure(attacker, chip === 0 ? 1 : 2);
         s.hitStopMs = 36;
         s.shakeMs = 65;
@@ -1525,9 +1553,16 @@ export class MatchEngine {
 
     // Stale Move Scaling, Hydraulic Overheat & Mix-Up Reward
     const staleLevel = !isCounter && !bypassedBlock ? attacker.currentAttackStale : 0;
-    const overheatLevel = !isCounter && !bypassedBlock ? attacker.currentAttackOverheat : 0;
+    const overheatLevel = !isCounter ? attacker.currentAttackOverheat : 0;
     const staleMult = staleLevel >= 2 ? 0.72 : staleLevel === 1 ? 0.88 : 1;
-    const overheatMult = overheatLevel >= 2 ? 0.76 : overheatLevel === 1 ? 0.88 : 1;
+    const overheatMult =
+      overheatLevel >= 2
+        ? attacker.pressure < 20
+          ? 0.65
+          : 0.72
+        : overheatLevel === 1
+          ? 0.85
+          : 1;
     const isMixup =
       attacker.currentAttackMixup &&
       staleLevel === 0 &&
@@ -1604,7 +1639,7 @@ export class MatchEngine {
       const gainMod =
         traitEval.outcome === 'resist' ? 0.55 : traitEval.outcome === 'weak' ? 1.25 : 1;
       const stalePsiMod = staleLevel >= 2 ? 0.68 : staleLevel === 1 ? 0.85 : 1;
-      const overheatPsiMod = overheatLevel >= 2 ? 0.65 : overheatLevel === 1 ? 0.82 : 1;
+      const overheatPsiMod = overheatLevel >= 2 ? 0.25 : overheatLevel === 1 ? 0.5 : 1;
       this.addPressure(
         attacker,
         Math.round((baseGain + counterBonus) * gainMod * stalePsiMod * overheatPsiMod),

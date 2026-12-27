@@ -107,10 +107,10 @@ const STYLE_META: Record<
 > = {
   turtle: {
     emoji: '🛡️',
-    kidName: 'Shield Trickster',
-    realName: 'Turtle / Block-Bait',
+    kidName: 'Shield Turtle',
+    realName: 'Turtle / Guard Wall',
     color: 'var(--chart-5)',
-    desc: 'Hold Block to stop fast punches, then jump straight into a Dodge whenever they swing a Hook, Sweep, or Hammer!',
+    desc: 'Holds a tough high guard to stop fast punches and punish blocked swings—now vulnerable to guard-cracking Hooks, Sweeps, and Hammers after dropping Block!',
   },
   sniper: {
     emoji: '🎯',
@@ -124,21 +124,21 @@ const STYLE_META: Record<
     kidName: 'Dodge Ninja',
     realName: 'Counter-Puncher',
     color: 'var(--chart-2)',
-    desc: 'Stay patient, time Perfect Dodges, and blast back with undodgeable 3-Hit Piston Flurries!',
+    desc: 'Stay patient, time Perfect Dodges, and blast back with guard-piercing 3-Hit Piston Flurries!',
   },
   rushdown: {
     emoji: '⚡',
     kidName: 'Speed Masher',
     realName: 'Rushdown',
     color: 'var(--chart-3)',
-    desc: 'Throw non-stop fast Jabs, Hooks, and Crosses to overwhelm slower bots before they can react!',
+    desc: 'Throw fast Jabs, Hooks, and Crosses to overwhelm slower bots—just watch out for PSI Venting & Low-PSI slowdown on 3+ nonstop swings!',
   },
   slugger: {
     emoji: '🔨',
     kidName: 'Big Smasher',
     realName: 'Heavy Slugger',
     color: 'var(--chart-4)',
-    desc: 'Swing giant Hammer Slams and Uppercuts for huge hits—high risk against fast dodgers and interrupts!',
+    desc: 'Swing armored Hammer Slams and Uppercuts that power through plain Jabs/Hooks—high risk against dodgers and Cross interrupts!',
   },
 };
 
@@ -181,15 +181,13 @@ const playstylesPayload = ALL_STYLES.map((key) => {
   const h = styleHuman.styles[key];
   const rank = styleRankedComp.indexOf(key) + 1;
   const tag =
-    p.winRate >= 0.72
-      ? 'SUPER TRICK!'
-      : rank === 1
-        ? '#1 STYLE'
-        : p.winRate <= 0.2
-          ? 'HARD MODE!'
-          : rank === 2
-            ? 'TOP CONTENDER'
-            : 'BALANCED';
+    rank === 1
+      ? '#1 STYLE'
+      : p.winRate <= 0.2
+        ? 'HARD MODE!'
+        : rank === 2
+          ? 'TOP CONTENDER'
+          : 'BALANCED';
 
   const bestBots = [...stylePro.botSynergies]
     .sort(

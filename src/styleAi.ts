@@ -87,7 +87,7 @@ export const PRACTICE_STYLE_INFO: Record<PracticeStyleId, PracticeStyleMeta> = {
     emoji: '⚡',
     blurb: 'Nonstop fast Jabs and Hooks trying to rush you down up close.',
     counterTip:
-      'Let them overheat on 4+ nonstop swings, or time Dodge (A) / Block (S) to flip momentum!',
+      'Let them vent PSI and overheat on 3+ nonstop swings, or time Dodge (A) / Parry (S) to flip momentum!',
   },
   sniper: {
     id: 'sniper',
