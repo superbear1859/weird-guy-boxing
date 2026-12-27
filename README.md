@@ -27,7 +27,7 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
   1. **Jab**: Fast high punch that chains combos.
   2. **Body Hook**: Low waist-shot that **bypasses high Block** and **drains opponent Hydraulic Pressure**.
   3. **Piston Cross** *(NEW)*: High-velocity hydraulic jet straight that **interrupts opponent windups** for **1.5× INTERRUPT!** bonus damage and stun.
-  4. **Hydro-Sweep** *(NEW)*: Wide sweeping hydraulic whip that **catches dodging opponents** (**1.35× DODGE CATCH!**), countered by holding Block.
+  4. **Hydro-Sweep** *(NEW)*: Wide sweeping hydraulic whip that **goes right through Blocks** (**1.2× `GUARD SWEEP!`** bonus damage & stun), countered by Dodging.
   5. **Uppercut**: Heavy rising strike that cracks Block and triggers guard-break counters.
   6. **Overhead Hammer Slam**: Two-fisted **armor-piercing** smash that breaks right through bot resistances and crushes Block.
   7. **3-Hit Piston Flurry**: Automatically triggers when you press **Jab** immediately after a **Perfect Dodge**!
@@ -50,7 +50,7 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
 | **Jab / 3-Hit Piston Flurry** | `D` *(or `→` in 1P — Jab right after Perfect Dodge = Flurry!)* | `←` or `J` |
 | **Body Hook (Low • PSI Drain)** | `E` *(or `Z` in 1P)* | `U`, `,`, or `Numpad 1` |
 | **Piston Cross (Interrupt)** | `R` *(or `C` in 1P)* | `P`, `/`, or `Numpad 3` |
-| **Hydro-Sweep (Catch Dodge)** | `F` *(or `V` in 1P)* | `;`, `N`, or `Numpad 0` |
+| **Hydro-Sweep (Bypass Block)** | `F` *(or `V` in 1P)* | `;`, `N`, or `Numpad 0` |
 | **Uppercut / Hydro-Super** | `W` *(or `↑` in 1P)* | `↑` or `I` |
 | **Overhead Hammer Slam (Pierce)** | `Q` *(or `X` in 1P)* | `O`, `.`, or `Numpad 2` |
 | **Pause / Resume Match** | `⏸ Pause` button, `Esc`, or `P` *(in 1P)* | `⏸ Pause` button or `Esc` |

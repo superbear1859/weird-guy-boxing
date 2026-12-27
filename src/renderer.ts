@@ -3380,7 +3380,7 @@ function drawHud(
     ctx.fillText(
       isOnline
         ? `ONLINE 2P (${localIdx === 0 ? 'BLUE LEFT' : 'ORANGE RIGHT'}) • R CROSS / F SWEEP`
-        : 'R CROSS=INTERRUPT • F SWEEP=ANTI-DODGE',
+        : 'R CROSS=INTERRUPT • F SWEEP=BYPASS BLOCK',
       806,
       CANVAS_H - 22,
       276,

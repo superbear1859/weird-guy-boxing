@@ -78,8 +78,11 @@ export class PunchOutAI {
     }
 
     if (this.reactionCooldownMs <= 0) {
-      const oppJabOrSweep = opp.action === 'jab_windup' || opp.action === 'sweep_windup';
-      const oppHookingOrCross = opp.action === 'hook_windup' || opp.action === 'cross_windup';
+      const oppJab = opp.action === 'jab_windup';
+      const oppHookCrossOrSweep =
+        opp.action === 'hook_windup' ||
+        opp.action === 'cross_windup' ||
+        opp.action === 'sweep_windup';
       const oppHeavy =
         opp.action === 'uppercut_windup' ||
         opp.action === 'hammer_windup' ||
@@ -118,7 +121,8 @@ export class PunchOutAI {
           return input;
         }
         this.reactionCooldownMs = 360;
-      } else if (oppHookingOrCross && opp.actionTimerMs > 95) {
+      } else if (oppHookCrossOrSweep && opp.actionTimerMs > 95) {
+        // Hooks, Crosses, and guard-bypassing Hydro-Sweeps must be dodged!
         const dodgeChance = opp.currentAttackUndodgeable
           ? 0
           : this.getDodgeChance(me.chassisId, diff, false) * 0.85;
@@ -130,8 +134,7 @@ export class PunchOutAI {
           return input;
         }
         this.reactionCooldownMs = 320;
-      } else if (oppJabOrSweep && opp.actionTimerMs > 70) {
-        // Blocking cleanly stops both Jabs AND Hydro-Sweeps!
+      } else if (oppJab && opp.actionTimerMs > 70) {
         const blockChance = this.getBlockChance(me.chassisId, diff);
         if (Math.random() < blockChance) {
           this.currentStep = { kind: 'block', durationMs: 280 };
@@ -235,24 +238,23 @@ export class PunchOutAI {
     const s = (ms: number) => Math.max(115, Math.round(ms / intensity));
     const p = this.patternIndex++;
 
-    // Catch a dodging player with Hydro-Sweep!
-    if (opp.action === 'dodge' && id !== 'toast-o-tron' && Math.random() < 0.42) {
-      return [
-        { kind: 'sweep', durationMs: 120 },
-        { kind: 'wait', durationMs: s(480) },
-      ];
-    }
-
     if (opp.action === 'block' && id !== 'toast-o-tron' && Math.random() < 0.68) {
       const roll = Math.random();
-      if (roll < 0.5 || opp.pressure >= 65) {
+      if (roll < 0.35 || opp.pressure >= 65) {
         return [
           { kind: 'wait', durationMs: s(200) },
           { kind: 'hook', durationMs: 120 },
           { kind: 'wait', durationMs: s(460) },
         ];
       }
-      if (roll < 0.8) {
+      if (roll < 0.62) {
+        return [
+          { kind: 'wait', durationMs: s(190) },
+          { kind: 'sweep', durationMs: 120 },
+          { kind: 'wait', durationMs: s(470) },
+        ];
+      }
+      if (roll < 0.82) {
         return [
           { kind: 'wait', durationMs: s(230) },
           { kind: 'uppercut', durationMs: 120 },

@@ -347,7 +347,7 @@ function evaluateBotTrait(
       if (kind === 'hammer') {
         return { multiplier: 1.25, outcome: 'weak', callout: 'ARMOR PIERCE!', pierced: true };
       }
-      if (!isCounter && kind !== 'super' && !(kind === 'hook' && wasGuarding)) {
+      if (!isCounter && kind !== 'super' && !((kind === 'hook' || kind === 'sweep') && wasGuarding)) {
         return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
       }
       if (isCounter) {
@@ -1029,13 +1029,10 @@ export class MatchEngine {
                   ? 280
                   : 255;
 
-    // 1. Check DODGE! (Hydro-Sweep AND post-Perfect-Dodge attacks CANNOT be dodged!)
-    let caughtDodge = false;
+    // 1. Check DODGE! (Post-Perfect-Dodge attacks CANNOT be dodged!)
     let undodgeableStrike = false;
     if (defender.action === 'dodge') {
-      if (kind === 'sweep') {
-        caughtDodge = true;
-      } else if (attacker.currentAttackUndodgeable) {
+      if (attacker.currentAttackUndodgeable) {
         undodgeableStrike = true;
       } else {
         defBout.dodges += 1;
@@ -1045,11 +1042,13 @@ export class MatchEngine {
             ? 700
             : kind === 'uppercut' || kind === 'super'
               ? 640
-              : kind === 'hook'
-                ? 520
-                : kind === 'cross'
-                  ? 480
-                  : 420;
+              : kind === 'sweep'
+                ? 560
+                : kind === 'hook'
+                  ? 520
+                  : kind === 'cross'
+                    ? 480
+                    : 420;
 
         if (isPerfect) {
           defender.perfectDodgeTimerMs = 640;
@@ -1060,9 +1059,11 @@ export class MatchEngine {
               ? 38
               : kind === 'uppercut' || kind === 'super'
                 ? 34
-                : kind === 'hook' || kind === 'cross'
-                  ? 26
-                  : 22;
+                : kind === 'sweep'
+                  ? 28
+                  : kind === 'hook' || kind === 'cross'
+                    ? 26
+                    : 22;
           this.addPressure(defender, dodgePsi);
           s.perfectDodges[defender.side] += 1;
           defBout.perfectDodges += 1;
@@ -1093,12 +1094,12 @@ export class MatchEngine {
     // 2. Check BLOCK!
     let bypassedBlock = false;
     if (defender.action === 'block') {
-      if (kind === 'hook') {
-        // Low Body Hook BYPASSES high Block completely!
+      if (kind === 'hook' || kind === 'sweep') {
+        // Low Body Hook and wide Hydro-Sweep GO RIGHT THROUGH high Block!
         bypassedBlock = true;
-      } else if (kind === 'jab' || kind === 'flurry' || kind === 'cross' || kind === 'sweep') {
+      } else if (kind === 'jab' || kind === 'flurry' || kind === 'cross') {
         defBout.blocks += 1;
-        const chipScale = kind === 'cross' ? 1.4 : kind === 'sweep' ? 1.15 : 1;
+        const chipScale = kind === 'cross' ? 1.4 : 1;
         const chip =
           defStats.guardMitigation === 0
             ? 0
@@ -1110,7 +1111,7 @@ export class MatchEngine {
           defender.resistFlashMs = 200;
           defBout.resistedHits += 1;
         }
-        this.addPressure(defender, kind === 'flurry' ? 3 : kind === 'sweep' ? 8 : 6);
+        this.addPressure(defender, kind === 'flurry' ? 3 : 6);
         this.addPressure(attacker, chip === 0 ? 2 : 4);
         s.hitStopMs = kind === 'flurry' ? 24 : 36;
         s.shakeMs = 65;
@@ -1133,15 +1134,7 @@ export class MatchEngine {
           sound.playBlockClank();
           this.spawnBurst(impactX, impactY, '#FDE047', 8, 'spark');
           if (kind !== 'flurry' || flurryHitIndex === 1) {
-            this.spawnCallout(
-              kind === 'sweep' ? 'SWEEP BLOCKED!' : 'CLANK!',
-              undefined,
-              impactX,
-              235,
-              '#CBD5E1',
-              '#1E293B',
-              0.85,
-            );
+            this.spawnCallout('CLANK!', undefined, impactX, 235, '#CBD5E1', '#1E293B', 0.85);
           }
         }
         return;
@@ -1210,7 +1203,7 @@ export class MatchEngine {
       }
     }
 
-    // 3. Clean Hit! Check Interrupt (Piston Cross), Dodge-Catch (Hydro-Sweep), Undodgeable Lock-On, Counter, & Bot Trait!
+    // 3. Clean Hit! Check Interrupt (Piston Cross), Undodgeable Lock-On, Counter, & Bot Trait!
     const defenderInWindup =
       defender.action === 'jab_windup' ||
       defender.action === 'hook_windup' ||
@@ -1223,7 +1216,6 @@ export class MatchEngine {
 
     const isCounter =
       interrupted ||
-      caughtDodge ||
       undodgeableStrike ||
       kind === 'flurry' ||
       attacker.perfectDodgeTimerMs > 0 ||
@@ -1252,7 +1244,7 @@ export class MatchEngine {
     } else if (kind === 'cross') {
       baseDmg = atkStats.jabDamage * 1.5;
     } else if (kind === 'sweep') {
-      baseDmg = atkStats.jabDamage * 1.45;
+      baseDmg = atkStats.jabDamage * 1.45 * (bypassedBlock ? 1.2 : 1);
     } else if (kind === 'flurry') {
       const stepMult = flurryHitIndex === 1 ? 0.72 : flurryHitIndex === 2 ? 0.82 : 1.15;
       baseDmg = atkStats.jabDamage * stepMult;
@@ -1262,8 +1254,6 @@ export class MatchEngine {
 
     if (interrupted) {
       baseDmg *= 1.5;
-    } else if (caughtDodge) {
-      baseDmg *= 1.35;
     } else if (isCounter) {
       baseDmg *= 1.45;
     }
@@ -1369,7 +1359,7 @@ export class MatchEngine {
                 ? '#94A3B8'
                 : '#FEF08A',
       kind === 'jab' ? 8 : kind === 'hammer' ? 20 : 14,
-      interrupted || caughtDodge || (kind === 'flurry' && flurryHitIndex === 3)
+      interrupted || bypassedBlock || (kind === 'flurry' && flurryHitIndex === 3)
         ? 'star'
         : 'spark',
     );
@@ -1450,14 +1440,16 @@ export class MatchEngine {
         ? 145
         : interrupted
           ? 340
-          : caughtDodge || undodgeableStrike
+          : undodgeableStrike
             ? 330
             : kind === 'hammer'
               ? 400
               : kind === 'uppercut'
                 ? 350
                 : kind === 'sweep'
-                  ? 255
+                  ? bypassedBlock
+                    ? 310
+                    : 255
                   : kind === 'cross'
                     ? 240
                     : kind === 'hook'
@@ -1478,7 +1470,7 @@ export class MatchEngine {
     defender.headSpringVel =
       kind === 'hammer'
         ? 0.014
-        : kind === 'uppercut' || interrupted || caughtDodge || undodgeableStrike
+        : kind === 'uppercut' || interrupted || undodgeableStrike || (kind === 'sweep' && bypassedBlock)
           ? 0.011
           : kind === 'flurry' && flurryHitIndex === 3
             ? 0.011
@@ -1558,28 +1550,28 @@ export class MatchEngine {
         interrupted || traitEval.outcome === 'weak' ? 1.18 : 1.04,
       );
     } else if (kind === 'sweep') {
-      sound.playSweepHit(caughtDodge);
-      s.hitStopMs = caughtDodge || traitEval.outcome === 'weak' ? 105 : 65;
-      s.shakeMs = caughtDodge || traitEval.outcome === 'weak' ? 195 : 125;
-      s.shakeIntensity = caughtDodge || traitEval.outcome === 'weak' ? 9.5 : 6.5;
-      const title = caughtDodge
-        ? 'DODGE CATCH!'
+      sound.playSweepHit(bypassedBlock);
+      s.hitStopMs = bypassedBlock || traitEval.outcome === 'weak' ? 105 : 65;
+      s.shakeMs = bypassedBlock || traitEval.outcome === 'weak' ? 195 : 125;
+      s.shakeIntensity = bypassedBlock || traitEval.outcome === 'weak' ? 9.5 : 6.5;
+      const title = bypassedBlock
+        ? 'GUARD SWEEP!'
         : traitEval.outcome === 'weak' && traitEval.callout
           ? traitEval.callout
           : isCounter
             ? 'COUNTER SWEEP!'
             : 'HYDRO-SWEEP!';
       const subParts = [`-${finalDmg} HP`];
-      if (caughtDodge) subParts.push('ANTI-DODGE!');
+      if (bypassedBlock) subParts.push('BLOCK BYPASSED!');
       if (traitEval.outcome === 'weak') subParts.push('WEAKNESS!');
       this.spawnCallout(
         title,
         subParts.join(' • '),
         impactX,
         215,
-        caughtDodge || traitEval.outcome === 'weak' ? '#F9A8D4' : '#FBCFE8',
+        bypassedBlock || traitEval.outcome === 'weak' ? '#F9A8D4' : '#FBCFE8',
         '#831843',
-        caughtDodge || traitEval.outcome === 'weak' ? 1.18 : 1.04,
+        bypassedBlock || traitEval.outcome === 'weak' ? 1.18 : 1.04,
       );
     } else if (kind === 'hammer') {
       sound.playHammerHit(Boolean(traitEval.pierced));
