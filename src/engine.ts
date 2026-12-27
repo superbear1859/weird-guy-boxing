@@ -1,6 +1,6 @@
 import { PunchOutAI } from './ai';
 import { sound } from './audio';
-import { BOT_ROSTER, CORNER_PALETTES } from './roster';
+import { BOT_ROSTER, getCornerPalettes } from './roster';
 import type { AiController } from './styleAi';
 import type {
   ArenaId,
@@ -911,7 +911,8 @@ export class MatchEngine {
     f.consecutiveHitsTaken = 0;
     f.fluidPulse = 1;
     sound.playHydraulicHiss('light');
-    this.spawnPuff(f.side === 0 ? 335 : 625, 360, CORNER_PALETTES[f.side].fluidGlow);
+    const palettes = getCornerPalettes(this.state.mode);
+    this.spawnPuff(f.side === 0 ? 335 : 625, 360, palettes[f.side].fluidGlow);
   }
 
   private startJab(f: FighterState): void {
@@ -1616,9 +1617,10 @@ export class MatchEngine {
       this.addPressure(defender, kind === 'flurry' ? 4 : 7);
     }
 
-    // Visual impact & head-specific bonus particles (strict Left=Blue, Right=Orange corner fluid!)
-    const fluidColor = CORNER_PALETTES[attacker.side].fluid;
-    const defFluidColor = CORNER_PALETTES[defender.side].fluid;
+    // Visual impact & head-specific bonus particles (Green/Purple in Practice; Blue/Orange elsewhere!)
+    const palettes = getCornerPalettes(s.mode);
+    const fluidColor = palettes[attacker.side].fluid;
+    const defFluidColor = palettes[defender.side].fluid;
     this.spawnBurst(
       impactX,
       impactY,
@@ -2083,7 +2085,8 @@ export class MatchEngine {
 
     const popX = defender.side === 0 ? 355 : 605;
     this.spawnBurst(popX, 210, '#FDE047', 24, 'star');
-    this.spawnBurst(popX, 225, CORNER_PALETTES[defender.side].fluid, 18, 'droplet');
+    const palettes = getCornerPalettes(s.mode);
+    this.spawnBurst(popX, 225, palettes[defender.side].fluid, 18, 'droplet');
     if (defender.headId === 'toast-o-tron') {
       this.spawnToastSlices(popX, 200, 2);
     } else if (defender.headId === 'sponge-slinger') {

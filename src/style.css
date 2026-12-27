@@ -642,6 +642,18 @@ body.in-fight-lock {
   box-shadow: inset 0 0 0 1.5px rgba(242, 106, 27, 0.25);
 }
 
+.picker-box.green-corner,
+.corner-card.green-corner {
+  border-color: #16a34a;
+  box-shadow: inset 0 0 0 1.5px rgba(22, 163, 74, 0.28);
+}
+
+.picker-box.purple-corner,
+.corner-card.purple-corner {
+  border-color: #7c3aed;
+  box-shadow: inset 0 0 0 1.5px rgba(124, 58, 237, 0.28);
+}
+
 .corner-pill {
   font-family: 'Chakra Petch', sans-serif;
   font-weight: 700;
@@ -660,6 +672,14 @@ body.in-fight-lock {
 
 .corner-pill.orange-corner {
   background: var(--orange);
+}
+
+.corner-pill.green-corner {
+  background: #16a34a;
+}
+
+.corner-pill.purple-corner {
+  background: #7c3aed;
 }
 
 .picker-top {
@@ -3017,6 +3037,74 @@ body.in-fight-lock {
 
 .practice-smash-panel .smash-wing-desc {
   display: none;
+}
+
+.practice-smash-panel .smash-wing-card.blue-corner,
+.practice-smash-panel .smash-preview-box.blue-corner {
+  border-color: #16a34a;
+  box-shadow: inset 0 0 0 1.5px rgba(22, 163, 74, 0.28);
+}
+
+.practice-smash-panel .smash-wing-card.orange-corner,
+.practice-smash-panel .smash-preview-box.orange-corner {
+  border-color: #7c3aed;
+  box-shadow: inset 0 0 0 1.5px rgba(124, 58, 237, 0.28);
+}
+
+.practice-smash-panel .smash-wing-card.local-cursor-focus.blue-corner {
+  box-shadow: 0 0 0 2.5px rgba(22, 163, 74, 0.35), inset 0 0 0 1.5px rgba(22, 163, 74, 0.3);
+}
+
+.practice-smash-panel .smash-wing-card.local-cursor-focus.orange-corner {
+  box-shadow: 0 0 0 2.5px rgba(124, 58, 237, 0.35), inset 0 0 0 1.5px rgba(124, 58, 237, 0.3);
+}
+
+.practice-smash-panel .corner-pill.blue-corner,
+.practice-smash-panel .smash-cursor-btn.active-p1,
+.practice-smash-panel .smash-token.blue {
+  background: #16a34a;
+}
+
+.practice-smash-panel .corner-pill.orange-corner,
+.practice-smash-panel .smash-cursor-btn.active-p2,
+.practice-smash-panel .smash-token.orange {
+  background: #7c3aed;
+}
+
+.practice-smash-panel .smash-portrait-tile.pick-blue {
+  border-color: #16a34a;
+  background: #f0fdf4;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.35);
+}
+
+.practice-smash-panel .smash-portrait-tile.pick-orange {
+  border-color: #7c3aed;
+  background: #faf5ff;
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.35);
+}
+
+.practice-smash-panel .smash-portrait-tile.pick-mirror {
+  border-color: #0d9488;
+  background: linear-gradient(135deg, #dcfce7 0%, #dcfce7 50%, #f3e8ff 50%, #f3e8ff 100%);
+  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.38);
+}
+
+.practice-smash-panel .smash-mobile-tab.blue[aria-selected='true'],
+.practice-smash-panel .smash-mobile-tab.blue[aria-selected='true']::after {
+  border-color: #16a34a;
+}
+
+.practice-smash-panel .smash-mobile-tab.orange[aria-selected='true'],
+.practice-smash-panel .smash-mobile-tab.orange[aria-selected='true']::after {
+  border-color: #7c3aed;
+}
+
+.practice-smash-panel .smash-tab-corner.blue {
+  color: #16a34a;
+}
+
+.practice-smash-panel .smash-tab-corner.orange {
+  color: #7c3aed;
 }
 
 .practice-config-bar {

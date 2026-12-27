@@ -1,5 +1,5 @@
-import { ARENAS, BOT_ROSTER, CORNER_PALETTES } from './roster';
-import type { ArenaId, BotId, FighterState, MatchState } from './types';
+import { ARENAS, BOT_ROSTER, CORNER_PALETTES, getCornerPalettes } from './roster';
+import type { ArenaId, BotId, BotPalette, FighterState, MatchState } from './types';
 
 export const CANVAS_W = 960;
 export const CANVAS_H = 540;
@@ -114,22 +114,24 @@ export function renderMatch(
     ctx.translate(camX, 0);
   }
 
+  const palettes = getCornerPalettes(viewState.mode);
+
   drawArenaBackdrop(ctx, viewState, timeMs);
-  drawRingBack(ctx, viewState.arenaId);
-  drawFlipScoreboard(ctx, viewState, timeMs);
+  drawRingBack(ctx, viewState.arenaId, palettes);
+  drawFlipScoreboard(ctx, viewState, timeMs, palettes);
 
   const f0 = viewState.fighters[0];
   const f1 = viewState.fighters[1];
   const p0Attacking = f0.action.endsWith('_active') || f0.action.endsWith('_windup');
   if (p0Attacking) {
-    drawFighterOnRing(ctx, f1, timeMs);
-    drawFighterOnRing(ctx, f0, timeMs);
+    drawFighterOnRing(ctx, f1, timeMs, palettes[1]);
+    drawFighterOnRing(ctx, f0, timeMs, palettes[0]);
   } else {
-    drawFighterOnRing(ctx, f0, timeMs);
-    drawFighterOnRing(ctx, f1, timeMs);
+    drawFighterOnRing(ctx, f0, timeMs, palettes[0]);
+    drawFighterOnRing(ctx, f1, timeMs, palettes[1]);
   }
 
-  drawRingFrontRopes(ctx, viewState.arenaId);
+  drawRingFrontRopes(ctx, viewState.arenaId, palettes);
 
   if (
     viewState.mode === 'online' &&
@@ -179,8 +181,9 @@ function drawArenaBackdrop(
   }
 
   // Handheld hydraulic control blocks at far left & far right with curved clear vinyl hoses!
-  drawHydraulicController(ctx, 0, state.fighters[0], timeMs);
-  drawHydraulicController(ctx, 1, state.fighters[1], timeMs);
+  const palettes = getCornerPalettes(state.mode);
+  drawHydraulicController(ctx, 0, state.fighters[0], timeMs, palettes[0]);
+  drawHydraulicController(ctx, 1, state.fighters[1], timeMs, palettes[1]);
 }
 
 function drawGarageWorkbenchBackdrop(ctx: CanvasRenderingContext2D, timeMs: number): void {
@@ -574,8 +577,8 @@ function drawHydraulicController(
   side: 0 | 1,
   fighter: FighterState,
   timeMs: number,
+  pal: BotPalette = CORNER_PALETTES[side],
 ): void {
-  const pal = CORNER_PALETTES[side];
   const isLeft = side === 0;
   const cx = isLeft ? 78 : CANVAS_W - 78;
   const cy = 415;
@@ -711,7 +714,11 @@ function drawClearHydraulicTube(
   ctx.restore();
 }
 
-function drawRingBack(ctx: CanvasRenderingContext2D, arenaId: ArenaId): void {
+function drawRingBack(
+  ctx: CanvasRenderingContext2D,
+  arenaId: ArenaId,
+  palettes: [BotPalette, BotPalette] = CORNER_PALETTES,
+): void {
   ctx.save();
 
   ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
@@ -750,9 +757,9 @@ function drawRingBack(ctx: CanvasRenderingContext2D, arenaId: ArenaId): void {
   ctx.ellipse(480, 396, 78, 12, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Strictly Left = Blue corner post, Right = Orange corner post across all arenas!
-  const postLeft = CORNER_PALETTES[0].primary;
-  const postRight = CORNER_PALETTES[1].primary;
+  // Mode-matched corner posts (Green/Purple in Practice; Blue/Orange elsewhere!)
+  const postLeft = palettes[0].primary;
+  const postRight = palettes[1].primary;
   for (const p of [
     { x: 242, col: postLeft },
     { x: 718, col: postRight },
@@ -790,10 +797,14 @@ function drawRingBack(ctx: CanvasRenderingContext2D, arenaId: ArenaId): void {
   ctx.restore();
 }
 
-function drawRingFrontRopes(ctx: CanvasRenderingContext2D, arenaId: ArenaId): void {
+function drawRingFrontRopes(
+  ctx: CanvasRenderingContext2D,
+  arenaId: ArenaId,
+  palettes: [BotPalette, BotPalette] = CORNER_PALETTES,
+): void {
   ctx.save();
-  const postLeft = CORNER_PALETTES[0].primary;
-  const postRight = CORNER_PALETTES[1].primary;
+  const postLeft = palettes[0].primary;
+  const postRight = palettes[1].primary;
   for (const p of [
     { x: 208, col: postLeft },
     { x: 752, col: postRight },
@@ -827,6 +838,7 @@ function drawFlipScoreboard(
   ctx: CanvasRenderingContext2D,
   state: MatchState,
   timeMs: number,
+  palettes: [BotPalette, BotPalette] = CORNER_PALETTES,
 ): void {
   const cx = 480;
   const topY = 98;
@@ -862,13 +874,13 @@ function drawFlipScoreboard(
     {
       x: cx - 88,
       score: state.fighters[0].headPopsScored,
-      color: CORNER_PALETTES[0].primary,
+      color: palettes[0].primary,
       flipMs: state.scoreboardFlipTimerMs[0],
     },
     {
       x: cx + 38,
       score: state.fighters[1].headPopsScored,
-      color: CORNER_PALETTES[1].primary,
+      color: palettes[1].primary,
       flipMs: state.scoreboardFlipTimerMs[1],
     },
   ];
@@ -942,6 +954,7 @@ function drawFighterOnRing(
   ctx: CanvasRenderingContext2D,
   f: FighterState,
   timeMs: number,
+  pal: BotPalette = CORNER_PALETTES[f.side],
 ): void {
   const baseX = f.side === 0 ? 355 : 605;
   const baseY = 398;
@@ -955,7 +968,7 @@ function drawFighterOnRing(
   ctx.ellipse(f.waistLean * 14 * facing, 2, 54, 11, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  drawHydraulicBot(ctx, f, facing, timeMs, 1);
+  drawHydraulicBot(ctx, f, facing, timeMs, 1, pal);
 
   // Shimmering resistance shield ring when a bot resists an attack!
   if (f.resistFlashMs > 0) {
@@ -1092,6 +1105,7 @@ export function drawBotPreview(
   timeMs: number,
   facing: 1 | -1 = 1,
   scale = 0.96,
+  paletteOverride?: BotPalette,
 ): void {
   const dummy: FighterState = {
     side: facing === 1 ? 0 : 1,
@@ -1147,7 +1161,7 @@ export function drawBotPreview(
     bobPhase: timeMs * 0.0055,
     gagTimerMs: 0,
   };
-  drawHydraulicBot(ctx, dummy, facing, timeMs, scale);
+  drawHydraulicBot(ctx, dummy, facing, timeMs, scale, paletteOverride ?? CORNER_PALETTES[dummy.side]);
 }
 
 const PORTRAIT_DUMMY_BASE: Omit<FighterState, 'chassisId' | 'headId'> = {
@@ -1230,9 +1244,8 @@ function drawHydraulicBot(
   facing: 1 | -1,
   timeMs: number,
   scale: number,
+  pal: BotPalette = CORNER_PALETTES[f.side],
 ): void {
-  // Strictly Left = Blue (side 0), Right = Orange (side 1)!
-  const pal = CORNER_PALETTES[f.side];
   const bob = Math.sin(f.bobPhase) * (f.chassisId === 'kangaroo-bot' ? 5.5 : 2.8);
   const superAura = f.pressure >= 100 || f.action === 'super_windup' || f.action === 'super_active';
   const flurryAura = f.action === 'flurry_windup' || f.action === 'flurry_active';
@@ -1343,8 +1356,8 @@ function drawHydraulicBot(
     7.5,
   );
 
-  drawArm(ctx, f, 'uppercut', timeMs, superAura);
-  drawTorsoChassis(ctx, f, timeMs);
+  drawArm(ctx, f, 'uppercut', timeMs, superAura, pal);
+  drawTorsoChassis(ctx, f, timeMs, pal);
 
   // Spring-hinge neck + interchangeable head
   ctx.save();
@@ -1362,10 +1375,10 @@ function drawHydraulicBot(
   ctx.lineTo(6, -6);
   ctx.stroke();
 
-  drawInterchangeableHead(ctx, f.headId, f, timeMs);
+  drawInterchangeableHead(ctx, f.headId, f, timeMs, pal);
   ctx.restore();
 
-  drawArm(ctx, f, 'jab', timeMs, superAura);
+  drawArm(ctx, f, 'jab', timeMs, superAura, pal);
 
   if (f.hurtFlashMs > 0) {
     ctx.save();
@@ -1384,8 +1397,8 @@ function drawTorsoChassis(
   ctx: CanvasRenderingContext2D,
   f: FighterState,
   timeMs: number,
+  pal: BotPalette = CORNER_PALETTES[f.side],
 ): void {
-  const pal = CORNER_PALETTES[f.side];
 
   ctx.fillStyle = pal.frame;
   ctx.strokeStyle = INK;
@@ -1677,8 +1690,8 @@ function drawArm(
   armKind: 'jab' | 'uppercut',
   timeMs: number,
   superAura: boolean,
+  pal: BotPalette = CORNER_PALETTES[f.side],
 ): void {
-  const pal = CORNER_PALETTES[f.side];
   const isJab = armKind === 'jab';
 
   const shX = isJab ? -4 : 16;
@@ -3831,16 +3844,41 @@ function drawHud(
 ): void {
   const isVersus = state.mode === 'versus';
   const isOnline = state.mode === 'online';
+  const isPractice = state.mode === 'practice';
+  const palettes = getCornerPalettes(state.mode);
   const localFighter = state.fighters[0];
   const p1FlurryReady = localFighter.perfectDodgeTimerMs > 0;
   const p1SuperReady = localFighter.pressure >= 100;
 
-  const leftBadge = isOnline ? '★ YOU • BLUE' : isVersus ? 'P1 • BLUE' : 'YOU • BLUE';
-  const rightBadge = isOnline ? 'OPP • ORANGE' : isVersus ? 'P2 • ORANGE' : 'CPU • ORANGE';
+  const leftBadge = isPractice
+    ? '★ YOU • GREEN'
+    : isOnline
+      ? '★ YOU • BLUE'
+      : isVersus
+        ? 'P1 • BLUE'
+        : 'YOU • BLUE';
+  const rightBadge = isPractice
+    ? 'CPU • PURPLE'
+    : isOnline
+      ? 'OPP • ORANGE'
+      : isVersus
+        ? 'P2 • ORANGE'
+        : 'CPU • ORANGE';
 
   if (portraitMode) {
     const panelW = 286;
-    drawFighterHudPanel(ctx, state.fighters[0], 10, 8, false, timeMs, panelW, leftBadge, isOnline);
+    drawFighterHudPanel(
+      ctx,
+      state.fighters[0],
+      10,
+      8,
+      false,
+      timeMs,
+      panelW,
+      leftBadge,
+      isOnline,
+      palettes[0],
+    );
     drawFighterHudPanel(
       ctx,
       state.fighters[1],
@@ -3851,9 +3889,10 @@ function drawHud(
       panelW,
       rightBadge,
       false,
+      palettes[1],
     );
 
-    const localCornerPalette = CORNER_PALETTES[0];
+    const localCornerPalette = palettes[0];
     const barW = PORTRAIT_W - 24;
     const barX = 12;
     const barY = PORTRAIT_H - 32;
@@ -3898,7 +3937,18 @@ function drawHud(
     return;
   }
 
-  drawFighterHudPanel(ctx, state.fighters[0], 18, 12, false, timeMs, 338, leftBadge, isOnline);
+  drawFighterHudPanel(
+    ctx,
+    state.fighters[0],
+    18,
+    12,
+    false,
+    timeMs,
+    338,
+    leftBadge,
+    isOnline,
+    palettes[0],
+  );
   drawFighterHudPanel(
     ctx,
     state.fighters[1],
@@ -3909,6 +3959,7 @@ function drawHud(
     338,
     rightBadge,
     false,
+    palettes[1],
   );
 
   const p2FlurryReady = state.fighters[1].perfectDodgeTimerMs > 0;
@@ -3919,7 +3970,7 @@ function drawHud(
   const p1BoxX = isVersus ? 8 : 10;
   const p1BoxW = isVersus ? 468 : 644;
   const p1StepW = isVersus ? 53 : 75;
-  const localCornerPalette = CORNER_PALETTES[0];
+  const localCornerPalette = palettes[0];
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.strokeStyle = localCornerPalette.primary;
@@ -3931,7 +3982,7 @@ function drawHud(
     ctx,
     p1BoxX + 7,
     CANVAS_H - 22,
-    isVersus ? 'P1' : isOnline ? 'YOU' : 'BLUE',
+    isVersus ? 'P1' : isOnline || isPractice ? 'YOU' : 'BLUE',
     localCornerPalette.primaryLight,
     [
       { key: 'A', label: isVersus ? 'DDG' : 'DODGE', active: Boolean(localKeys?.dodge) },
@@ -4112,12 +4163,12 @@ function drawFighterHudPanel(
   panelW = 338,
   badgeLabel?: string,
   highlightYou = false,
+  pal: BotPalette = CORNER_PALETTES[f.side],
 ): void {
   const w = panelW;
   const h = 82;
   const chassis = BOT_ROSTER[f.chassisId];
   const head = BOT_ROSTER[f.headId];
-  const pal = CORNER_PALETTES[f.side];
 
   ctx.save();
 

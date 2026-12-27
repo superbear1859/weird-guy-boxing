@@ -1,4 +1,12 @@
-import type { ArenaId, ArenaTheme, BotId, BotPalette, BotProfile, CircuitBout } from './types';
+import type {
+  ArenaId,
+  ArenaTheme,
+  BotId,
+  BotPalette,
+  BotProfile,
+  CircuitBout,
+  GameMode,
+} from './types';
 
 export const CORNER_PALETTES: [BotPalette, BotPalette] = [
   {
@@ -28,6 +36,40 @@ export const CORNER_PALETTES: [BotPalette, BotPalette] = [
     eye: '#FEF08A',
   },
 ];
+
+// Practice / Sparring palettes: neither Blue nor Orange! Left (YOU) = Emerald Green, Right (CPU) = Royal Purple.
+export const PRACTICE_PALETTES: [BotPalette, BotPalette] = [
+  {
+    primary: '#16A34A',
+    primaryDark: '#15803D',
+    primaryLight: '#4ADE80',
+    accent: '#FACC15',
+    frame: '#F1F5F9',
+    frameShade: '#CBD5E1',
+    fluid: '#34D399',
+    fluidGlow: '#6EE7B7',
+    glove: '#15803D',
+    gloveHighlight: '#86EFAC',
+    eye: '#A7F3D0',
+  },
+  {
+    primary: '#7C3AED',
+    primaryDark: '#5B21B6',
+    primaryLight: '#A78BFA',
+    accent: '#FACC15',
+    frame: '#F8FAFC',
+    frameShade: '#CBD5E1',
+    fluid: '#C084FC',
+    fluidGlow: '#E9D5FF',
+    glove: '#6D28D9',
+    gloveHighlight: '#DDD6FE',
+    eye: '#FDE047',
+  },
+];
+
+export function getCornerPalettes(mode: GameMode): [BotPalette, BotPalette] {
+  return mode === 'practice' ? PRACTICE_PALETTES : CORNER_PALETTES;
+}
 
 export const ARENAS: Record<ArenaId, ArenaTheme> = {
   workbench: {

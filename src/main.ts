@@ -22,8 +22,8 @@ import {
   ALL_BOT_IDS,
   ARENAS,
   BOT_ROSTER,
-  CORNER_PALETTES,
   getCircuitBouts,
+  getCornerPalettes,
 } from './roster';
 import {
   loadStats,
@@ -47,6 +47,7 @@ import {
 import type {
   ArenaId,
   BotId,
+  BotPalette,
   CircuitProgress,
   FighterInput,
   GameMode,
@@ -156,6 +157,7 @@ class WeirdGuyBoxingApp {
     chassis: BotId;
     head: BotId;
     facing: 1 | -1;
+    palette?: BotPalette;
   }> = [];
 
   private p1Queued = {
@@ -1701,6 +1703,9 @@ class WeirdGuyBoxingApp {
     const pauseShortcut =
       this.mode === 'arcade' || this.mode === 'practice' ? 'Esc / P / Space' : 'Esc / Space';
     const isPractice = this.mode === 'practice';
+    const palettes = getCornerPalettes(this.mode);
+    const leftCornerWord = isPractice ? 'GREEN' : 'BLUE';
+    const rightCornerWord = isPractice ? 'PURPLE' : 'ORANGE';
 
     this.overlay.innerHTML = `
       <div class="panel modal-panel" style="width:min(520px,95%);">
@@ -1710,11 +1715,11 @@ class WeirdGuyBoxingApp {
         </div>
 
         <div class="score-summary match-over-scores">
-          <span class="score-fighter-name left">BLUE: ${p1.name}</span>
-          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${s.fighters[0].headPopsScored}</span>
+          <span class="score-fighter-name left">${leftCornerWord}: ${p1.name}</span>
+          <span class="score-pill" style="background:${palettes[0].primary};">${s.fighters[0].headPopsScored}</span>
           <span class="score-dash">–</span>
-          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${s.fighters[1].headPopsScored}</span>
-          <span class="score-fighter-name right">ORANGE: ${p2.name}</span>
+          <span class="score-pill" style="background:${palettes[1].primary};">${s.fighters[1].headPopsScored}</span>
+          <span class="score-fighter-name right">${rightCornerWord}: ${p2.name}</span>
         </div>
 
         <div class="tip-box">
@@ -2431,7 +2436,8 @@ class WeirdGuyBoxingApp {
       if (ctx) drawBotPortrait(ctx, rightChassisId);
     }
 
-    // Register animated side-wing fighter previews
+    // Register animated side-wing fighter previews (Green/Purple in Practice; Blue/Orange elsewhere!)
+    const selectPalettes = getCornerPalettes(this.mode);
     const leftPreview = document.getElementById('smash-preview-left') as HTMLCanvasElement | null;
     if (leftPreview) {
       this.previewCanvases.push({
@@ -2439,6 +2445,7 @@ class WeirdGuyBoxingApp {
         chassis: leftChassisId,
         head: leftHeadId,
         facing: 1,
+        palette: selectPalettes[0],
       });
     }
     const rightPreview = document.getElementById('smash-preview-right') as HTMLCanvasElement | null;
@@ -2448,6 +2455,7 @@ class WeirdGuyBoxingApp {
         chassis: rightChassisId,
         head: rightHeadId,
         facing: -1,
+        palette: selectPalettes[1],
       });
     }
 
@@ -3058,14 +3066,21 @@ class WeirdGuyBoxingApp {
           ? `2P VERSUS • ${arena.name.toUpperCase()}`
           : `${arena.tierLabel} • ${arena.name.toUpperCase()}`;
 
-    const p1CornerLabel = isOnline || isPractice ? '★ YOU • LEFT BLUE' : 'LEFT CORNER • BLUE';
+    const p1CornerLabel = isPractice
+      ? '★ YOU • LEFT GREEN'
+      : isOnline
+        ? '★ YOU • LEFT BLUE'
+        : 'LEFT CORNER • BLUE';
     const p2CornerLabel = isPractice
-      ? `CPU (${this.getPracticeShortBadgeText()}) • ORANGE`
+      ? `CPU (${this.getPracticeShortBadgeText()}) • PURPLE`
       : isOnline
         ? isGuest
           ? 'HOST • RIGHT ORANGE'
           : 'FRIEND • RIGHT ORANGE'
         : 'RIGHT CORNER • ORANGE';
+    const leftCornerCls = isPractice ? 'green-corner' : 'blue-corner';
+    const rightCornerCls = isPractice ? 'purple-corner' : 'orange-corner';
+    const introPalettes = getCornerPalettes(this.mode);
 
     this.overlay.innerHTML = `
       <div class="panel intro-panel">
@@ -3075,8 +3090,8 @@ class WeirdGuyBoxingApp {
         </div>
 
         <div class="vs-row">
-          <div class="corner-card blue-corner">
-            <span class="corner-pill blue-corner">${p1CornerLabel}</span>
+          <div class="corner-card ${leftCornerCls}">
+            <span class="corner-pill ${leftCornerCls}">${p1CornerLabel}</span>
             <div class="preview-wrap" style="width:128px;height:122px;">
               <canvas id="intro-canvas-0" class="preview-canvas" width="256" height="244"></canvas>
             </div>
@@ -3089,8 +3104,8 @@ class WeirdGuyBoxingApp {
 
           <div class="vs-badge">VS</div>
 
-          <div class="corner-card orange-corner">
-            <span class="corner-pill orange-corner">${p2CornerLabel}</span>
+          <div class="corner-card ${rightCornerCls}">
+            <span class="corner-pill ${rightCornerCls}">${p2CornerLabel}</span>
             <div class="preview-wrap" style="width:128px;height:122px;">
               <canvas id="intro-canvas-1" class="preview-canvas" width="256" height="244"></canvas>
             </div>
@@ -3116,7 +3131,7 @@ class WeirdGuyBoxingApp {
         }
 
         <div class="cta-row">
-          <button id="btn-ring-bell" class="btn btn-orange">DING! DING! FIGHT! (SPACE)</button>
+          <button id="btn-ring-bell" class="btn ${isPractice ? 'btn-purple' : 'btn-orange'}">DING! DING! FIGHT! (SPACE)</button>
           <button id="btn-intro-switch" class="btn btn-amber">${isPractice ? 'Switch Style / Fighter' : 'Switch Fighter'}</button>
         </div>
       </div>
@@ -3125,8 +3140,20 @@ class WeirdGuyBoxingApp {
     const c0 = document.getElementById('intro-canvas-0') as HTMLCanvasElement;
     const c1 = document.getElementById('intro-canvas-1') as HTMLCanvasElement;
     this.previewCanvases.push(
-      { canvas: c0, chassis: leftFighter.chassisId, head: leftFighter.headId, facing: 1 },
-      { canvas: c1, chassis: rightFighter.chassisId, head: rightFighter.headId, facing: -1 },
+      {
+        canvas: c0,
+        chassis: leftFighter.chassisId,
+        head: leftFighter.headId,
+        facing: 1,
+        palette: introPalettes[0],
+      },
+      {
+        canvas: c1,
+        chassis: rightFighter.chassisId,
+        head: rightFighter.headId,
+        facing: -1,
+        palette: introPalettes[1],
+      },
     );
 
     document.getElementById('btn-ring-bell')!.addEventListener('click', () => {
@@ -3141,6 +3168,7 @@ class WeirdGuyBoxingApp {
     const s = this.engine.state;
     const isOnlineGuest = this.mode === 'online' && this.net.role === 'guest';
     const isPractice = this.mode === 'practice';
+    const palettes = getCornerPalettes(this.mode);
     const leftIdx: 0 | 1 = isOnlineGuest ? 1 : 0;
     const rightIdx: 0 | 1 = isOnlineGuest ? 0 : 1;
     const opp = BOT_ROSTER[s.fighters[rightIdx].chassisId];
@@ -3153,9 +3181,9 @@ class WeirdGuyBoxingApp {
           ${goingSuddenDeath ? '⚡ TIED AFTER 3 ROUNDS! ⚡' : `END OF ROUND ${s.round}`}
         </h2>
         <div class="score-summary">
-          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${s.fighters[leftIdx].headPopsScored}</span>
+          <span class="score-pill" style="background:${palettes[0].primary};">${s.fighters[leftIdx].headPopsScored}</span>
           <span>–</span>
-          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${s.fighters[rightIdx].headPopsScored}</span>
+          <span class="score-pill" style="background:${palettes[1].primary};">${s.fighters[rightIdx].headPopsScored}</span>
         </div>
         <div class="quote-box"><strong>${opp.name}:</strong> "${banter}"</div>
         <div class="tip-box">
@@ -3283,6 +3311,12 @@ class WeirdGuyBoxingApp {
         ? 'ACCEPT REMATCH! ✓'
         : 'REMATCH';
 
+    const matchOverPalettes = getCornerPalettes(this.mode);
+    const leftCornerLabel = isPractice ? '★ YOU (GREEN)' : isOnline ? '★ YOU (BLUE)' : 'P1 (BLUE)';
+    const rightCornerLabel = isPractice
+      ? 'CPU (PURPLE)'
+      : `${isArcade ? 'CPU' : isOnline ? (isGuest ? 'HOST' : 'FRIEND') : 'P2'} (ORANGE)`;
+
     this.overlay.innerHTML = `
       <div class="panel modal-panel match-over-panel">
         <div class="panel-header">
@@ -3291,20 +3325,20 @@ class WeirdGuyBoxingApp {
         </div>
 
         <div class="score-summary match-over-scores">
-          <span class="score-fighter-name left">${isOnline || isPractice ? '★ YOU (BLUE)' : 'P1 (BLUE)'}: ${p1.name}</span>
-          <span class="score-pill" style="background:${CORNER_PALETTES[0].primary};">${leftScore}</span>
+          <span class="score-fighter-name left">${leftCornerLabel}: ${p1.name}</span>
+          <span class="score-pill" style="background:${matchOverPalettes[0].primary};">${leftScore}</span>
           <span class="score-dash">–</span>
-          <span class="score-pill" style="background:${CORNER_PALETTES[1].primary};">${rightScore}</span>
-          <span class="score-fighter-name right">${isArcade || isPractice ? 'CPU' : isOnline ? (isGuest ? 'HOST' : 'FRIEND') : 'P2'} (ORANGE): ${p2.name}</span>
+          <span class="score-pill" style="background:${matchOverPalettes[1].primary};">${rightScore}</span>
+          <span class="score-fighter-name right">${rightCornerLabel}: ${p2.name}</span>
         </div>
 
         <div class="quote-box match-over-quote"><strong>${winner.name}:</strong> "${winner.victoryQuote}"</div>
 
         <div class="bout-stats-card">
           <div class="bout-stats-head">
-            <span class="bout-head-name" style="color:${CORNER_PALETTES[0].primaryDark};">${p1.name}</span>
+            <span class="bout-head-name" style="color:${matchOverPalettes[0].primaryDark};">${p1.name}</span>
             <span class="bout-head-title">OFFICIAL BOUT STATS</span>
-            <span class="bout-head-name right" style="color:${CORNER_PALETTES[1].primaryDark};">${p2.name}</span>
+            <span class="bout-head-name right" style="color:${matchOverPalettes[1].primaryDark};">${p2.name}</span>
           </div>
           ${statRow(
             'Landed / Thrown',
@@ -3622,7 +3656,7 @@ class WeirdGuyBoxingApp {
       pctx.save();
       const s = Math.min(1.04, (item.canvas.height - 26) / 235);
       pctx.translate(item.canvas.width / 2, item.canvas.height - 14);
-      drawBotPreview(pctx, item.chassis, item.head, now, item.facing, s);
+      drawBotPreview(pctx, item.chassis, item.head, now, item.facing, s, item.palette);
       pctx.restore();
     }
 
