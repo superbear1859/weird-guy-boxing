@@ -813,7 +813,13 @@ class WeirdGuyBoxingApp {
         pingEl.className = 'online-pill-ping';
         this.onlinePill.append(metaEl, pingEl);
       }
-      metaEl.textContent = `🌐 ${this.net.roomCode} (${countText} • ${seatTag}) •`;
+      const transportTag =
+        this.net.transport === 'relay'
+          ? ' • ☁️'
+          : this.net.transport === 'hybrid'
+            ? ' • ☁️+P2P'
+            : '';
+      metaEl.textContent = `🌐 ${this.net.roomCode} (${countText} • ${seatTag}${transportTag}) •`;
       pingEl.textContent = pingText;
     } else if (
       this.net.status === 'waiting' ||
@@ -1014,7 +1020,8 @@ class WeirdGuyBoxingApp {
     const room = this.onlineRoom!;
     room.roomCode = this.net.roomCode;
 
-    if (!room.players.some((p) => p.id === peerId)) {
+    const isNewPlayer = !room.players.some((p) => p.id === peerId);
+    if (isNewPlayer) {
       const usedSeats = new Set(room.players.map((p) => p.seat));
       let seat = 2;
       while (usedSeats.has(seat) && seat <= 4) seat += 1;
@@ -1047,7 +1054,9 @@ class WeirdGuyBoxingApp {
     }
     const syncedRoom = this.onlineRoom!;
 
-    sound.playUiConfirm();
+    if (isNewPlayer) {
+      sound.playUiConfirm();
+    }
     this.onlineNotice = '';
 
     // First challenger arrived: transition into Fighter Select!
@@ -1264,7 +1273,7 @@ class WeirdGuyBoxingApp {
       flashAlpha: r3(s.flashAlpha),
       totalElapsedMs: Math.round(s.totalElapsedMs),
       fighters: [compactFighter(s.fighters[0]), compactFighter(s.fighters[1])],
-      particles: s.particles.slice(-32).map((p) => ({
+      particles: s.particles.slice(-24).map((p) => ({
         ...p,
         x: r1(p.x),
         y: r1(p.y),
@@ -2547,12 +2556,12 @@ class WeirdGuyBoxingApp {
 
           <div class="online-card online-card-join">
             <h3>2. Join a Friend</h3>
-            <p>Enter your friend's 4-letter room code (or open their invite link directly):</p>
+            <p>Enter your friend's 4-letter room code (or paste their invite link):</p>
             <input
               id="input-room-code"
               class="room-code-input"
               type="text"
-              maxlength="8"
+              maxlength="120"
               placeholder="CODE"
               value="${this.onlineJoinCode}"
               autocomplete="off"
@@ -2561,13 +2570,21 @@ class WeirdGuyBoxingApp {
             <button id="btn-join-room" class="btn btn-orange" ${isJoining ? 'disabled' : ''}>
               ${isJoining ? `Joining ${this.net.roomCode}...` : 'Join Room →'}
             </button>
+            <button
+              id="btn-join-relay"
+              class="btn btn-sm"
+              ${isJoining ? 'disabled' : ''}
+              title="Skip direct WebRTC and connect immediately through the Cloud Relay (best for school Wi-Fi or 5G)"
+            >
+              ☁️ Join via Cloud Relay (School Wi-Fi / 5G)
+            </button>
           </div>
         </div>
 
         ${
           statusText
             ? `<div class="online-status-bar ${hasErr ? 'err' : ''}">${statusText}</div>`
-            : `<div class="online-status-bar">Active fighters always box from the <strong>Left (Blue)</strong> corner with 1P controls—P3 &amp; P4 watch live and rotate in next!</div>`
+            : `<div class="online-status-bar">Active fighters always box from the <strong>Left (Blue)</strong> corner with 1P controls—auto-switches to Cloud Relay if Wi-Fi/5G blocks direct P2P!</div>`
         }
       </div>
     `;
@@ -2668,6 +2685,13 @@ class WeirdGuyBoxingApp {
       sound.playUiConfirm();
       this.onlineNotice = '';
       this.net.joinRoom(this.onlineJoinCode);
+    });
+
+    document.getElementById('btn-join-relay')?.addEventListener('click', () => {
+      sound.unlock();
+      sound.playUiConfirm();
+      this.onlineNotice = '';
+      this.net.joinRoom(this.onlineJoinCode, true);
     });
   }
 
