@@ -1254,6 +1254,169 @@ body.in-fight-lock {
   color: var(--ink);
 }
 
+/* Playstyle Detector Card (Pause, Round Break & Post-Match) */
+.style-detect-card {
+  background: #ffffff;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  padding: 8px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.style-detect-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.style-detect-kicker {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #475569;
+}
+
+.style-detect-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  color: #ffffff;
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+}
+
+.style-detect-sub {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.style-detect-evidence {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.style-dna-track {
+  display: flex;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1.5px solid var(--ink);
+  background: #e2e8f0;
+}
+
+.style-dna-seg {
+  height: 100%;
+  transition: width 220ms ease;
+}
+
+.style-dna-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.style-dna-legend span.top {
+  color: var(--ink);
+}
+
+.style-detect-versus-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.style-detect-versus-col {
+  background: var(--paper-warm);
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bout-style-row {
+  display: grid;
+  grid-template-columns: 1fr 112px 1fr;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: #ffffff;
+  border: 1.5px solid var(--ink);
+  margin-bottom: 2px;
+}
+
+.bout-style-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bout-style-col.left {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.bout-style-col.right {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.bout-style-proof {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: #475569;
+  line-height: 1.15;
+}
+
+.bout-style-dna-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1.5px dashed #94a3b8;
+}
+
+@media (max-width: 600px) {
+  .style-detect-versus-grid {
+    grid-template-columns: 1fr;
+  }
+  .bout-style-row {
+    grid-template-columns: 1fr 82px 1fr;
+    gap: 4px;
+  }
+  .style-detect-badge {
+    font-size: 0.64rem;
+    padding: 2px 7px;
+  }
+}
+
 .help-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -21,6 +21,16 @@ function createEmptyBoutStats(): FighterBoutStats {
   return {
     punchesThrown: 0,
     punchesLanded: 0,
+    thrownByKind: {
+      jab: 0,
+      hook: 0,
+      cross: 0,
+      sweep: 0,
+      uppercut: 0,
+      hammer: 0,
+      flurry: 0,
+      super: 0,
+    },
     landedByKind: {
       jab: 0,
       hook: 0,
@@ -33,13 +43,16 @@ function createEmptyBoutStats(): FighterBoutStats {
     },
     damageDealt: 0,
     countersLanded: 0,
+    crossInterrupts: 0,
     weaknessHits: 0,
     resistedHits: 0,
     guardBreaks: 0,
     guardBypasses: 0,
     blocks: 0,
+    blockTimeMs: 0,
     dodges: 0,
     perfectDodges: 0,
+    overheatSwings: 0,
     maxCombo: 0,
     psiDrained: 0,
     supersLanded: 0,
@@ -697,6 +710,9 @@ export class MatchEngine {
 
     if (f.action === 'block') {
       f.blockHeldMs += dt;
+      if (this.state.phase === 'fighting') {
+        this.state.boutStats[f.side].blockTimeMs += dt;
+      }
     }
 
     if (this.state.suddenDeath) {
@@ -877,6 +893,7 @@ export class MatchEngine {
   }
 
   private prepareAttackLaunch(f: FighterState, kind: PunchKind): number {
+    this.state.boutStats[f.side].thrownByKind[kind] += 1;
     const isDodgeCounter = f.perfectDodgeTimerMs > 0 || f.whiffDodgeTimerMs > 0;
     this.exitBlock(f);
     f.whiffDodgeTimerMs = 0;
@@ -919,6 +936,7 @@ export class MatchEngine {
             ? 1
             : 0;
       if (f.currentAttackOverheat > 0) {
+        this.state.boutStats[f.side].overheatSwings += 1;
         const rawVentCost = f.currentAttackOverheat >= 2 ? 14 : 8;
         const ventCost = waterCooled ? Math.round(rawVentCost * 0.5) : rawVentCost;
         f.pressure = Math.max(0, f.pressure - ventCost);
@@ -1707,6 +1725,7 @@ export class MatchEngine {
       atkBout.maxCombo = attacker.comboCount;
     }
     if (isCounter) atkBout.countersLanded += 1;
+    if (interrupted) atkBout.crossInterrupts += 1;
     if (traitEval.outcome === 'weak') atkBout.weaknessHits += 1;
     if (traitEval.outcome === 'resist') defBout.resistedHits += 1;
     if (bypassedBlock) atkBout.guardBypasses += 1;
@@ -2397,8 +2416,16 @@ export class MatchEngine {
       perfectDodges: [...s.perfectDodges] as [number, number],
       supersLanded: [...s.supersLanded] as [number, number],
       boutStats: [
-        { ...s.boutStats[0], landedByKind: { ...s.boutStats[0].landedByKind } },
-        { ...s.boutStats[1], landedByKind: { ...s.boutStats[1].landedByKind } },
+        {
+          ...s.boutStats[0],
+          thrownByKind: { ...s.boutStats[0].thrownByKind },
+          landedByKind: { ...s.boutStats[0].landedByKind },
+        },
+        {
+          ...s.boutStats[1],
+          thrownByKind: { ...s.boutStats[1].thrownByKind },
+          landedByKind: { ...s.boutStats[1].landedByKind },
+        },
       ],
     };
     sound.stopMusic();

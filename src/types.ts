@@ -298,16 +298,20 @@ export type MatchPhase =
 export interface FighterBoutStats {
   punchesThrown: number;
   punchesLanded: number;
+  thrownByKind: Record<PunchKind, number>;
   landedByKind: Record<PunchKind, number>;
   damageDealt: number;
   countersLanded: number;
+  crossInterrupts: number;
   weaknessHits: number;
   resistedHits: number;
   guardBreaks: number;
   guardBypasses: number;
   blocks: number;
+  blockTimeMs: number;
   dodges: number;
   perfectDodges: number;
+  overheatSwings: number;
   maxCombo: number;
   psiDrained: number;
   supersLanded: number;

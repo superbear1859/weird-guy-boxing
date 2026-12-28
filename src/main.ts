@@ -43,6 +43,11 @@ import {
   unlockBots,
 } from './storage';
 import {
+  DETECTED_STYLE_META,
+  detectPlaystyle,
+  type DetectedPlaystyle,
+} from './playstyleDetector';
+import {
   createPracticeAi,
   PRACTICE_SKILL_INFO,
   PRACTICE_SKILL_ORDER,
@@ -50,6 +55,7 @@ import {
   PRACTICE_STYLE_ORDER,
   type PracticeSkillId,
   type PracticeStyleId,
+  type StyleKey,
 } from './styleAi';
 import type {
   ArenaId,
@@ -2209,6 +2215,101 @@ class WeirdGuyBoxingApp {
     return style.counterTip || BOT_ROSTER[oppId].cornerTip;
   }
 
+  private renderStyleDnaHtml(det: DetectedPlaystyle, compact = false): string {
+    const order: StyleKey[] = ['counter', 'turtle', 'sniper', 'rushdown', 'slugger'];
+    const segs = order
+      .map((k) => {
+        const pct = det.shares[k];
+        const meta = DETECTED_STYLE_META[k];
+        return `<div class="style-dna-seg" style="width:${pct}%; background:${meta.color};" title="${meta.name}: ${pct}%"></div>`;
+      })
+      .join('');
+    const legend = order
+      .map((k) => {
+        const pct = det.shares[k];
+        const meta = DETECTED_STYLE_META[k];
+        const isTop = det.primary === k;
+        return `<span class="${isTop ? 'top' : ''}">${meta.emoji} ${compact ? meta.shortName : meta.name} ${pct}%</span>`;
+      })
+      .join('');
+    return `
+      <div class="style-dna-track">${segs}</div>
+      <div class="style-dna-legend">${legend}</div>
+    `;
+  }
+
+  private renderStyleBadgeHtml(det: DetectedPlaystyle): string {
+    const secHtml = det.secondaryMeta
+      ? ` <span class="style-detect-sub">+ ${det.secondaryMeta.emoji} ${det.secondaryMeta.shortName}</span>`
+      : '';
+    return `<span class="style-detect-badge" style="background:${det.meta.color};">${det.meta.emoji} ${det.meta.name}</span>${secHtml}`;
+  }
+
+  private renderLiveStyleCardHtml(
+    leftIdx: 0 | 1,
+    rightIdx: 0 | 1,
+    kicker: string,
+  ): { html: string; myDetected: DetectedPlaystyle; oppDetected: DetectedPlaystyle } {
+    const s = this.engine.state;
+    const elapsedMs = Math.max(1000, s.totalElapsedMs);
+    const isPractice = this.mode === 'practice';
+    const isVersus = this.mode === 'versus';
+    const oppDetected = detectPlaystyle(s.boutStats[rightIdx], elapsedMs, {
+      oppBotId: s.fighters[leftIdx].chassisId,
+    });
+    const oppStyleHint =
+      isPractice && this.practiceStyle !== 'default'
+        ? this.practiceStyle
+        : oppDetected.hasEnoughData
+          ? oppDetected.primary
+          : undefined;
+    const myDetected = detectPlaystyle(s.boutStats[leftIdx], elapsedMs, {
+      oppStyle: oppStyleHint,
+      oppBotId: s.fighters[rightIdx].chassisId,
+    });
+
+    if (isVersus) {
+      const p1Name = BOT_ROSTER[s.fighters[leftIdx].chassisId].name;
+      const p2Name = BOT_ROSTER[s.fighters[rightIdx].chassisId].name;
+      return {
+        myDetected,
+        oppDetected,
+        html: `
+          <div class="style-detect-card">
+            <div class="style-detect-kicker">🔎 ${kicker}</div>
+            <div class="style-detect-versus-grid">
+              <div class="style-detect-versus-col">
+                <div class="style-detect-kicker">P1 • ${p1Name}</div>
+                <div>${this.renderStyleBadgeHtml(myDetected)}</div>
+                <div class="bout-style-proof">${myDetected.evidence}</div>
+              </div>
+              <div class="style-detect-versus-col">
+                <div class="style-detect-kicker">P2 • ${p2Name}</div>
+                <div>${this.renderStyleBadgeHtml(oppDetected)}</div>
+                <div class="bout-style-proof">${oppDetected.evidence}</div>
+              </div>
+            </div>
+          </div>
+        `,
+      };
+    }
+
+    return {
+      myDetected,
+      oppDetected,
+      html: `
+        <div class="style-detect-card">
+          <div class="style-detect-head">
+            <span class="style-detect-kicker">🔎 ${kicker}</span>
+            <div>${this.renderStyleBadgeHtml(myDetected)}</div>
+          </div>
+          <div class="style-detect-evidence">${myDetected.evidence}</div>
+          ${myDetected.hasEnoughData ? this.renderStyleDnaHtml(myDetected, true) : ''}
+        </div>
+      `,
+    };
+  }
+
   private renderPauseOverlay(): void {
     const s = this.engine.state;
     const p1 = BOT_ROSTER[s.fighters[0].chassisId];
@@ -2221,6 +2322,7 @@ class WeirdGuyBoxingApp {
     const palettes = getCornerPalettes(this.mode);
     const leftCornerWord = isPractice ? 'GREEN' : 'BLUE';
     const rightCornerWord = isPractice ? 'PURPLE' : 'ORANGE';
+    const styleCard = this.renderLiveStyleCardHtml(0, 1, 'Live Playstyle Detector');
 
     this.overlay.innerHTML = `
       <div class="panel modal-panel" style="width:min(520px,95%);">
@@ -2237,11 +2339,15 @@ class WeirdGuyBoxingApp {
           <span class="score-fighter-name right">${rightCornerWord}: ${p2.name}</span>
         </div>
 
+        ${styleCard.html}
+
         <div class="tip-box">
           ${
-            isPractice
-              ? `<strong>${this.getPracticeBadgeText().toUpperCase()} TIP:</strong> ${this.getPracticeCoachingTip(s.fighters[1].chassisId)}`
-              : `<strong>TIP:</strong> ${p2.name} is 🛡 Strong vs <strong>${p2.trait.strongAgainst}</strong> and ⚡ Weak vs <strong>${p2.trait.weakAgainst}</strong>!`
+            styleCard.myDetected.hasEnoughData
+              ? `<strong>COACH READ:</strong> ${styleCard.myDetected.coachTip}`
+              : isPractice
+                ? `<strong>${this.getPracticeBadgeText().toUpperCase()} TIP:</strong> ${this.getPracticeCoachingTip(s.fighters[1].chassisId)}`
+                : `<strong>TIP:</strong> ${p2.name} is 🛡 Strong vs <strong>${p2.trait.strongAgainst}</strong> and ⚡ Weak vs <strong>${p2.trait.weakAgainst}</strong>!`
           }
         </div>
 
@@ -3921,6 +4027,21 @@ class WeirdGuyBoxingApp {
     const goingSuddenDeath = s.round >= s.maxRounds;
     const banter = opp.betweenRoundQuotes[(s.round - 1) % opp.betweenRoundQuotes.length];
     const canResumeRound = !isOnline || !isSpectating || this.net.role === 'host';
+    const styleCard = this.renderLiveStyleCardHtml(
+      leftIdx,
+      rightIdx,
+      this.mode === 'versus' || isSpectating
+        ? `Detected Styles After Round ${s.round}`
+        : `Your Fighting Style (Round ${s.round})`,
+    );
+
+    const adviceText = goingSuddenDeath
+      ? 'Sudden Death! Hydraulic pressure surges faster—one clean Head-Pop takes the match!'
+      : styleCard.myDetected.hasEnoughData && !isSpectating
+        ? styleCard.myDetected.coachTip
+        : isPractice
+          ? this.getPracticeCoachingTip(s.fighters[rightIdx].chassisId)
+          : `Remember: ${opp.name} is Strong vs ${opp.trait.strongAgainst} and Weak vs ${opp.trait.weakAgainst}!`;
 
     this.overlay.innerHTML = `
       <div class="panel modal-panel">
@@ -3933,14 +4054,9 @@ class WeirdGuyBoxingApp {
           <span class="score-pill" style="background:${palettes[1].primary};">${s.fighters[rightIdx].headPopsScored}</span>
         </div>
         <div class="quote-box"><strong>${opp.name}:</strong> "${banter}"</div>
+        ${styleCard.html}
         <div class="tip-box">
-          <strong>${isPractice && !goingSuddenDeath ? `PRACTICE TIP (${this.getPracticeShortBadgeText()}):` : 'CORNER ADVICE:'}</strong> ${
-            goingSuddenDeath
-              ? 'Sudden Death! Hydraulic pressure surges faster—one clean Head-Pop takes the match!'
-              : isPractice
-                ? this.getPracticeCoachingTip(s.fighters[rightIdx].chassisId)
-                : `Remember: ${opp.name} is Strong vs ${opp.trait.strongAgainst} and Weak vs ${opp.trait.weakAgainst}!`
-          }
+          <strong>${isPractice && !goingSuddenDeath ? `COACH ADVICE (${this.getPracticeShortBadgeText()}):` : 'CORNER ADVICE:'}</strong> ${adviceText}
         </div>
         <div class="cta-row">
           ${
@@ -4027,13 +4143,33 @@ class WeirdGuyBoxingApp {
         : newlyUnlocked.length === 1
           ? `🔓 <strong>${BOT_ROSTER[newlyUnlocked[0]].name}</strong> unlocked!`
           : `✅ <strong>${p2.name}</strong> defeated!`;
+    const st0 = res.boutStats[leftIdx];
+    const st1 = res.boutStats[rightIdx];
+    const elapsedMs = Math.max(1000, res.elapsedSec * 1000);
+    const detRight = detectPlaystyle(st1, elapsedMs, {
+      oppBotId: s.fighters[leftIdx].chassisId,
+    });
+    const oppStyleHint =
+      isPractice && this.practiceStyle !== 'default'
+        ? this.practiceStyle
+        : detRight.hasEnoughData
+          ? detRight.primary
+          : undefined;
+    const detLeft = detectPlaystyle(st0, elapsedMs, {
+      oppStyle: oppStyleHint,
+      oppBotId: s.fighters[rightIdx].chassisId,
+      isWin: res.winnerSide === leftIdx,
+    });
+
     const arcadeTipHtml = isPractice
-      ? `<div class="tip-box match-over-tip">🥊 <strong>${this.getPracticeBadgeText()}</strong> Sparring Complete — ${this.getPracticeCoachingTip(s.fighters[rightIdx].chassisId)}</div>`
+      ? `<div class="tip-box match-over-tip">🔎 <strong>Your Style: ${detLeft.meta.emoji} ${detLeft.meta.name}</strong> — ${detLeft.coachTip}</div>`
       : isArcade && p1Won && !isCircuitComplete && nextBoutInfo
         ? `<div class="tip-box match-over-tip">${unlockPrefix} Next up: <strong>${BOT_ROSTER[nextBoutInfo.opponentId].name}</strong> at <strong>${ARENAS[nextBoutInfo.arenaId].name}</strong>!</div>`
         : isCircuitComplete
           ? `<div class="tip-box match-over-tip">🎉 You conquered all 3 Arena Levels and ${this.circuit?.bouts.length ?? ALL_BOT_IDS.length - 1} Challengers in <strong>${this.circuit?.totalTimeSec}s</strong> and claimed the World Championship Belt for <strong>${p1.name}</strong>!${newlyUnlocked.length > 1 ? ` 🔓 Unlocked <strong>${newlyUnlocked.length} fighters</strong> (full roster unlocked)!` : ''}</div>`
-          : '';
+          : detLeft.hasEnoughData
+            ? `<div class="tip-box match-over-tip">🔎 <strong>Style Coach (${detLeft.meta.emoji} ${detLeft.meta.name}):</strong> ${detLeft.coachTip}</div>`
+            : '';
 
     let onlineStandingsHtml = '';
     if (isMultiOnline && this.onlineRoom) {
@@ -4063,9 +4199,6 @@ class WeirdGuyBoxingApp {
         </div>
       `;
     }
-
-    const st0 = res.boutStats[leftIdx];
-    const st1 = res.boutStats[rightIdx];
     const leftScore = res.scores[leftIdx];
     const rightScore = res.scores[rightIdx];
     const acc = (landed: number, thrown: number): number =>
@@ -4188,6 +4321,17 @@ class WeirdGuyBoxingApp {
             <span class="bout-head-title">OFFICIAL BOUT STATS</span>
             <span class="bout-head-name right" style="color:${matchOverPalettes[1].primaryDark};">${p2.name}</span>
           </div>
+          <div class="bout-style-row">
+            <div class="bout-style-col left">
+              <div>${this.renderStyleBadgeHtml(detLeft)}</div>
+              <span class="bout-style-proof">${detLeft.evidence}</span>
+            </div>
+            <span class="bout-stat-label">🔎 Playstyle</span>
+            <div class="bout-style-col right">
+              <div>${this.renderStyleBadgeHtml(detRight)}</div>
+              <span class="bout-style-proof">${detRight.evidence}</span>
+            </div>
+          </div>
           ${statRow(
             'Landed / Thrown',
             `${st0.punchesLanded}/${st0.punchesThrown} (${acc(st0.punchesLanded, st0.punchesThrown)}%)`,
@@ -4235,6 +4379,14 @@ class WeirdGuyBoxingApp {
             <span class="bout-stat-label">Hits By Move</span>
             <div class="atk-breakdown-col right">${attackStrip(st1)}</div>
           </div>
+          ${
+            detLeft.hasEnoughData
+              ? `<div class="bout-style-dna-row">
+                  <span class="style-detect-kicker">${this.mode === 'versus' ? `P1 Style DNA` : `Your Style DNA`}</span>
+                  <div style="flex:1; min-width:220px;">${this.renderStyleDnaHtml(detLeft, true)}</div>
+                </div>`
+              : ''
+          }
         </div>
 
         ${arcadeTipHtml}
