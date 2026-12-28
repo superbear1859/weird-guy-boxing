@@ -60,15 +60,21 @@ const pairsArg = args.find((a) => a.startsWith('--pairs='));
 const pairs = pairsArg ? Math.max(1, Number(pairsArg.split('=')[1])) : 15;
 const repsArg = args.find((a) => a.startsWith('--reps='));
 const reps = repsArg ? Math.max(1, Number(repsArg.split('=')[1])) : 2;
+const stylePairsArg = args.find((a) => a.startsWith('--style-pairs='));
+const stylePairs = stylePairsArg ? Math.max(1, Number(stylePairsArg.split('=')[1])) : 3;
+const reuseScout = args.includes('--reuse-scout');
 const outArg = args.find((a) => a.startsWith('--out='));
-const outPath = path.resolve(ROOT_DIR, outArg ? outArg.split('=')[1] : 'reports/bot-rankings.html');
+const outPath = path.resolve(ROOT_DIR, outArg ? outArg.split('=')[1] : 'public/rankings.html');
 const outDir = path.dirname(outPath);
+const tmpDir = path.join(ROOT_DIR, 'reports');
 
 mkdirSync(outDir, { recursive: true });
+mkdirSync(tmpDir, { recursive: true });
 
-const eloJsonPath = path.join(outDir, 'elo-results.json');
-const styleProJsonPath = path.join(outDir, 'playstyle-125ms.json');
-const styleHumanJsonPath = path.join(outDir, 'playstyle-195ms.json');
+const eloJsonPath = path.join(tmpDir, 'elo-results.json');
+const styleProJsonPath = path.join(tmpDir, 'playstyle-125ms.json');
+const styleHumanJsonPath = path.join(tmpDir, 'playstyle-195ms.json');
+const scoutDataPath = path.join(ROOT_DIR, 'src', 'scoutData.ts');
 
 const loaderPath = path.join(__dirname, 'ts-loader.mjs');
 
@@ -84,6 +90,48 @@ function runScript(scriptName: string, scriptArgs: string[]): void {
 runScript('elo-sim.ts', [`--pairs=${pairs}`, `--json=${eloJsonPath}`]);
 runScript('playstyle-sim.ts', ['--reaction=125', `--reps=${reps}`, `--json=${styleProJsonPath}`]);
 runScript('playstyle-sim.ts', ['--reaction=195', `--reps=${reps}`, '--skip-bots', `--json=${styleHumanJsonPath}`]);
+if (!reuseScout) {
+  runScript('build-scout-data.ts', [
+    `--elo-json=${eloJsonPath}`,
+    `--style-pairs=${stylePairs}`,
+  ]);
+} else {
+  console.log('\n▶ Reusing existing Bot×Style H2H matrices from src/scoutData.ts (--reuse-scout)');
+}
+
+// Extract freshly generated Bot×Style H2H matrices from src/scoutData.ts
+const scoutSrc = readFileSync(scoutDataPath, 'utf8');
+function extractScout(re: RegExp, label: string): string {
+  const m = scoutSrc.match(re);
+  if (!m) throw new Error(`Failed to extract ${label} from src/scoutData.ts`);
+  return m[1];
+}
+const h2hBots = JSON.parse(
+  extractScout(/export const SCOUT_BOT_ORDER: readonly BotId\[\] = (\[[^\]]+\]);/, 'SCOUT_BOT_ORDER'),
+) as BotId[];
+const h2hStyles = JSON.parse(
+  extractScout(/export const SCOUT_STYLE_ORDER: readonly StyleKey\[\] = (\[[^\]]+\]);/, 'SCOUT_STYLE_ORDER'),
+) as StyleKey[];
+const h2hCompB64 = extractScout(/(?:export )?const BOT_STYLE_COMP_B64 = "([^"]+)";/, 'BOT_STYLE_COMP_B64');
+const h2hIntermB64 = extractScout(/(?:export )?const BOT_STYLE_INTERM_B64 = "([^"]+)";/, 'BOT_STYLE_INTERM_B64');
+const h2hMatchesMatch = scoutSrc.match(/export const SCOUT_H2H_MATCHES = (\d+);/);
+const h2hN = h2hBots.length * h2hStyles.length;
+const h2hMatches = h2hMatchesMatch
+  ? Number(h2hMatchesMatch[1])
+  : ((h2hN * (h2hN - 1)) / 2) * stylePairs * 2 * 2;
+
+const h2hCompBuf = Buffer.from(h2hCompB64, 'base64');
+const h2hIntermBuf = Buffer.from(h2hIntermB64, 'base64');
+if (h2hCompBuf.length !== h2hN * h2hN || h2hIntermBuf.length !== h2hN * h2hN) {
+  throw new Error(
+    `Bot×Style H2H matrix size mismatch: comp=${h2hCompBuf.length}, interm=${h2hIntermBuf.length}, expected=${h2hN * h2hN}`,
+  );
+}
+let h2hMidVals = 0;
+for (const v of h2hCompBuf) if (v > 0 && v < 100 && v !== 50) h2hMidVals++;
+if (h2hMidVals < 200) {
+  throw new Error(`Bot×Style H2H sanity check failed: only ${h2hMidVals} non-trivial cells`);
+}
 
 const eloData = JSON.parse(readFileSync(eloJsonPath, 'utf8')) as EloJsonProfile[];
 const stylePro = JSON.parse(readFileSync(styleProJsonPath, 'utf8')) as PlaystyleJson;
@@ -99,7 +147,8 @@ const totalMatches =
   builtinProf.totalMatches +
   stylePro.exp1Matches +
   stylePro.exp2Matches +
-  styleHuman.exp1Matches;
+  styleHuman.exp1Matches +
+  h2hMatches;
 
 const STYLE_META: Record<
   StyleKey,
@@ -110,21 +159,21 @@ const STYLE_META: Record<
     kidName: 'Shield Turtle',
     realName: 'Turtle / Guard Wall',
     color: 'var(--chart-5)',
-    desc: 'Holds a tough high guard that stops Jabs, Crosses, and Hydro-Sweeps—watch out for guard-bypassing Body Hooks and armor-cracking Hammers!',
+    desc: 'Holds a tough high guard that stops Jabs, Crosses, and Sweeps—time a PARRY right before impact to unlock a 3-Hit Piston Flurry! Watch for low Body Hooks and armor-cracking Hammers.',
   },
   sniper: {
     emoji: '🎯',
     kidName: 'Punch Stopper',
     realName: 'Cross-Sniper',
     color: 'var(--chart-1)',
-    desc: 'Interrupt slow enemy punches with fast Piston Crosses for bonus stun, bait Dodges with Feints, and drain Super PSI with Body Hooks!',
+    desc: 'Interrupt slow windups with fast Piston Crosses, FEINT to BAIT enemy Dodges into a 3-Hit Flurry, and drain Super PSI with low Body Hooks!',
   },
   counter: {
     emoji: '💨',
     kidName: 'Dodge Ninja',
     realName: 'Counter-Puncher',
     color: 'var(--chart-2)',
-    desc: 'Stay patient, time Perfect Dodges, and blast back with guard-piercing 3-Hit Piston Flurries—just watch out for fresh Hydro-Sweeps and Feints!',
+    desc: 'Stay patient, time Perfect Dodges, and blast back with guard-piercing 3-Hit Piston Flurries—watch out for dodge-catching Hydro-Sweeps and Feints that BAIT empty dodges into an enemy Flurry!',
   },
   rushdown: {
     emoji: '⚡',
@@ -138,7 +187,7 @@ const STYLE_META: Record<
     kidName: 'Big Smasher',
     realName: 'Heavy Slugger',
     color: 'var(--chart-4)',
-    desc: 'Swing armored Hammer Slams and Uppercuts that power through plain Jabs/Hooks—high risk against dodgers and Cross interrupts!',
+    desc: 'Swing armored Hammer Slams and Uppercuts that smash through plain Jabs & Block—FEINT mid-windup to BAIT dodgers into a 3-Hit Flurry!',
   },
 };
 
@@ -282,9 +331,11 @@ const html = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Weird Guy Boxing — Bot Power Rankings</title>
+  <meta name="color-scheme" content="light dark" />
+  <title>Bot Power Rankings &amp; Head-to-Head | Weird Guy Boxing</title>
   <style>
     :root {
+      color-scheme: light dark;
       --background: #f8fafc;
       --card: #ffffff;
       --border: #e2e8f0;
@@ -333,7 +384,20 @@ const html = `<!DOCTYPE html>
       line-height: 1.45;
       -webkit-font-smoothing: antialiased;
     }
-    .container { max-width: 1040px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 20px; }
+    :where(a, button, select):focus-visible {
+      outline: 2.5px solid var(--primary);
+      outline-offset: 2px;
+    }
+    .container { max-width: 1040px; margin: 0 auto; padding: 16px 16px 40px; display: flex; flex-direction: column; gap: 20px; }
+    .top-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .nav-link {
+      display: inline-flex; align-items: center; gap: 6px;
+      text-decoration: none; color: var(--primary-foreground); background: var(--primary);
+      border: 1px solid var(--primary); border-radius: 10px;
+      padding: 8px 14px; min-block-size: 36px; font-size: 13px; font-weight: 800;
+      transition: 140ms ease;
+    }
+    .nav-link:hover { filter: brightness(1.08); transform: translateY(-1px); }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; }
     .subcard { background: var(--background); border: 1px solid var(--card-border); border-radius: 12px; padding: 12px; }
     .muted { color: var(--muted-foreground); }
@@ -349,7 +413,8 @@ const html = `<!DOCTYPE html>
     .dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
     .toggle-wrap { display: inline-flex; padding: 4px; border-radius: 12px; border: 1px solid var(--border); background: var(--background); gap: 4px; }
     button { font-family: inherit; color: inherit; }
-    .btn { border: 1px solid var(--border); background: transparent; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer; transition: 150ms ease; }
+    .btn { border: 1px solid var(--border); background: transparent; border-radius: 8px; padding: 6px 12px; min-block-size: 32px; font-size: 12px; font-weight: 700; cursor: pointer; transition: 150ms ease; }
+    .btn:hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); }
     .btn.active { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
     .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
     .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -361,7 +426,11 @@ const html = `<!DOCTYPE html>
     .bot-row { width: 100%; text-align: left; border-radius: 12px; border: 1px solid var(--card-border); background: var(--background); padding: 10px 12px; cursor: pointer; transition: 140ms ease; }
     .bot-row:hover { transform: translateX(3px); }
     .bot-row.selected { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--background)); }
-    select { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); font-size: 14px; font-weight: 600; }
+    select { width: 100%; padding: 8px 10px; min-block-size: 38px; border-radius: 10px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); font-size: 14px; font-weight: 600; }
+    .select-sm { padding: 6px 10px; min-block-size: 34px; font-size: 12.5px; }
+    .style-chip { border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; min-block-size: 28px; font-size: 11px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: 120ms ease; }
+    .style-chip:hover { transform: translateY(-1px); }
+    .style-chip.active { outline: 2px solid var(--primary); outline-offset: 1px; }
     h1 { margin: 6px 0 4px; font-size: 26px; font-weight: 900; letter-spacing: -0.02em; }
     h2 { margin: 0 0 2px; font-size: 18px; font-weight: 800; }
     h3 { margin: 0; font-size: 15px; font-weight: 800; }
@@ -369,6 +438,11 @@ const html = `<!DOCTYPE html>
     .divider { border-top: 1px solid var(--card-border); padding-top: 12px; margin-top: 12px; }
     .stack { display: flex; flex-direction: column; gap: 10px; }
     .stack-sm { display: flex; flex-direction: column; gap: 6px; }
+    main { display: flex; flex-direction: column; gap: 20px; }
+    footer { text-align: center; padding: 6px 0 12px; }
+    @media (pointer: coarse) {
+      .btn, .style-chip { min-block-size: 38px; }
+    }
     @media (max-width: 860px) {
       .grid-main { grid-template-columns: 1fr; }
       .sticky { position: static; }
@@ -382,27 +456,36 @@ const html = `<!DOCTYPE html>
 <body>
   <div class="container">
 
+    <!-- PAGE NAVIGATION -->
+    <nav class="top-nav" aria-label="Page navigation">
+      <a href="./" class="nav-link">← Play Weird Guy Boxing</a>
+      <button id="btn-share-link" class="btn" type="button">🔗 Copy Share Link</button>
+    </nav>
+
     <!-- HERO HEADER -->
     <header class="card stack">
       <div class="between" style="align-items:flex-start;">
         <div class="stack-sm" style="max-width:640px;">
-          <div>
+          <div class="wrap">
             <span class="pill" style="background:color-mix(in srgb, var(--primary) 16%, transparent); color:var(--primary);">
               🥊 ${totalMatches.toLocaleString()} Robot Fights Simulated • ${generatedAt}
+            </span>
+            <span class="pill" style="background:color-mix(in srgb, var(--chart-5) 18%, transparent); color:var(--chart-5);">
+              ⚡ All 20 Bots • Parry/Bait Flurry + Bot×Style Head-to-Head
             </span>
           </div>
           <h1>Weird Guy Boxing: Bot Power Rankings</h1>
           <p class="sm muted">
-            We had computer players box every robot against every other robot <strong>${pairs * 2} times each</strong>!
+            We had computer players box every robot against every other robot <strong>${pairs * 2} times each</strong>—plus <strong>${h2hMatches.toLocaleString()} Bot × Playstyle fights</strong>!
             A <strong>Power Score</strong> of <strong>1,500</strong> is right in the middle—higher means the bot wins more fights.
           </p>
         </div>
 
         <div class="stack-sm">
           <span class="xs bold muted">Who is controlling the bots?</span>
-          <div class="toggle-wrap" role="tablist">
-            <button id="btn-comp" class="btn active" type="button">🏆 Pro Players</button>
-            <button id="btn-interm" class="btn" type="button">🎮 Everyday Players</button>
+          <div class="toggle-wrap" role="group" aria-label="Player reflex tier">
+            <button id="btn-comp" class="btn active" type="button" aria-pressed="true">🏆 Pro Players</button>
+            <button id="btn-interm" class="btn" type="button" aria-pressed="false">🎮 Everyday Players</button>
           </div>
           <span id="mode-caption" class="xs muted">Fast dodges &amp; knows every weakness</span>
         </div>
@@ -418,6 +501,8 @@ const html = `<!DOCTYPE html>
       </div>
     </header>
 
+    <main>
+
     <!-- PODIUM -->
     <section class="card stack">
       <div class="between">
@@ -432,19 +517,24 @@ const html = `<!DOCTYPE html>
 
     <!-- BATTLE TESTER -->
     <section class="card stack">
-      <div>
-        <h2>⚔️ Who Would Win? Battle Tester</h2>
-        <p class="xs muted">Pick any two bots to see who wins out of 10 fights!</p>
+      <div class="between">
+        <div>
+          <h2>⚔️ Who Would Win? Bot + Playstyle Battle Tester</h2>
+          <p class="xs muted">Pick any two bots — and pick a fighting style for each corner to see how playstyles change the head-to-head matchup!</p>
+        </div>
+        <button id="btn-reset-styles" class="btn" type="button">🔄 Reset Styles</button>
       </div>
       <div class="grid-vs">
         <div class="stack-sm">
           <label for="pick-a" class="xs bold" style="color:var(--chart-1);">🔵 Blue Corner</label>
           <select id="pick-a"></select>
+          <select id="style-a" class="select-sm" aria-label="Blue Corner Playstyle"></select>
         </div>
         <div class="xbold muted" style="text-align:center; font-size:16px;">VS</div>
         <div class="stack-sm">
           <label for="pick-b" class="xs bold" style="color:var(--chart-4);">🟠 Orange Corner</label>
           <select id="pick-b"></select>
+          <select id="style-b" class="select-sm" aria-label="Orange Corner Playstyle"></select>
         </div>
       </div>
       <div id="versus-result" class="subcard stack"></div>
@@ -546,6 +636,12 @@ const html = `<!DOCTYPE html>
       <div id="league-bars" class="stack"></div>
     </section>
 
+    </main>
+
+    <footer class="xs muted">
+      Weird Guy Boxing • Auto-generated from ${totalMatches.toLocaleString()} simulated matches on ${generatedAt} • <a href="./" style="color:var(--primary); font-weight:700;">Play the Game</a>
+    </footer>
+
   </div>
 
   <script>
@@ -558,9 +654,28 @@ const html = `<!DOCTYPE html>
     };
     const BOTS = ${JSON.stringify(botsPayload)};
     const PLAYSTYLES = ${JSON.stringify(playstylesPayload)};
+    const BOT_STYLE_H2H = ${JSON.stringify({
+      bots: h2hBots,
+      styles: h2hStyles,
+      compB64: h2hCompB64,
+      intermB64: h2hIntermB64,
+    })};
+    const STYLE_ORDER = ['turtle', 'counter', 'sniper', 'rushdown', 'slugger'];
 
     const byId = Object.fromEntries(BOTS.map((b) => [b.id, b]));
     const styleByKey = Object.fromEntries(PLAYSTYLES.map((s) => [s.key, s]));
+
+    const decodeB64Bytes = (b64) => {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    };
+    const BS_COMP = decodeB64Bytes(BOT_STYLE_H2H.compB64);
+    const BS_INTERM = decodeB64Bytes(BOT_STYLE_H2H.intermB64);
+    const BS_N = BOT_STYLE_H2H.bots.length * BOT_STYLE_H2H.styles.length;
+    const BS_BOT_IDX = Object.fromEntries(BOT_STYLE_H2H.bots.map((id, i) => [id, i]));
+    const BS_STYLE_IDX = Object.fromEntries(BOT_STYLE_H2H.styles.map((k, i) => [k, i]));
 
     let mode = 'comp';
     let tierFilter = 'all';
@@ -571,6 +686,42 @@ const html = `<!DOCTYPE html>
     const getWin = (b) => (mode === 'comp' ? b.compWin : b.intermWin);
     const getH2H = (a, b) => (mode === 'comp' ? a.h2hComp[b.id] : a.h2hInterm[b.id]);
     const getRankedBots = () => [...BOTS].sort((a, b) => getElo(b) - getElo(a));
+
+    function getBotStyleCell(botA, styleA, botB, styleB) {
+      if (botA === botB && styleA === styleB) return 50;
+      const buf = mode === 'comp' ? BS_COMP : BS_INTERM;
+      const i = BS_BOT_IDX[botA] * BOT_STYLE_H2H.styles.length + BS_STYLE_IDX[styleA];
+      const j = BS_BOT_IDX[botB] * BOT_STYLE_H2H.styles.length + BS_STYLE_IDX[styleB];
+      return buf[i * BS_N + j];
+    }
+
+    function getMatchupWinPct(botA, styleA, botB, styleB) {
+      if (styleA === 'all' && styleB === 'all') {
+        return botA === botB ? 50 : getH2H(byId[botA], byId[botB]);
+      }
+      if (styleA !== 'all' && styleB !== 'all') {
+        return getBotStyleCell(botA, styleA, botB, styleB);
+      }
+      if (styleA !== 'all' && styleB === 'all') {
+        const sum = STYLE_ORDER.reduce((acc, sB) => acc + getBotStyleCell(botA, styleA, botB, sB), 0);
+        return Math.round(sum / STYLE_ORDER.length);
+      }
+      const sum = STYLE_ORDER.reduce((acc, sA) => acc + getBotStyleCell(botA, sA, botB, styleB), 0);
+      return Math.round(sum / STYLE_ORDER.length);
+    }
+
+    function getBotStyleFieldWinPct(botId, styleKey) {
+      let sum = 0;
+      let cnt = 0;
+      for (const oppId of BOT_STYLE_H2H.bots) {
+        if (oppId === botId) continue;
+        for (const oppStyle of STYLE_ORDER) {
+          sum += getBotStyleCell(botId, styleKey, oppId, oppStyle);
+          cnt++;
+        }
+      }
+      return Math.round(sum / Math.max(1, cnt));
+    }
 
     function getTierInfo(elo) {
       if (elo >= 1900) return { label: 'Mega-Boss', color: 'var(--chart-5)', badge: 'S+' };
@@ -589,8 +740,12 @@ const html = `<!DOCTYPE html>
     }
 
     function renderModeButtons() {
-      document.getElementById('btn-comp').classList.toggle('active', mode === 'comp');
-      document.getElementById('btn-interm').classList.toggle('active', mode === 'interm');
+      const compBtn = document.getElementById('btn-comp');
+      const intermBtn = document.getElementById('btn-interm');
+      compBtn.classList.toggle('active', mode === 'comp');
+      compBtn.setAttribute('aria-pressed', String(mode === 'comp'));
+      intermBtn.classList.toggle('active', mode === 'interm');
+      intermBtn.setAttribute('aria-pressed', String(mode === 'interm'));
       document.getElementById('mode-caption').textContent =
         mode === 'comp'
           ? 'Fast dodges & knows every bot weakness'
@@ -599,7 +754,9 @@ const html = `<!DOCTYPE html>
 
     function renderFilterButtons() {
       document.querySelectorAll('.filter-btn').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.filter === tierFilter);
+        const active = btn.dataset.filter === tierFilter;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
       });
     }
 
@@ -743,6 +900,21 @@ const html = `<!DOCTYPE html>
             <div><strong style="color:var(--error);">💥 Weak Against:</strong> \${bot.weak}</div>
           </div>
           <div class="subcard"><strong>🎮 Best Synergy:</strong> \${bot.bestStyleLabel}</div>
+          <div class="subcard stack-sm">
+            <div class="between bold">
+              <span>🎯 Win % by Playstyle</span>
+              <span class="muted" style="font-weight:600;">\${mode === 'comp' ? 'Pro' : 'Everyday'}</span>
+            </div>
+            \${STYLE_ORDER.map((sk) => {
+              const st = styleByKey[sk];
+              const pct = getBotStyleFieldWinPct(bot.id, sk);
+              return \`<div class="row" style="gap:6px;">
+                <span style="width:106px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">\${st.emoji} \${st.kidName}</span>
+                <div class="track" style="flex:1; height:8px;"><div class="fill" style="width:\${Math.max(4, pct)}%; background:\${st.color};"></div></div>
+                <span class="mono bold" style="width:32px; text-align:right;">\${pct}%</span>
+              </div>\`;
+            }).join('')}
+          </div>
           <div class="muted bold">\${skillNote}</div>
         </div>
 
@@ -859,48 +1031,131 @@ const html = `<!DOCTYPE html>
       }).join('');
     }
 
+    function styleLabel(key) {
+      if (key === 'all') return '⚖️ All-Around';
+      const s = styleByKey[key];
+      return \`\${s.emoji} \${s.kidName}\`;
+    }
+
+    function chipBg(wr) {
+      if (wr >= 60) return 'color-mix(in srgb, var(--success) 20%, var(--card))';
+      if (wr <= 40) return 'color-mix(in srgb, var(--error) 18%, var(--card))';
+      return 'color-mix(in srgb, var(--warning) 18%, var(--card))';
+    }
+
     function populatePickers() {
       const ranked = getRankedBots();
       const pickA = document.getElementById('pick-a');
       const pickB = document.getElementById('pick-b');
-      const prevA = pickA.value || 'kangaroo-bot';
-      const prevB = pickB.value || 'robo-boxer';
+      const styleA = document.getElementById('style-a');
+      const styleB = document.getElementById('style-b');
+      const prevA = pickA.value || 'weird-guy-mech';
+      const prevB = pickB.value || 'mega-hydron';
+      const prevSA = styleA.value || 'turtle';
+      const prevSB = styleB.value || 'counter';
+
       const opts = ranked.map((b, i) => \`<option value="\${b.id}">#\${i + 1} \${EMOJIS[b.id] || ''} \${b.name} (\${getElo(b)} pts)</option>\`).join('');
       pickA.innerHTML = opts;
       pickB.innerHTML = opts;
       pickA.value = prevA;
       pickB.value = prevB;
+
+      const sOpts = [
+        '<option value="all">⚖️ All-Around (Mix of Styles)</option>',
+        ...STYLE_ORDER.map((k) => {
+          const s = styleByKey[k];
+          return \`<option value="\${k}">\${s.emoji} \${s.kidName} (\${s.realName})</option>\`;
+        }),
+      ].join('');
+      styleA.innerHTML = sOpts;
+      styleB.innerHTML = sOpts;
+      styleA.value = prevSA;
+      styleB.value = prevSB;
     }
 
     function renderVersus() {
       const a = byId[document.getElementById('pick-a').value];
       const b = byId[document.getElementById('pick-b').value];
+      const sA = document.getElementById('style-a').value;
+      const sB = document.getElementById('style-b').value;
       const box = document.getElementById('versus-result');
-      if (a.id === b.id) {
-        box.innerHTML = \`<div style="text-align:center;" class="stack-sm"><div style="font-size:24px;">\${EMOJIS[a.id]} ⚔️ \${EMOJIS[b.id]}</div><div class="xbold">Mirror Match! 50 / 50 Tie!</div><div class="xs muted">Pick two different bots to compare them!</div></div>\`;
+
+      const nameA = sA === 'all' ? a.name : \`\${a.name} (\${styleLabel(sA)})\`;
+      const nameB = sB === 'all' ? b.name : \`\${b.name} (\${styleLabel(sB)})\`;
+
+      if (a.id === b.id && sA === sB) {
+        box.innerHTML = \`
+          <div style="text-align:center;" class="stack-sm">
+            <div style="font-size:24px;">\${EMOJIS[a.id]} ⚔️ \${EMOJIS[b.id]}</div>
+            <div class="xbold">Exact Mirror Match! 50 / 50 Tie!</div>
+            <div class="xs muted">Pick a different bot OR pick two different playstyles to see which fighting style wins on \${a.name}!</div>
+          </div>\`;
         return;
       }
-      const wrA = getH2H(a, b);
+
+      const wrA = getMatchupWinPct(a.id, sA, b.id, sB);
       const wrB = 100 - wrA;
       const nA = Math.round(wrA / 10);
       const nB = 10 - nA;
-      let headline = '🔥 Super close fight! Either bot can win!';
-      if (wrA >= 80) headline = \`\${EMOJIS[a.id]} \${a.name} CRUSHES \${b.name}!\`;
-      else if (wrA >= 60) headline = \`\${EMOJIS[a.id]} \${a.name} usually beats \${b.name}!\`;
-      else if (wrA <= 20) headline = \`\${EMOJIS[b.id]} \${b.name} CRUSHES \${a.name}!\`;
-      else if (wrA <= 40) headline = \`\${EMOJIS[b.id]} \${b.name} usually beats \${a.name}!\`;
+      const baseWrA = a.id === b.id ? 50 : getH2H(a, b);
+      const swing = wrA - baseWrA;
+
+      let headline = '🔥 Super close fight! Either corner can win!';
+      if (wrA >= 80) headline = \`\${EMOJIS[a.id]} \${nameA} CRUSHES \${nameB}!\`;
+      else if (wrA >= 60) headline = \`\${EMOJIS[a.id]} \${nameA} usually beats \${nameB}!\`;
+      else if (wrA <= 20) headline = \`\${EMOJIS[b.id]} \${nameB} CRUSHES \${nameA}!\`;
+      else if (wrA <= 40) headline = \`\${EMOJIS[b.id]} \${nameB} usually beats \${nameA}!\`;
+
+      let swingHtml = '';
+      if (sA === 'all' && sB === 'all') {
+        swingHtml = \`<div class="xs muted" style="text-align:center;">💡 Pick a Playstyle above for either corner to see how fighting styles flip this matchup!</div>\`;
+      } else if (a.id === b.id) {
+        swingHtml = \`<div class="xs bold" style="text-align:center; color:var(--primary);">🪞 Same-Bot Mirror — 100% decided by Playstyle (\${styleLabel(sA)} vs \${styleLabel(sB)})!</div>\`;
+      } else {
+        const swingColor = Math.abs(swing) < 6 ? 'var(--muted-foreground)' : swing > 0 ? 'var(--chart-1)' : 'var(--chart-4)';
+        const swingLabel =
+          Math.abs(swing) < 6
+            ? \`Playstyles barely change this matchup (Base: \${baseWrA}% → Now: \${wrA}%)\`
+            : swing > 0
+              ? \`Playstyle Boost: +\${swing}% for \${a.name}! (Base bot matchup: \${baseWrA}% → Now: \${wrA}%)\`
+              : \`Playstyle Boost: +\${Math.abs(swing)}% for \${b.name}! (Base bot matchup: \${100 - baseWrA}% → Now: \${wrB}%)\`;
+        swingHtml = \`<div class="xs bold" style="text-align:center; color:\${swingColor};">✨ \${swingLabel}</div>\`;
+      }
+
+      const blueTryChips = STYLE_ORDER.map((k) => {
+        const st = styleByKey[k];
+        const w = getMatchupWinPct(a.id, k, b.id, sB);
+        return \`<button type="button" class="style-chip \${sA === k ? 'active' : ''}" data-set-style-a="\${k}" style="background:\${chipBg(w)};" aria-label="Test \${a.name} as \${st.kidName}: \${w}% win rate">\${st.emoji} \${w}%</button>\`;
+      }).join('');
+
+      const orangeTryChips = STYLE_ORDER.map((k) => {
+        const st = styleByKey[k];
+        const w = 100 - getMatchupWinPct(a.id, sA, b.id, k);
+        return \`<button type="button" class="style-chip \${sB === k ? 'active' : ''}" data-set-style-b="\${k}" style="background:\${chipBg(w)};" aria-label="Test \${b.name} as \${st.kidName}: \${w}% win rate">\${st.emoji} \${w}%</button>\`;
+      }).join('');
 
       box.innerHTML = \`
         <div class="xbold" style="text-align:center; font-size:16px;">\${headline}</div>
+        \${swingHtml}
         <div class="between xs bold">
-          <span style="color:var(--chart-1);">\${EMOJIS[a.id]} \${a.name}: ~\${nA} / 10 wins (\${wrA}%)</span>
-          <span style="color:var(--chart-4);">\${EMOJIS[b.id]} \${b.name}: ~\${nB} / 10 wins (\${wrB}%)</span>
+          <span style="color:var(--chart-1);">\${EMOJIS[a.id]} \${nameA}: ~\${nA} / 10 wins (\${wrA}%)</span>
+          <span style="color:var(--chart-4);">\${EMOJIS[b.id]} \${nameB}: ~\${nB} / 10 wins (\${wrB}%)</span>
         </div>
         <div style="height:20px; border-radius:999px; overflow:hidden; display:flex; border:1px solid var(--border);">
           <div class="fill" style="width:\${wrA}%; background:var(--chart-1); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:900; border-radius:0;">\${wrA >= 18 ? wrA + '%' : ''}</div>
           <div class="fill" style="width:\${wrB}%; background:var(--chart-4); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:900; border-radius:0;">\${wrB >= 18 ? wrB + '%' : ''}</div>
         </div>
-        <div class="grid-2 xs muted">
+        <div class="grid-2 xs divider" style="margin-top:2px;">
+          <div class="stack-sm">
+            <div class="bold" style="color:var(--chart-1);">🔵 Try \${a.name} with each style (tap to switch):</div>
+            <div class="wrap" style="gap:5px;">\${blueTryChips}</div>
+          </div>
+          <div class="stack-sm">
+            <div class="bold" style="color:var(--chart-4);">🟠 Try \${b.name} with each style (tap to switch):</div>
+            <div class="wrap" style="gap:5px;">\${orangeTryChips}</div>
+          </div>
+        </div>
+        <div class="grid-2 xs muted divider" style="margin-top:2px;">
           <div><strong>\${a.name}:</strong> ❤️ \${a.hp} HP • Weak to \${a.weak}</div>
           <div><strong>\${b.name}:</strong> ❤️ \${b.hp} HP • Weak to \${b.weak}</div>
         </div>
@@ -926,7 +1181,36 @@ const html = `<!DOCTYPE html>
     });
     document.getElementById('pick-a').addEventListener('change', renderVersus);
     document.getElementById('pick-b').addEventListener('change', renderVersus);
+    document.getElementById('style-a').addEventListener('change', renderVersus);
+    document.getElementById('style-b').addEventListener('change', renderVersus);
+    document.getElementById('btn-reset-styles').addEventListener('click', () => {
+      document.getElementById('style-a').value = 'all';
+      document.getElementById('style-b').value = 'all';
+      renderVersus();
+    });
+    document.getElementById('btn-share-link').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-share-link');
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        btn.textContent = '✅ Link Copied!';
+        setTimeout(() => { btn.textContent = '🔗 Copy Share Link'; }, 2000);
+      } catch {
+        window.prompt('Copy this rankings link:', window.location.href);
+      }
+    });
     document.addEventListener('click', (e) => {
+      const chipA = e.target.closest('[data-set-style-a]');
+      if (chipA) {
+        document.getElementById('style-a').value = chipA.getAttribute('data-set-style-a');
+        renderVersus();
+        return;
+      }
+      const chipB = e.target.closest('[data-set-style-b]');
+      if (chipB) {
+        document.getElementById('style-b').value = chipB.getAttribute('data-set-style-b');
+        renderVersus();
+        return;
+      }
       const sBtn = e.target.closest('[data-select-style]');
       if (sBtn) { selectedStyleKey = sBtn.getAttribute('data-select-style'); renderPlaystyles(); return; }
       const bBtn = e.target.closest('[data-select-bot]');
@@ -945,5 +1229,10 @@ const html = `<!DOCTYPE html>
 </html>
 `;
 
+// Verify generated inline script parses cleanly before writing
+const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+if (!scriptMatch) throw new Error('Generated report is missing <script> tag');
+new Function(scriptMatch[1]);
+
 writeFileSync(outPath, html, 'utf8');
-console.log(`\n✅ Generated graphical report at ${path.relative(ROOT_DIR, outPath)}`);
+console.log(`\n✅ Generated graphical report at ${path.relative(ROOT_DIR, outPath)} (${totalMatches.toLocaleString()} simulated matches)`);

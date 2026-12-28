@@ -60,5 +60,6 @@ A Punch-Out!!-inspired tabletop boxing game featuring **Robo-Boxer**, **Kangaroo
 npm install
 npm run dev
 npm run build
+npm run sim:report   # Re-simulates ELO, playstyles & Bot×Style H2H -> refreshes src/scoutData.ts and public/rankings.html
 ```
-Pushing to `main` deploys automatically via `.github/workflows/deploy.yml`.
+Pushing to `main` deploys both the game (`index.html`) and the live Bot Rankings & Head-to-Head page (`rankings.html`) automatically via `.github/workflows/deploy.yml`.

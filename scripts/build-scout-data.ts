@@ -130,17 +130,24 @@ if (args.includes('--worker')) {
 } else {
   const eloPairs = Number(getArg('elo-pairs', '10'));
   const stylePairs = Number(getArg('style-pairs', '3'));
+  const externalEloJson = getArg('elo-json', '');
   const loaderPath = path.join(__dirname, 'ts-loader.mjs');
   const tmpDir = path.join(ROOT_DIR, 'reports');
   mkdirSync(tmpDir, { recursive: true });
-  const eloJsonPath = path.join(tmpDir, 'scout-elo.json');
+  const eloJsonPath = externalEloJson
+    ? path.resolve(ROOT_DIR, externalEloJson)
+    : path.join(tmpDir, 'scout-elo.json');
 
-  console.log(`▶ Running ELO simulation (${eloPairs} pairs/matchup)...`);
-  execFileSync(
-    process.execPath,
-    ['--import', loaderPath, path.join(__dirname, 'elo-sim.ts'), `--pairs=${eloPairs}`, `--json=${eloJsonPath}`],
-    { cwd: ROOT_DIR, stdio: 'inherit' },
-  );
+  if (!externalEloJson) {
+    console.log(`▶ Running ELO simulation (${eloPairs} pairs/matchup)...`);
+    execFileSync(
+      process.execPath,
+      ['--import', loaderPath, path.join(__dirname, 'elo-sim.ts'), `--pairs=${eloPairs}`, `--json=${eloJsonPath}`],
+      { cwd: ROOT_DIR, stdio: 'inherit' },
+    );
+  } else {
+    console.log(`▶ Reusing ELO results from ${path.relative(ROOT_DIR, eloJsonPath)}`);
+  }
 
   interface EloProfile {
     profileKey: string;
@@ -153,10 +160,12 @@ if (args.includes('--worker')) {
   const eloData = JSON.parse(readFileSync(eloJsonPath, 'utf8')) as EloProfile[];
   const compProf = eloData.find((p) => p.profileKey === 'competitive')!;
   const intermProf = eloData.find((p) => p.profileKey === 'intermediate')!;
-  try {
-    unlinkSync(eloJsonPath);
-  } catch {
-    // ignore cleanup errors
+  if (!externalEloJson) {
+    try {
+      unlinkSync(eloJsonPath);
+    } catch {
+      // ignore cleanup errors
+    }
   }
 
   const shards = Math.min(4, os.cpus().length);
@@ -313,13 +322,14 @@ export interface BotScoutSummary {
 
 export const SCOUT_BOT_ORDER: readonly BotId[] = ${JSON.stringify(ALL_BOT_IDS)};
 export const SCOUT_STYLE_ORDER: readonly StyleKey[] = ${JSON.stringify(ALL_STYLES)};
+export const SCOUT_H2H_MATCHES = ${((N * (N - 1)) / 2) * stylePairs * 2 * 2};
 
 export const BOT_SCOUT_SUMMARY: Record<BotId, BotScoutSummary> = ${JSON.stringify(botSummaries, null, 2)};
 
 const BOT_H2H_COMP_B64 = ${JSON.stringify(encodeBotH2H(compProf))};
 const BOT_H2H_INTERM_B64 = ${JSON.stringify(encodeBotH2H(intermProf))};
-const BOT_STYLE_COMP_B64 = ${JSON.stringify(Buffer.from(compStyleMatrix).toString('base64'))};
-const BOT_STYLE_INTERM_B64 = ${JSON.stringify(Buffer.from(intermStyleMatrix).toString('base64'))};
+export const BOT_STYLE_COMP_B64 = ${JSON.stringify(Buffer.from(compStyleMatrix).toString('base64'))};
+export const BOT_STYLE_INTERM_B64 = ${JSON.stringify(Buffer.from(intermStyleMatrix).toString('base64'))};
 
 function decodeB64Bytes(b64: string): Uint8Array {
   const bin = atob(b64);

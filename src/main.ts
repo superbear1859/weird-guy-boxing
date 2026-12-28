@@ -2693,6 +2693,7 @@ class WeirdGuyBoxingApp {
           <button id="btn-start-online" class="btn btn-teal">🌐 Online 2–4P (King of the Ring / Room Code)</button>
           <div class="cta-row">
             <button id="btn-how-to-play" class="btn btn-amber btn-sm">Controls &amp; 8-Attack Guide</button>
+            <a id="link-rankings" class="btn btn-rankings btn-sm" href="./rankings.html" target="_blank" rel="noopener noreferrer">📊 Rankings &amp; Matchups</a>
             ${
               this.stats.unlockedBots.length > 2
                 ? `<button id="btn-title-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
@@ -2726,6 +2727,9 @@ class WeirdGuyBoxingApp {
       this.confirmResetChars = false;
       this.showHelpModal = true;
       this.renderOverlay();
+    });
+    document.getElementById('link-rankings')?.addEventListener('click', () => {
+      sound.playUiClick();
     });
     document.getElementById('btn-title-reset-chars')?.addEventListener('click', () => {
       this.handleResetCharactersClick();
