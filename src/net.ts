@@ -57,6 +57,7 @@ export type NetMessage =
   | { type: 'ping'; sentAt: number }
   | { type: 'pong'; sentAt: number }
   | { type: 'room_welcome'; yourPlayerId: string; room: OnlineRoomState }
+  | { type: 'request_welcome' }
   | { type: 'room_state'; room: OnlineRoomState }
   | { type: 'room_full'; maxPlayers: number }
   | {
@@ -231,9 +232,9 @@ function getPeerOptions(): PeerOptions {
     return opts;
   }
 
-  // Keep Google + Cloudflare STUN AND PeerJS's US/EU TURN relays (UDP + TCP).
-  // Passing custom iceServers without TURN replaces PeerJS defaults and breaks
-  // cellular 4G/5G carrier-grade NAT and strict symmetric firewalls!
+  // Use reliable Google + Cloudflare STUN servers.
+  // PeerJS's built-in us-0/eu-0.turn.peerjs.com domains no longer resolve in DNS,
+  // so omitting them avoids 12 guaranteed ICE DNS lookup errors (code 701) per connection.
   return {
     pingInterval: 5000,
     config: {
@@ -241,16 +242,6 @@ function getPeerOptions(): PeerOptions {
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
         { urls: 'stun:stun.cloudflare.com:3478' },
-        {
-          urls: [
-            'turn:us-0.turn.peerjs.com:3478',
-            'turn:us-0.turn.peerjs.com:3478?transport=tcp',
-            'turn:eu-0.turn.peerjs.com:3478',
-            'turn:eu-0.turn.peerjs.com:3478?transport=tcp',
-          ],
-          username: 'peerjs',
-          credential: 'peerjsp',
-        },
       ],
     },
   };
@@ -264,11 +255,19 @@ export interface OnlineNetCallbacks {
   onPeerDisconnected?: (peerId: string) => void;
 }
 
+const HOST_PENDING_TIMEOUT_MS = 25_000;
+const GUEST_CONNECT_TIMEOUT_MS = 22_000;
+const GUEST_RETRY_CONNECT_TIMEOUT_MS = 18_000;
+const MAX_HOST_RECONNECT_ATTEMPTS = 5;
+const MAX_GUEST_UNAVAILABLE_RETRIES = 3;
+
 export class OnlineNetClient {
   private peer: Peer | null = null;
-  // Host holds 0..(maxPlayers-1) guest connections; Guest holds its 1 host connection
+  // Host holds 0..(maxPlayers-1) OPEN guest connections; pending handshakes are tracked separately
+  // so failed/aborted joins cannot leak slots or trigger false "room full" / "player left" events.
   private hostConn: DataConnection | null = null;
   private guestConns = new Map<string, DataConnection>();
+  private pendingGuestConns = new Map<string, { conn: DataConnection; timer: number }>();
   private guestPings = new Map<string, number>();
   private callbacks: OnlineNetCallbacks;
 
@@ -282,37 +281,56 @@ export class OnlineNetClient {
   private pingTimer: number | null = null;
   private connectTimeout: number | null = null;
   private reconnectTimer: number | null = null;
+  private guestRetryTimer: number | null = null;
   private idRetries = 0;
   private hostReconnectAttempts = 0;
+  private hostRoomOpened = false;
+  private hostUsedCustomCode = false;
+  private guestJoinRetries = 0;
   private joinStage: 'signaling' | 'offering' | 'ice' | 'open' = 'signaling';
 
   constructor(callbacks: OnlineNetCallbacks) {
     this.callbacks = callbacks;
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    window.addEventListener('online', this.handleNetworkOnline);
   }
 
-  private handleVisibilityChange = (): void => {
-    if (document.visibilityState !== 'visible') return;
+  private reviveHostSignaling(): void {
     if (this.role !== 'host' || !this.roomCode) return;
 
     // On iOS/Android, switching apps to text an invite link suspends WebSockets.
-    // Revive signaling so additional friends (P2/P3/P4) can still join the room!
+    // Reset retry budget on foreground/network return so friends (P2/P3/P4) can still join!
+    this.hostReconnectAttempts = 0;
+
     if (this.peer && !this.peer.destroyed) {
       if (this.peer.disconnected && this.getOpenGuestCount() + 1 < this.maxPlayers) {
-        if (!this.isConnected()) {
+        this.clearReconnectTimer();
+        if (this.getOpenGuestCount() === 0) {
           this.setStatus('waiting', `Reconnecting room ${this.roomCode}...`);
         }
         try {
           this.peer.reconnect();
         } catch {
-          if (!this.isConnected()) {
+          if (this.getOpenGuestCount() === 0) {
             this.startHostPeer(this.roomCode);
           }
         }
       }
-    } else if (!this.isConnected() && (this.status === 'waiting' || this.status === 'disconnected')) {
+    } else if (
+      this.getOpenGuestCount() === 0 &&
+      (this.status === 'waiting' || this.status === 'disconnected')
+    ) {
       this.startHostPeer(this.roomCode);
     }
+  }
+
+  private handleVisibilityChange = (): void => {
+    if (document.visibilityState !== 'visible') return;
+    this.reviveHostSignaling();
+  };
+
+  private handleNetworkOnline = (): void => {
+    this.reviveHostSignaling();
   };
 
   public getOpenGuestCount(): number {
@@ -348,7 +366,38 @@ export class OnlineNetClient {
     this.maxPlayers = maxPlayers;
     this.idRetries = 0;
     this.hostReconnectAttempts = 0;
+    this.hostRoomOpened = false;
+    this.hostUsedCustomCode = Boolean(customCode);
     this.startHostPeer(customCode ? normalizeRoomCode(customCode) : generateRoomCode());
+  }
+
+  private rejectIncomingRoomFull(incoming: DataConnection): void {
+    let closed = false;
+    const closeNow = () => {
+      if (closed) return;
+      closed = true;
+      window.clearTimeout(fallbackTimer);
+      try {
+        incoming.close();
+      } catch {
+        // Ignore
+      }
+    };
+    const fallbackTimer = window.setTimeout(closeNow, 15_000);
+    incoming.on('open', () => {
+      try {
+        incoming.send({ type: 'room_full', maxPlayers: this.maxPlayers } satisfies NetMessage);
+      } catch {
+        // Ignore
+      }
+      window.setTimeout(closeNow, 150);
+    });
+    incoming.on('error', closeNow);
+    incoming.on('close', () => window.clearTimeout(fallbackTimer));
+  }
+
+  private getHostReadyDetail(code: string): string {
+    return `Room ${code} ready (1/${this.maxPlayers} players)! Share the code or invite link with friends.`;
   }
 
   private startHostPeer(code: string): void {
@@ -376,87 +425,128 @@ export class OnlineNetClient {
       this.clearConnectTimeout();
       this.clearReconnectTimer();
       this.hostReconnectAttempts = 0;
-      this.setStatus(
-        'waiting',
-        `Room ${code} ready (1/${this.maxPlayers} players)! Share the code or invite link with friends.`,
-      );
+      this.hostRoomOpened = true;
+      // peer.reconnect() emits 'open' again; never downgrade an active connected match back to 'waiting'!
+      if (this.getOpenGuestCount() > 0) {
+        if (this.status !== 'connected') {
+          this.setStatus('connected', `Connected in room ${this.roomCode}!`);
+        }
+        return;
+      }
+      this.setStatus('waiting', this.getHostReadyDetail(code));
     });
 
     peer.on('connection', (incoming) => {
       if (this.peer !== peer) return;
-      const openSlotsUsed = 1 + this.guestConns.size;
+      const openSlotsUsed = 1 + this.getOpenGuestCount();
       if (openSlotsUsed >= this.maxPlayers) {
-        incoming.on('open', () => {
-          try {
-            incoming.send({ type: 'room_full', maxPlayers: this.maxPlayers } satisfies NetMessage);
-          } catch {
-            // Ignore
-          }
-          window.setTimeout(() => {
-            try {
-              incoming.close();
-            } catch {
-              // Ignore
-            }
-          }, 150);
-        });
+        this.rejectIncomingRoomFull(incoming);
         return;
       }
       if (!this.isConnected()) {
         this.setStatus('waiting', `Player joining room ${code}... establishing WebRTC link...`);
       }
-      this.attachHostGuestConnection(incoming);
+      this.attachHostGuestConnection(incoming, peer);
     });
 
     peer.on('error', (err) => {
       if (this.peer !== peer) return;
-      if (err.type === 'unavailable-id' && this.idRetries < 4) {
+      if (
+        err.type === 'unavailable-id' &&
+        !this.hostRoomOpened &&
+        !this.hostUsedCustomCode &&
+        this.idRetries < 4
+      ) {
         this.idRetries += 1;
         this.clearConnectTimeout();
         peer.destroy();
         this.startHostPeer(generateRoomCode());
         return;
       }
-      if (this.isConnected()) return;
+      // Never interrupt an active match over a signaling error
+      if (this.getOpenGuestCount() > 0) return;
+
+      // PeerJS emits 'network' (or socket/server errors when _lastServerId is set) immediately
+      // BEFORE emitting 'disconnected'. Keep status as 'waiting' so peer.on('disconnected')
+      // runs the auto-reconnect loop instead of wiping the room code off-screen.
+      if (
+        this.hostRoomOpened &&
+        this.status === 'waiting' &&
+        !peer.destroyed &&
+        (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error')
+      ) {
+        return;
+      }
+
       this.clearConnectTimeout();
+      this.clearReconnectTimer();
+      this.cleanupPeer();
       this.setStatus('error', this.formatPeerError(err.type, err.message));
     });
 
     peer.on('disconnected', () => {
-      if (this.peer !== peer) return;
-      // Keep signaling alive while open slots remain so P3/P4 can join, without interrupting active matches
-      if (this.isConnected()) {
-        if (this.getOpenGuestCount() + 1 < this.maxPlayers && !peer.destroyed) {
-          try {
-            peer.reconnect();
-          } catch {
-            // Ignore
-          }
-        }
-        return;
-      }
-      if (this.status === 'waiting') {
-        if (this.hostReconnectAttempts < 5 && !peer.destroyed) {
+      if (this.peer !== peer || peer.destroyed) return;
+
+      // Keep signaling alive with backoff while open slots remain so P3/P4 can join,
+      // without interrupting active WebRTC matches.
+      if (this.getOpenGuestCount() > 0) {
+        if (
+          this.getOpenGuestCount() + 1 < this.maxPlayers &&
+          this.hostReconnectAttempts < MAX_HOST_RECONNECT_ATTEMPTS
+        ) {
           this.hostReconnectAttempts += 1;
-          const delay = Math.min(4000, 1000 * this.hostReconnectAttempts);
-          this.setStatus(
-            'waiting',
-            `Room ${code} reconnecting to signaling (${this.hostReconnectAttempts}/5)...`,
-          );
+          const delay = Math.min(8000, 1000 * this.hostReconnectAttempts);
           this.clearReconnectTimer();
           this.reconnectTimer = window.setTimeout(() => {
-            if (this.peer === peer && !peer.destroyed && peer.disconnected && !this.isConnected()) {
+            this.reconnectTimer = null;
+            if (
+              this.peer === peer &&
+              !peer.destroyed &&
+              peer.disconnected &&
+              this.getOpenGuestCount() + 1 < this.maxPlayers
+            ) {
               try {
                 peer.reconnect();
               } catch {
-                this.startHostPeer(code);
+                // Keep active P2P connections intact even if signaling fails
+              }
+            }
+          }, delay);
+        }
+        return;
+      }
+
+      if (this.status === 'waiting') {
+        if (this.hostReconnectAttempts < MAX_HOST_RECONNECT_ATTEMPTS) {
+          this.hostReconnectAttempts += 1;
+          const delay = Math.min(5000, 1000 * this.hostReconnectAttempts);
+          this.setStatus(
+            'waiting',
+            `Room ${code} reconnecting to signaling (${this.hostReconnectAttempts}/${MAX_HOST_RECONNECT_ATTEMPTS})...`,
+          );
+          this.clearReconnectTimer();
+          this.reconnectTimer = window.setTimeout(() => {
+            this.reconnectTimer = null;
+            if (
+              this.peer === peer &&
+              !peer.destroyed &&
+              peer.disconnected &&
+              this.getOpenGuestCount() === 0
+            ) {
+              try {
+                peer.reconnect();
+              } catch {
+                this.setStatus(
+                  'disconnected',
+                  `Room ${code} lost signaling. Tap "Create Online Room" to open a new room.`,
+                );
               }
             }
           }, delay);
         } else {
           this.setStatus(
             'disconnected',
-            `Room ${code} paused while tab was inactive. Tap "Create Online Room" to retry.`,
+            `Room ${code} paused while tab was inactive. Return to tab or tap "Create Online Room" to retry.`,
           );
         }
       }
@@ -473,50 +563,225 @@ export class OnlineNetClient {
     this.disconnect(false);
     this.role = 'guest';
     this.roomCode = code;
+    this.guestJoinRetries = 0;
     this.joinStage = 'signaling';
     this.setStatus('joining', `Connecting to signaling server for room ${code}...`);
 
     const peer = new Peer(getPeerOptions());
     this.peer = peer;
 
-    this.connectTimeout = window.setTimeout(() => {
-      if (this.status === 'joining') {
-        const msg =
-          this.joinStage === 'signaling'
-            ? 'Timed out reaching signaling server (0.peerjs.com). Check your internet/VPN and retry.'
-            : this.joinStage === 'offering'
-              ? `Room "${code}" did not respond. Make sure the Host still has the room open on screen!`
-              : `Room "${code}" found, but WebRTC/TURN relay timed out (carrier NAT or strict firewall). Try Wi-Fi or tap Join again.`;
-        this.setStatus('error', msg);
-        this.cleanupPeer();
-      }
-    }, 22_000);
+    const armGuestTimeout = (timeoutMs: number) => {
+      this.clearConnectTimeout();
+      this.connectTimeout = window.setTimeout(() => {
+        if (this.peer === peer && this.status === 'joining') {
+          const msg =
+            this.joinStage === 'signaling'
+              ? 'Timed out reaching signaling server (0.peerjs.com). Check your internet/VPN and retry.'
+              : this.joinStage === 'offering'
+                ? `Room "${code}" did not respond. Make sure the Host still has the room open on screen!`
+                : `Room "${code}" found, but direct WebRTC connection timed out (carrier NAT or strict firewall). Try Wi-Fi or tap Join again.`;
+          this.setStatus('error', msg);
+          this.cleanupPeer();
+        }
+      }, timeoutMs);
+    };
 
-    peer.on('open', () => {
-      if (this.peer !== peer) return;
+    const dialHost = () => {
+      if (this.peer !== peer || peer.destroyed || this.status !== 'joining') return;
+      this.closeHostConnSilently();
       this.joinStage = 'offering';
-      this.setStatus('joining', `Signaling ready — reaching room ${code}...`);
+      const retryNote =
+        this.guestJoinRetries > 0
+          ? ` (retry ${this.guestJoinRetries}/${MAX_GUEST_UNAVAILABLE_RETRIES})`
+          : '';
+      this.setStatus('joining', `Signaling ready — reaching room ${code}${retryNote}...`);
+      armGuestTimeout(
+        this.guestJoinRetries > 0 ? GUEST_RETRY_CONNECT_TIMEOUT_MS : GUEST_CONNECT_TIMEOUT_MS,
+      );
       const conn = peer.connect(`${PEER_PREFIX}${code}`, {
         reliable: true,
         serialization: 'binary',
       });
       this.attachGuestToHostConnection(conn);
+    };
+
+    armGuestTimeout(GUEST_CONNECT_TIMEOUT_MS);
+
+    peer.on('open', () => {
+      if (this.peer !== peer || this.status !== 'joining') return;
+      dialHost();
     });
 
     peer.on('error', (err) => {
       if (this.peer !== peer) return;
       if (this.isConnected()) return;
+
+      // Transient peer-unavailable is common when the Host just switched back from texting the invite link.
+      // Automatically retry a few times on the existing signaling socket before surfacing an error.
+      if (
+        err.type === 'peer-unavailable' &&
+        this.status === 'joining' &&
+        !peer.destroyed &&
+        this.guestJoinRetries < MAX_GUEST_UNAVAILABLE_RETRIES
+      ) {
+        this.guestJoinRetries += 1;
+        this.closeHostConnSilently();
+        this.clearConnectTimeout();
+        this.clearGuestRetryTimer();
+        const delay = 1500 + (this.guestJoinRetries - 1) * 1000;
+        this.setStatus(
+          'joining',
+          `Waiting for room ${code} to respond (retry ${this.guestJoinRetries}/${MAX_GUEST_UNAVAILABLE_RETRIES})...`,
+        );
+        this.guestRetryTimer = window.setTimeout(() => {
+          this.guestRetryTimer = null;
+          if (this.peer !== peer || peer.destroyed || this.status !== 'joining') return;
+          if (peer.disconnected) {
+            try {
+              peer.reconnect();
+            } catch {
+              this.cleanupPeer();
+              this.setStatus('error', this.formatPeerError(err.type, err.message));
+            }
+          } else {
+            dialHost();
+          }
+        }, delay);
+        return;
+      }
+
       this.clearConnectTimeout();
+      this.clearGuestRetryTimer();
+      this.cleanupPeer();
       this.setStatus('error', this.formatPeerError(err.type, err.message));
     });
   }
 
-  private attachHostGuestConnection(conn: DataConnection): void {
+  private closeHostConnSilently(): void {
+    if (!this.hostConn) return;
+    const prev = this.hostConn;
+    this.hostConn = null;
+    try {
+      prev.close();
+    } catch {
+      // Ignore
+    }
+  }
+
+  private attachHostGuestConnection(conn: DataConnection, ownerPeer: Peer): void {
     const peerId = conn.peer;
-    this.guestConns.set(peerId, conn);
+    const pendingKey = conn.connectionId || peerId;
+
+    const removePending = () => {
+      const entry = this.pendingGuestConns.get(pendingKey);
+      if (entry && entry.conn === conn) {
+        window.clearTimeout(entry.timer);
+        this.pendingGuestConns.delete(pendingKey);
+        return true;
+      }
+      return false;
+    };
+
+    const failPending = () => {
+      if (!removePending()) return;
+      try {
+        conn.close();
+      } catch {
+        // Ignore
+      }
+      if (
+        this.peer === ownerPeer &&
+        this.getOpenGuestCount() === 0 &&
+        this.pendingGuestConns.size === 0 &&
+        this.status === 'waiting'
+      ) {
+        this.setStatus('waiting', this.getHostReadyDetail(this.roomCode));
+      }
+    };
+
+    const handshakeTimer = window.setTimeout(failPending, HOST_PENDING_TIMEOUT_MS);
+    this.pendingGuestConns.set(pendingKey, { conn, timer: handshakeTimer });
+
+    const handleOpenClose = () => {
+      if (this.guestConns.get(peerId) !== conn) return;
+      this.guestConns.delete(peerId);
+      this.guestPings.delete(peerId);
+      this.recomputeHostPing();
+      this.callbacks.onPeerDisconnected?.(peerId);
+      if (this.getOpenGuestCount() === 0) {
+        this.stopPingLoop();
+        if (this.status === 'connected') {
+          this.setStatus(
+            'waiting',
+            `All other players left. Room ${this.roomCode} is still open for friends!`,
+          );
+        }
+        // Revive signaling if it dropped while the room was full/connected
+        if (
+          this.peer === ownerPeer &&
+          !ownerPeer.destroyed &&
+          ownerPeer.disconnected &&
+          this.reconnectTimer === null
+        ) {
+          this.hostReconnectAttempts = 0;
+          try {
+            ownerPeer.reconnect();
+          } catch {
+            // Ignore
+          }
+        }
+      }
+    };
+
+    conn.on('iceStateChanged', (iceState) => {
+      if (iceState === 'failed' || iceState === 'closed') {
+        if (this.guestConns.get(peerId) === conn) {
+          handleOpenClose();
+        } else {
+          failPending();
+        }
+      }
+    });
 
     conn.on('open', () => {
-      if (this.guestConns.get(peerId) !== conn) return;
+      removePending();
+      if (this.peer !== ownerPeer) {
+        try {
+          conn.close();
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+
+      // Re-check room capacity on open in case two guests handshaked simultaneously for the last slot
+      if (!this.guestConns.has(peerId) && 1 + this.getOpenGuestCount() >= this.maxPlayers) {
+        try {
+          conn.send({ type: 'room_full', maxPlayers: this.maxPlayers } satisfies NetMessage);
+        } catch {
+          // Ignore
+        }
+        window.setTimeout(() => {
+          try {
+            conn.close();
+          } catch {
+            // Ignore
+          }
+        }, 150);
+        return;
+      }
+
+      const existing = this.guestConns.get(peerId);
+      if (existing && existing !== conn) {
+        this.guestConns.delete(peerId);
+        try {
+          existing.close();
+        } catch {
+          // Ignore
+        }
+      }
+
+      this.guestConns.set(peerId, conn);
       this.clearConnectTimeout();
       this.clearReconnectTimer();
       const wasConnected = this.status === 'connected';
@@ -544,25 +809,16 @@ export class OnlineNetClient {
       this.callbacks.onMessage(msg, peerId);
     });
 
-    const handleClose = () => {
-      if (this.guestConns.get(peerId) !== conn) return;
-      this.guestConns.delete(peerId);
-      this.guestPings.delete(peerId);
-      this.recomputeHostPing();
-      this.callbacks.onPeerDisconnected?.(peerId);
-      if (this.getOpenGuestCount() === 0) {
-        this.stopPingLoop();
-        if (this.status === 'connected') {
-          this.setStatus(
-            'waiting',
-            `All other players left. Room ${this.roomCode} is still open for friends!`,
-          );
-        }
+    const handleCloseOrError = () => {
+      if (this.guestConns.get(peerId) === conn) {
+        handleOpenClose();
+      } else {
+        failPending();
       }
     };
 
-    conn.on('close', handleClose);
-    conn.on('error', handleClose);
+    conn.on('close', handleCloseOrError);
+    conn.on('error', handleCloseOrError);
   }
 
   private attachGuestToHostConnection(conn: DataConnection): void {
@@ -572,22 +828,31 @@ export class OnlineNetClient {
       if (this.hostConn !== conn) return;
       if (iceState === 'checking' && this.status === 'joining') {
         this.joinStage = 'ice';
-        this.setStatus('joining', `Room ${this.roomCode} found — negotiating WebRTC/TURN link...`);
-      } else if (iceState === 'failed' && this.status === 'joining') {
+        this.setStatus('joining', `Room ${this.roomCode} found — negotiating WebRTC link...`);
+      } else if (iceState === 'failed') {
         this.clearConnectTimeout();
-        this.setStatus(
-          'error',
-          `Room "${this.roomCode}" found, but WebRTC/TURN relay failed (strict firewall or carrier NAT). Try Wi-Fi or retry.`,
-        );
+        this.clearGuestRetryTimer();
+        this.stopPingLoop();
+        const wasJoining = this.status === 'joining';
         this.cleanupPeer();
+        if (wasJoining) {
+          this.setStatus(
+            'error',
+            `Room "${this.roomCode}" found, but direct WebRTC connection failed (strict firewall or carrier NAT). Try Wi-Fi or retry.`,
+          );
+        } else if (this.status === 'connected') {
+          this.setStatus('disconnected', 'WebRTC connection dropped. Tap Join to reconnect.');
+        }
       }
     });
 
     conn.on('open', () => {
       if (this.hostConn !== conn) return;
       this.joinStage = 'open';
+      this.guestJoinRetries = 0;
       this.clearConnectTimeout();
       this.clearReconnectTimer();
+      this.clearGuestRetryTimer();
       this.setStatus('connected', `Connected to room ${this.roomCode}!`);
       this.startPingLoop();
     });
@@ -608,6 +873,7 @@ export class OnlineNetClient {
       }
       if (msg.type === 'room_full') {
         this.clearConnectTimeout();
+        this.clearGuestRetryTimer();
         this.cleanupPeer();
         this.setStatus(
           'error',
@@ -620,9 +886,12 @@ export class OnlineNetClient {
 
     conn.on('close', () => {
       if (this.hostConn !== conn) return;
+      this.clearConnectTimeout();
+      this.clearGuestRetryTimer();
       this.stopPingLoop();
       this.hostConn = null;
       if (this.status === 'connected' || this.status === 'joining') {
+        this.cleanupPeer();
         this.setStatus('disconnected', 'Host closed the room or disconnected.');
       }
     });
@@ -630,6 +899,17 @@ export class OnlineNetClient {
     conn.on('error', (err) => {
       if (this.hostConn !== conn) return;
       this.clearConnectTimeout();
+      this.clearGuestRetryTimer();
+      this.stopPingLoop();
+      const wasJoining = this.status === 'joining';
+      this.cleanupPeer();
+      if (err.type === 'negotiation-failed' || wasJoining) {
+        this.setStatus(
+          'error',
+          `Room "${this.roomCode}" found, but direct WebRTC connection failed (strict firewall or carrier NAT). Try Wi-Fi or retry.`,
+        );
+        return;
+      }
       this.setStatus('error', `Connection error: ${err.message || 'WebRTC channel closed.'}`);
     });
   }
@@ -682,27 +962,32 @@ export class OnlineNetClient {
   public disconnect(notifyIdle = true): void {
     this.clearConnectTimeout();
     this.clearReconnectTimer();
+    this.clearGuestRetryTimer();
     this.stopPingLoop();
     this.cleanupPeer();
     this.role = null;
     this.roomCode = '';
     this.pingMs = null;
     this.hostReconnectAttempts = 0;
+    this.hostRoomOpened = false;
+    this.hostUsedCustomCode = false;
+    this.guestJoinRetries = 0;
     if (notifyIdle) {
       this.setStatus('idle', '');
     }
   }
 
   private cleanupPeer(): void {
-    if (this.hostConn) {
-      const c = this.hostConn;
-      this.hostConn = null;
+    this.closeHostConnSilently();
+    for (const entry of this.pendingGuestConns.values()) {
+      window.clearTimeout(entry.timer);
       try {
-        c.close();
+        entry.conn.close();
       } catch {
         // Ignore
       }
     }
+    this.pendingGuestConns.clear();
     for (const c of this.guestConns.values()) {
       try {
         c.close();
@@ -751,6 +1036,13 @@ export class OnlineNetClient {
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+  }
+
+  private clearGuestRetryTimer(): void {
+    if (this.guestRetryTimer !== null) {
+      window.clearTimeout(this.guestRetryTimer);
+      this.guestRetryTimer = null;
     }
   }
 

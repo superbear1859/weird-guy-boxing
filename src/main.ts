@@ -152,6 +152,9 @@ class WeirdGuyBoxingApp {
   private onlineJoinCode = '';
   private onlineNotice = '';
   private onlineCopyFeedback = false;
+  private lastNetStatus: NetStatus = 'idle';
+  private receivedOnlineWelcome = false;
+  private guestWelcomeCheckTimer: number | null = null;
   private p1Ready = false;
   private p2Ready = false;
   private remoteInputs = new Map<
@@ -1067,7 +1070,7 @@ class WeirdGuyBoxingApp {
         type: 'state_sync',
         state: this.buildCompactSyncState(),
         sfx: [],
-        seq: this.hostSyncSeq + 1,
+        seq: this.hostSyncSeq,
       });
     }
 
@@ -1143,11 +1146,34 @@ class WeirdGuyBoxingApp {
     this.renderOverlay();
   }
 
+  private clearGuestWelcomeCheck(): void {
+    if (this.guestWelcomeCheckTimer !== null) {
+      window.clearTimeout(this.guestWelcomeCheckTimer);
+      this.guestWelcomeCheckTimer = null;
+    }
+  }
+
   private handleNetStatusChange(status: NetStatus, detail = ''): void {
+    const prevStatus = this.lastNetStatus;
+    this.lastNetStatus = status;
     this.updateOnlinePill();
 
     if (status === 'waiting' && this.net.role === 'host' && this.onlineRoom) {
       this.onlineRoom.roomCode = this.net.roomCode;
+    }
+
+    if (status === 'joining' || status === 'idle') {
+      this.receivedOnlineWelcome = false;
+      this.clearGuestWelcomeCheck();
+    }
+
+    if (
+      status === 'creating' ||
+      status === 'joining' ||
+      (status === 'waiting' &&
+        (prevStatus === 'disconnected' || prevStatus === 'error' || prevStatus === 'creating'))
+    ) {
+      this.onlineNotice = '';
     }
 
     if (status === 'connected') {
@@ -1155,11 +1181,27 @@ class WeirdGuyBoxingApp {
         sound.playUiConfirm();
         this.onlineNotice = '';
         this.mode = 'online';
+        if (!this.receivedOnlineWelcome) {
+          this.clearGuestWelcomeCheck();
+          this.guestWelcomeCheckTimer = window.setTimeout(() => {
+            this.guestWelcomeCheckTimer = null;
+            if (
+              this.mode === 'online' &&
+              this.net.role === 'guest' &&
+              this.net.isConnected() &&
+              !this.receivedOnlineWelcome
+            ) {
+              this.net.send({ type: 'request_welcome' });
+            }
+          }, 600);
+        }
       }
       return;
     }
 
     if (status === 'disconnected' || status === 'error') {
+      this.receivedOnlineWelcome = false;
+      this.clearGuestWelcomeCheck();
       sound.setEventTap(null);
       this.onlineNotice = detail || 'Connection closed.';
       if (this.net.role === 'guest') {
@@ -1261,8 +1303,21 @@ class WeirdGuyBoxingApp {
     if (this.mode !== 'online') return;
 
     switch (msg.type) {
+      case 'request_welcome': {
+        if (this.net.role !== 'host' || !this.onlineRoom) return;
+        if (!this.getOnlinePlayer(fromPeerId)) return;
+        this.net.sendTo(fromPeerId, {
+          type: 'room_welcome',
+          yourPlayerId: fromPeerId,
+          room: this.onlineRoom,
+        });
+        break;
+      }
+
       case 'room_welcome': {
         if (this.net.role !== 'guest') return;
+        this.receivedOnlineWelcome = true;
+        this.clearGuestWelcomeCheck();
         this.myOnlineId = msg.yourPlayerId;
         this.onlineRoom = msg.room;
         this.lastOnlineMatchPair = msg.room.activePair ? [...msg.room.activePair] : null;
@@ -1278,6 +1333,10 @@ class WeirdGuyBoxingApp {
 
       case 'room_state': {
         if (this.net.role !== 'guest') return;
+        if (!this.receivedOnlineWelcome) {
+          this.net.send({ type: 'request_welcome' });
+          return;
+        }
         const prevActive = this.getOnlineActiveSlots();
         const prevReady0 = prevActive?.[0].ready ?? false;
         const prevReady1 = prevActive?.[1].ready ?? false;
