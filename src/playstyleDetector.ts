@@ -326,22 +326,23 @@ function buildCoachTip(
   // Matchup-specific coaching when opponent's style is known (Practice or detected)
   if (oppStyle === 'turtle') {
     if (myStyle === 'rushdown') {
-      return 'Speed Masher bounces off Shield Turtle! Mix in Body Hooks (E) or Hydro-Sweeps (F) to go right under their Block!';
+      return 'Speed Masher bounces off Shield Turtle! Mix in low Body Hooks (E) to go under Block, or Hammer Slams (Q) to crack it!';
     }
     if (myStyle === 'turtle') {
-      return 'Guard-wall standoff! Break their shield with Body Hooks (E), Hydro-Sweeps (F), or an armored Hammer Slam (Q)!';
+      return 'Guard-wall standoff! Break their shield with low Body Hooks (E) or an armored Hammer Slam (Q)!';
     }
   }
   if (oppStyle === 'counter') {
     if (myStyle === 'rushdown') {
-      return 'Careful — nonstop swings feed Dodge Ninja’s Perfect Dodges! Pause a beat so you don’t vent PSI, then mix up your timing.';
+      return 'Careful — nonstop swings overheat and feed Dodge Ninja! Pause a beat, then throw a fresh Hydro-Sweep (F) to catch their Dodge!';
     }
     if (myStyle === 'slugger') {
-      return 'Dodge Ninja loves slipping slow Hammers & Uppercuts! Tap fast Jabs (W) or Body Hooks (E) before unloading heavies.';
+      return 'Dodge Ninja slips slow swings — tap Block (S) mid-windup to FEINT and BAIT their Dodge, or catch them with a fresh Hydro-Sweep (F)!';
     }
+    return 'Catch Dodge Ninja’s slips with a fresh Hydro-Sweep (F) for DODGE CATCH!, or tap Block (S) mid-windup to FEINT and bait them!';
   }
   if (oppStyle === 'sniper' && myStyle === 'slugger') {
-    return 'Punch Stopper will interrupt slow windups with Piston Cross! Dodge (A) first, then swing your heavy punish!';
+    return 'Punch Stopper will interrupt slow windups with Piston Cross! Dodge (A) first or FEINT with Block (S), then swing your heavy punish!';
   }
   if (oppStyle === 'rushdown' && myStyle === 'rushdown') {
     return 'Both corners are mashing! Tap Dodge (A) or Block (S) on their 3rd swing to catch them while their pistons overheat!';
@@ -354,23 +355,23 @@ function buildCoachTip(
   switch (myStyle) {
     case 'rushdown':
       if (stats.overheatSwings >= 3) {
-        return 'Your pistons vented PSI from 3+ nonstop swings! Pause half a beat or weave in a Dodge (A) to stay at full speed.';
+        return 'Your pistons vented PSI & slowed down on 3+ nonstop swings! Pause half a beat or weave in a Dodge (A) to stay fast.';
       }
       return oppBot
-        ? `Great speed! Mix in ${oppBot.name}’s weakness (${oppBot.trait.weakAgainst}) so they can’t adapt to your fast swings.`
+        ? `Great speed! Mix in ${oppBot.name}’s weakness (${oppBot.trait.weakAgainst}) and pause between bursts so you don’t overheat.`
         : 'Keep up the fast pace, and weave in Dodge (A) so you don’t vent PSI on 3+ nonstop swings!';
     case 'slugger':
-      return 'Big power! Set up your Uppercuts (D) & Hammers (Q) right after a Dodge (A) so they can’t be interrupted!';
+      return 'Big power! Tap Block (S) mid-windup to FEINT and bait Dodges, or unload Uppercuts (W) & Hammers (Q) right after a Dodge (A)!';
     case 'turtle':
-      return 'Solid Shield Wall! Remember Body Hooks & Sweeps go under Block — tap Dodge (A) when you see a low swing coming.';
+      return 'Solid Shield Wall! High Block stops Jabs, Crosses & Sweeps — watch out for low Body Hooks (E) and Hammer Slams (Q)!';
     case 'sniper':
-      return 'Sharp timing! Keep stuffing slow windups with Piston Cross (R) and draining their Super bar with Body Hooks (E)!';
+      return 'Sharp timing! Stuff slow windups with Piston Cross (R), drain PSI with Body Hooks (E), and catch dodgers with Hydro-Sweep (F)!';
     case 'counter':
-      return 'Slick Dodge Ninja reflexes! Follow every Perfect Dodge with Jab (W) for a guard-piercing 3-Hit Piston Flurry!';
+      return 'Slick Dodge Ninja reflexes! Follow every Perfect Dodge with Jab (D) for a guard-piercing 3-Hit Piston Flurry — watch out for Hydro-Sweeps!';
     case 'balanced':
     default:
       return oppBot
         ? `Balanced boxing! Target ${oppBot.name}’s weakness (${oppBot.trait.weakAgainst}) and watch for Perfect Dodge Flurries!`
-        : 'Nice all-around mix! Try focusing on Perfect Dodges (A) or Cross Interrupts (R) to push your advantage!';
+        : 'Nice all-around mix! Try catching Dodges with fresh Hydro-Sweeps (F) or baiting them with Block-Cancel Feints (S)!';
   }
 }

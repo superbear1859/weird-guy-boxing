@@ -286,7 +286,7 @@ class WeirdGuyBoxingApp {
               </button>
               <button id="touch-block" class="touch-btn block" type="button">
                 <span>BLOCK</span>
-                <span class="touch-sub">HOLD HIGH</span>
+                <span class="touch-sub">HOLD / FEINT</span>
               </button>
               <button id="touch-cross" class="touch-btn cross" type="button">
                 <span>CROSS</span>
@@ -294,7 +294,7 @@ class WeirdGuyBoxingApp {
               </button>
               <button id="touch-sweep" class="touch-btn sweep" type="button">
                 <span>SWEEP</span>
-                <span class="touch-sub">BYPASS BLOCK</span>
+                <span class="touch-sub">CATCH DODGE!</span>
               </button>
             </div>
             <div class="touch-group touch-right">
@@ -2620,7 +2620,7 @@ class WeirdGuyBoxingApp {
         <div class="title-kicker">8 Attacks • ${ALL_BOT_IDS.length} Bots • 3 Arena Levels • Left Blue vs Right Orange</div>
         <h1 class="hero-title">WEIRD GUY BOXING</h1>
         <p class="hero-sub">
-          Master <strong>8 distinct hydraulic attacks</strong>—Jab, PSI-draining <strong>Body Hook</strong>, windup-breaking <strong>Piston Cross</strong>, guard-sweeping <strong>Hydro-Sweep</strong>, Uppercut, armor-piercing <strong>Hammer Slam</strong>, <strong>3-Hit Piston Flurry</strong>, and <strong>Hydro-Super</strong>—to <strong>POP their head back!</strong>
+          Master <strong>8 distinct hydraulic attacks</strong>—Jab, PSI-draining <strong>Body Hook</strong>, windup-breaking <strong>Piston Cross</strong>, dodge-catching <strong>Hydro-Sweep</strong>, Uppercut, armor-piercing <strong>Hammer Slam</strong>, <strong>3-Hit Piston Flurry</strong>, and <strong>Hydro-Super</strong>—to <strong>POP their head back!</strong>
         </p>
         <div class="cta-stack">
           <button id="btn-start-arcade" class="btn btn-primary">1P Arcade Circuit (3 Levels • ${ALL_BOT_IDS.length - 1} Bouts)</button>
@@ -2681,22 +2681,22 @@ class WeirdGuyBoxingApp {
             <div><strong>D</strong> (or →) — Fast <strong>Jab</strong> / <strong>3-Hit Flurry</strong> after Perfect Dodge!</div>
             <div><strong>E</strong> (or Z) — Low <strong>Body Hook</strong> (bypasses Block &amp; drains PSI!)</div>
             <div><strong>R</strong> (or C) — <strong>Piston Cross</strong> (interrupts opponent windups for 1.5x!)</div>
-            <div><strong>F</strong> (or V) — <strong>Hydro-Sweep</strong> (wide arc that <strong>goes through Blocks</strong>!)</div>
+            <div><strong>F</strong> (or V) — <strong>Hydro-Sweep</strong> (fresh arc <strong>catches Dodges (+35%)</strong>! Stopped by Block)</div>
             <div><strong>W</strong> (or ↑) — Heavy <strong>Uppercut</strong> / <strong>Hydro-Super</strong> at 100% PSI</div>
-            <div><strong>Q</strong> (or X) — <strong>Hammer Slam</strong> • <strong>A</strong> Dodge • <strong>S</strong> Block • <strong>Esc / P</strong> Pause</div>
+            <div><strong>Q</strong> (or X) — <strong>Hammer Slam</strong> • <strong>A</strong> Dodge • <strong>S</strong> Block / <strong>Feint</strong> • <strong>Esc / P</strong> Pause</div>
           </div>
           <div class="help-box">
             <h3>Player 2 — Orange Corner (2P Versus)</h3>
             <div><strong>← or J</strong> — Fast <strong>Jab</strong> / <strong>3-Hit Piston Flurry</strong></div>
             <div><strong>U or ,</strong> — Low <strong>Body Hook</strong> (bypasses Block &amp; drains PSI)</div>
             <div><strong>P or /</strong> — <strong>Piston Cross</strong> (interrupts opponent windups!)</div>
-            <div><strong>; or N</strong> — <strong>Hydro-Sweep</strong> (goes through Blocks!)</div>
+            <div><strong>; or N</strong> — <strong>Hydro-Sweep</strong> (fresh arc catches Dodges! Stopped by Block)</div>
             <div><strong>↑ or I</strong> — Heavy <strong>Uppercut / Hydro-Super</strong></div>
-            <div><strong>O or .</strong> — <strong>Hammer Slam</strong> • <strong>→ / L</strong> Dodge • <strong>↓ / K</strong> Block • <strong>Esc</strong> Pause</div>
+            <div><strong>O or .</strong> — <strong>Hammer Slam</strong> • <strong>→ / L</strong> Dodge • <strong>↓ / K</strong> Block / <strong>Feint</strong> • <strong>Esc</strong> Pause</div>
           </div>
           <div class="help-box">
             <h3>⚡ Tactical Counters (Rock-Paper-Pistons!)</h3>
-            <div>A <strong>Perfect Dodge</strong> makes your next hit <strong>UNDODGEABLE</strong> (Jab = <strong>3-Hit Flurry</strong>!). Tap <strong>Block</strong> right before impact to <strong>PARRY</strong> (0 chip + Counter opening!). <strong>Mix up attacks</strong> for a <strong>+10% MIX-UP</strong> bonus—spamming one move turns stale! <strong>Cross</strong> interrupts windups, <strong>Hook</strong> &amp; <strong>Sweep</strong> bypass Block, and <strong>Hammer</strong> pierces armor!</div>
+            <div><strong>Body Hook</strong> bypasses Block, fresh <strong>Hydro-Sweep</strong> catches Dodges (<strong>DODGE CATCH!</strong>), <strong>Cross</strong> interrupts windups, and <strong>Hammer</strong> cracks armor &amp; Block! Tap <strong>Block</strong> mid-windup (Hook/Sweep/Upper/Hammer) to <strong>FEINT</strong> (-6 PSI) and trap empty Dodges (<strong>BAITED!</strong>). 3+ nonstop swings trigger <strong>Overheat</strong>—pause or mix up attacks for <strong>+10% MIX-UP</strong>!</div>
           </div>
           <div class="help-box">
             <h3>🏆 20 Bots • 3 Arena Levels • Final Boss</h3>

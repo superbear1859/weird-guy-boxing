@@ -33,6 +33,7 @@ export interface PlaystyleConfig {
   neutralBlockDurMs: [number, number];
   moveBias: Record<AttackButton, number>;
   temperature: number;
+  feintRate?: number;
 }
 
 export interface PracticeStyleMeta {
@@ -78,7 +79,7 @@ export const PRACTICE_STYLE_INFO: Record<PracticeStyleId, PracticeStyleMeta> = {
     emoji: '💨',
     blurb: 'Patient dodger that waits to slip your punches and rip 3-Hit Flurries.',
     counterTip:
-      'Bait their dodge or time a quick follow-up; watch out for their guard-piercing 3-Hit Flurry!',
+      'Catch their slips with a fresh Hydro-Sweep (F) for DODGE CATCH!, or tap Block (S) mid-windup to FEINT and bait them!',
   },
   rushdown: {
     id: 'rushdown',
@@ -87,7 +88,7 @@ export const PRACTICE_STYLE_INFO: Record<PracticeStyleId, PracticeStyleMeta> = {
     emoji: '⚡',
     blurb: 'Nonstop fast Jabs and Hooks trying to rush you down up close.',
     counterTip:
-      'Let them vent PSI and overheat on 3+ nonstop swings, or time Dodge (A) / Parry (S) to flip momentum!',
+      'Let them vent PSI and slow down on 3+ nonstop swings, or time Dodge (A) / Parry (S) to flip momentum!',
   },
   sniper: {
     id: 'sniper',
@@ -105,7 +106,7 @@ export const PRACTICE_STYLE_INFO: Record<PracticeStyleId, PracticeStyleMeta> = {
     emoji: '🛡️',
     blurb: 'Holds a stubborn high guard wall and punishes blocked swings.',
     counterTip:
-      'Crack their high Block with Body Hooks (E), Hydro-Sweeps (F), or Hammer Slams (Q)!',
+      'Crack their high Block with Body Hooks (E) or Hammer Slams (Q) — Jabs, Crosses & Sweeps get blocked!',
   },
   slugger: {
     id: 'slugger',
@@ -114,7 +115,7 @@ export const PRACTICE_STYLE_INFO: Record<PracticeStyleId, PracticeStyleMeta> = {
     emoji: '🔨',
     blurb: 'Loads up armored Uppercuts and Hammer Slams for huge Head-Pop hits.',
     counterTip:
-      'Plain Jabs bounce off heavy windups—use Piston Cross (R) to INTERRUPT or Dodge (A) for a 3-Hit Flurry!',
+      'Plain Jabs bounce off heavy windups—use Piston Cross (R) to INTERRUPT, and watch out for Feints before dodging!',
   },
   default: {
     id: 'default',
@@ -183,6 +184,7 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     neutralBlockDurMs: [120, 180],
     moveBias: { jab: 1.45, hook: 1.25, cross: 1.15, sweep: 0.9, uppercut: 0.6, hammer: 0.45 },
     temperature: 0.4,
+    feintRate: 0,
   },
   counter: {
     key: 'counter',
@@ -199,6 +201,7 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     neutralBlockDurMs: [180, 260],
     moveBias: { jab: 1.0, hook: 1.1, cross: 1.05, sweep: 1.0, uppercut: 0.9, hammer: 0.85 },
     temperature: 0.38,
+    feintRate: 0.1,
   },
   slugger: {
     key: 'slugger',
@@ -215,6 +218,7 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     neutralBlockDurMs: [180, 280],
     moveBias: { jab: 0.55, hook: 1.1, cross: 0.85, sweep: 1.25, uppercut: 1.4, hammer: 1.55 },
     temperature: 0.45,
+    feintRate: 0.65,
   },
   turtle: {
     key: 'turtle',
@@ -231,6 +235,7 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     neutralBlockDurMs: [320, 560],
     moveBias: { jab: 1.05, hook: 1.15, cross: 1.0, sweep: 1.0, uppercut: 1.0, hammer: 0.95 },
     temperature: 0.42,
+    feintRate: 0.2,
   },
   sniper: {
     key: 'sniper',
@@ -247,6 +252,7 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     neutralBlockDurMs: [180, 300],
     moveBias: { jab: 0.9, hook: 1.4, cross: 1.45, sweep: 1.25, uppercut: 0.75, hammer: 0.7 },
     temperature: 0.38,
+    feintRate: 0.45,
   },
 };
 
@@ -419,6 +425,7 @@ export class StyleAIController implements AiController {
   private plannedDodgeAtRemainingMs = 0;
   private lastTrackedOppAction = '';
   private lastTrackedOppTimer = -1;
+  private feintArmed = false;
 
   constructor(cfg: PlaystyleConfig) {
     this.cfg = cfg;
@@ -433,6 +440,7 @@ export class StyleAIController implements AiController {
     this.plannedDodgeAtRemainingMs = 0;
     this.lastTrackedOppAction = '';
     this.lastTrackedOppTimer = -1;
+    this.feintArmed = false;
   }
 
   public update(dtMs: number, me: FighterState, opp: FighterState, match: MatchState): FighterInput {
@@ -444,6 +452,29 @@ export class StyleAIController implements AiController {
 
     const myStats = BOT_ROSTER[me.chassisId].stats;
     const myCrossWindup = Math.max(175, Math.round(myStats.jabWindupMs * 1.18));
+
+    // 0. Block-Cancel Feint: if we armed a feint on a medium/heavy windup and the opponent
+    // commits to Dodge inside our feint window, pull the punch back to BAIT them!
+    const inFeintableWindup =
+      me.action === 'hook_windup' ||
+      me.action === 'sweep_windup' ||
+      me.action === 'uppercut_windup' ||
+      me.action === 'hammer_windup';
+    if (inFeintableWindup && this.feintArmed) {
+      if (
+        opp.action === 'dodge' &&
+        me.actionTimerMs >= 55 &&
+        me.actionTimerMs <= me.actionDurationMs * 0.82 &&
+        me.pressure >= 6
+      ) {
+        input.blockHeld = true;
+        this.feintArmed = false;
+        this.neutralCooldownMs = 0;
+        return input;
+      }
+    } else if (!inFeintableWindup) {
+      this.feintArmed = false;
+    }
 
     const oppInWindup = opp.action.endsWith('_windup');
     const isNewOppAttack =
@@ -577,6 +608,9 @@ export class StyleAIController implements AiController {
       }
       const move = this.pickBestAttack(me, opp, false, 999);
       this.pressAttack(input, move);
+      this.feintArmed =
+        (move === 'hook' || move === 'sweep' || move === 'uppercut' || move === 'hammer') &&
+        Math.random() < (this.cfg.feintRate ?? 0);
       this.neutralCooldownMs = this.rollCooldown();
       return input;
     }
@@ -601,11 +635,33 @@ export class StyleAIController implements AiController {
     const isFastBlockable =
       opp.action === 'jab_windup' ||
       opp.action === 'cross_windup' ||
-      opp.action === 'flurry_windup';
+      opp.action === 'flurry_windup' ||
+      opp.action === 'sweep_windup';
     const isSuper = opp.action === 'super_windup';
+    const isFreshSweep =
+      opp.action === 'sweep_windup' &&
+      opp.currentAttackOverheat === 0 &&
+      opp.currentAttackStale === 0;
 
-    if (opp.currentAttackUndodgeable) {
+    if (opp.currentAttackUndodgeable || isFreshSweep) {
+      if (
+        isFreshSweep &&
+        totalToHit - this.cfg.reactionMs > myCrossWindup + 20 &&
+        Math.random() < this.cfg.interruptRate
+      ) {
+        this.plannedReaction = 'cross';
+        return;
+      }
       if (isFastBlockable || isSuper) {
+        if (
+          isFreshSweep &&
+          me.dodgeCooldownMs <= 0 &&
+          Math.random() < (1 - this.cfg.preferBlockRate) * 0.45
+        ) {
+          this.plannedReaction = 'dodge';
+          this.plannedDodgeAtRemainingMs = 55 + Math.random() * 75;
+          return;
+        }
         this.plannedReaction = 'block';
         return;
       }
@@ -697,7 +753,7 @@ export class StyleAIController implements AiController {
         btn: 'sweep',
         windup: Math.max(255, Math.round(stats.hookWindupMs * 1.15)),
         totalCycle: Math.max(255, Math.round(stats.hookWindupMs * 1.15)) + 385,
-        baseDmg: stats.jabDamage * 1.45 * (oppBlocking ? 1.2 : 1),
+        baseDmg: stats.jabDamage * 1.45,
       },
       {
         btn: 'uppercut',
@@ -727,9 +783,11 @@ export class StyleAIController implements AiController {
       let val = c.baseDmg * perceivedMult * this.cfg.moveBias[c.btn];
 
       if (oppBlocking) {
-        if (c.btn === 'jab' || c.btn === 'cross') val *= 0.15;
-        else if (c.btn === 'hook' || c.btn === 'sweep') val *= 1.4;
+        if (c.btn === 'jab' || c.btn === 'cross' || c.btn === 'sweep') val *= 0.15;
+        else if (c.btn === 'hook') val *= 1.45;
         else val *= 1.3;
+      } else if (c.btn === 'sweep' && opp.action === 'dodge') {
+        val *= 1.6;
       }
       if (c.btn === 'hook' && opp.pressure >= 40) {
         val += stats.hookPressureDrain * 0.22 * perceivedMult;

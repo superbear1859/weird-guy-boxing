@@ -769,6 +769,23 @@ export class MatchEngine {
       }
     }
 
+    // Block-Cancel Feint (Pump-Fake): tap Block (S) mid-windup on Hook/Sweep/Uppercut/Hammer to bait Dodges!
+    const canFeintCancel =
+      (f.action === 'hook_windup' ||
+        f.action === 'sweep_windup' ||
+        f.action === 'uppercut_windup' ||
+        f.action === 'hammer_windup') &&
+      input.blockHeld &&
+      f.actionTimerMs >= 55 &&
+      f.actionTimerMs <= f.actionDurationMs * 0.82 &&
+      f.pressure >= 6 &&
+      !f.currentAttackUndodgeable;
+
+    if (canFeintCancel) {
+      this.startFeintCancel(f);
+      return;
+    }
+
     const canSlipOutOfHitstun =
       f.action === 'hitstun' &&
       input.dodgePressed &&
@@ -937,22 +954,22 @@ export class MatchEngine {
             : 0;
       if (f.currentAttackOverheat > 0) {
         this.state.boutStats[f.side].overheatSwings += 1;
-        const rawVentCost = f.currentAttackOverheat >= 2 ? 14 : 8;
+        const rawVentCost = f.currentAttackOverheat >= 2 ? 16 : 10;
         const ventCost = waterCooled ? Math.round(rawVentCost * 0.5) : rawVentCost;
         f.pressure = Math.max(0, f.pressure - ventCost);
-        const lowPsi = f.pressure < 20;
-        const lowPsiSputter = lowPsi ? (waterCooled ? 30 : 60) : 0;
-        const baseRec = f.currentAttackOverheat >= 2 ? 105 : 45;
+        const lowPsi = f.pressure < 25;
+        const lowPsiSputter = lowPsi ? (waterCooled ? 35 : 75) : 0;
+        const baseRec = f.currentAttackOverheat >= 2 ? 140 : 65;
         f.extraRecoverMs = (waterCooled ? Math.round(baseRec * 0.6) : baseRec) + lowPsiSputter;
         if (kind !== 'uppercut' && kind !== 'hammer') {
           const rawWindupPen =
             f.currentAttackOverheat >= 2
               ? lowPsi
-                ? 85
-                : 50
+                ? 135
+                : 95
               : lowPsi
-                ? 55
-                : 25;
+                ? 85
+                : 55;
           windupPenaltyMs = waterCooled ? Math.round(rawWindupPen * 0.5) : rawWindupPen;
         }
         const ventX = f.side === 0 ? 350 : 610;
@@ -989,6 +1006,22 @@ export class MatchEngine {
     f.lastAttackKind = kind;
     f.repeatDecayMs = 2200;
     return windupPenaltyMs;
+  }
+
+  private startFeintCancel(f: FighterState): void {
+    f.action = 'taunt';
+    f.actionTimerMs = 0;
+    f.actionDurationMs = 115;
+    f.actionHitApplied = false;
+    f.telegraphKind = 'feint';
+    f.telegraphFlashMs = 150;
+    f.currentAttackUndodgeable = false;
+    f.extraRecoverMs = 0;
+    f.pressure = Math.max(0, f.pressure - 6);
+    sound.playHydraulicHiss('light');
+    const x = f.side === 0 ? 350 : 610;
+    this.spawnPuff(x, 285, '#FDE047');
+    this.spawnCallout('FEINT!', 'FAKE-OUT!', x, 215, '#FEF08A', '#854D0E', 0.88);
   }
 
   private startDodge(f: FighterState): void {
@@ -1277,7 +1310,18 @@ export class MatchEngine {
       case 'dodge':
         f.action = 'idle';
         f.actionTimerMs = 0;
-        f.dodgeCooldownMs = stats.dodgeCooldownMs;
+        if (!f.actionHitApplied) {
+          f.counterWindowMs = Math.max(f.counterWindowMs, 380);
+          f.pressure = Math.max(0, f.pressure - 8);
+          f.dodgeCooldownMs = stats.dodgeCooldownMs + 220;
+          if (this.state.phase === 'fighting') {
+            const x = f.side === 0 ? 350 : 610;
+            this.spawnPuff(x, 290, '#CBD5E1');
+            this.spawnCallout('BAITED!', '-8 PSI • OPEN!', x, 215, '#FDE68A', '#78350F', 0.9);
+          }
+        } else {
+          f.dodgeCooldownMs = stats.dodgeCooldownMs;
+        }
         break;
       case 'jab_recover':
       case 'hook_recover':
@@ -1337,12 +1381,20 @@ export class MatchEngine {
                   ? 280
                   : 255;
 
-    // 1. Check DODGE! (Post-Perfect-Dodge attacks CANNOT be dodged!)
+    // 1. Check DODGE! (Post-Perfect-Dodge attacks AND fresh wide Hydro-Sweep CANNOT be side-dodged!)
     let undodgeableStrike = false;
+    let dodgeCaught = false;
+    const isFreshSweep =
+      kind === 'sweep' &&
+      attacker.currentAttackOverheat === 0 &&
+      attacker.currentAttackStale === 0;
     if (defender.action === 'dodge') {
       if (attacker.currentAttackUndodgeable) {
         undodgeableStrike = true;
+      } else if (isFreshSweep) {
+        dodgeCaught = true;
       } else {
+        defender.actionHitApplied = true;
         defBout.dodges += 1;
         defender.consecutiveHitsTaken = 0;
         const isPerfect = defender.actionTimerMs <= defStats.perfectWindowMs + 35;
@@ -1421,10 +1473,10 @@ export class MatchEngine {
     // 2. Check BLOCK!
     let bypassedBlock = false;
     if (defender.action === 'block') {
-      if (kind === 'hook' || kind === 'sweep' || kind === 'flurry') {
-        // Low Body Hook, wide Hydro-Sweep, and Perfect-Dodge Piston Flurry GO RIGHT THROUGH high Block!
+      if (kind === 'hook' || kind === 'flurry') {
+        // Low Body Hook and Perfect-Dodge Piston Flurry GO RIGHT THROUGH high Block!
         bypassedBlock = true;
-      } else if (kind === 'jab' || kind === 'cross') {
+      } else if (kind === 'jab' || kind === 'cross' || kind === 'sweep') {
         defBout.blocks += 1;
         defender.consecutiveHitsTaken = 0;
 
@@ -1626,7 +1678,7 @@ export class MatchEngine {
     } else if (kind === 'cross') {
       baseDmg = atkStats.jabDamage * (interrupted ? 1.5 : 1.3);
     } else if (kind === 'sweep') {
-      baseDmg = atkStats.jabDamage * 1.45 * (bypassedBlock ? 1.2 : 1);
+      baseDmg = atkStats.jabDamage * 1.45 * (dodgeCaught ? 1.35 : bypassedBlock ? 1.2 : 1);
     } else if (kind === 'flurry') {
       const stepMult = flurryHitIndex === 1 ? 0.8 : flurryHitIndex === 2 ? 0.92 : 1.28;
       baseDmg = atkStats.jabDamage * stepMult;
@@ -1653,7 +1705,7 @@ export class MatchEngine {
     if (isLavaRage) baseDmg *= 1.15;
 
     // Stale Move Scaling, Hydraulic Overheat & Mix-Up Reward
-    const staleLevel = !isCounter && !bypassedBlock ? attacker.currentAttackStale : 0;
+    const staleLevel = !isCounter && !bypassedBlock && !dodgeCaught ? attacker.currentAttackStale : 0;
     const overheatLevel = !isCounter ? attacker.currentAttackOverheat : 0;
     const staleMult = staleLevel >= 2 ? 0.72 : staleLevel === 1 ? 0.88 : 1;
     const overheatMult =
@@ -2039,21 +2091,24 @@ export class MatchEngine {
         interrupted || traitEval.outcome === 'weak' ? 1.18 : 1.04,
       );
     } else if (kind === 'sweep') {
-      sound.playSweepHit(bypassedBlock);
-      s.hitStopMs = bypassedBlock || traitEval.outcome === 'weak' ? 105 : 65;
-      s.shakeMs = bypassedBlock || traitEval.outcome === 'weak' ? 195 : 125;
-      s.shakeIntensity = bypassedBlock || traitEval.outcome === 'weak' ? 9.5 : 6.5;
-      const title = bypassedBlock
-        ? 'GUARD SWEEP!'
-        : traitEval.outcome === 'weak' && traitEval.callout
-          ? traitEval.callout
-          : isCounter
-            ? 'COUNTER SWEEP!'
-            : isWeirdMech
-              ? '💧 WATER SWEEP!'
-              : 'HYDRO-SWEEP!';
+      sound.playSweepHit(bypassedBlock || dodgeCaught);
+      s.hitStopMs = bypassedBlock || dodgeCaught || traitEval.outcome === 'weak' ? 105 : 65;
+      s.shakeMs = bypassedBlock || dodgeCaught || traitEval.outcome === 'weak' ? 195 : 125;
+      s.shakeIntensity = bypassedBlock || dodgeCaught || traitEval.outcome === 'weak' ? 9.5 : 6.5;
+      const title = dodgeCaught
+        ? 'DODGE CATCH!'
+        : bypassedBlock
+          ? 'GUARD SWEEP!'
+          : traitEval.outcome === 'weak' && traitEval.callout
+            ? traitEval.callout
+            : isCounter
+              ? 'COUNTER SWEEP!'
+              : isWeirdMech
+                ? '💧 WATER SWEEP!'
+                : 'HYDRO-SWEEP!';
       const subParts = [`-${finalDmg} HP`];
       if (pressureDrained > 0) subParts.push(`-${pressureDrained} PSI`);
+      if (dodgeCaught) subParts.push('SLIP CAUGHT!');
       if (bypassedBlock) subParts.push('BLOCK BYPASSED!');
       if (traitEval.outcome === 'weak') subParts.push('WEAKNESS!');
       if (isMixup) subParts.push('MIX-UP +10%!');
@@ -2063,9 +2118,9 @@ export class MatchEngine {
         subParts.join(' • '),
         impactX,
         215,
-        isWeirdMech ? '#67E8F9' : bypassedBlock || traitEval.outcome === 'weak' ? '#F9A8D4' : '#FBCFE8',
-        isWeirdMech ? '#0E7490' : '#831843',
-        bypassedBlock || traitEval.outcome === 'weak' ? 1.18 : 1.04,
+        dodgeCaught ? '#FDE047' : isWeirdMech ? '#67E8F9' : bypassedBlock || traitEval.outcome === 'weak' ? '#F9A8D4' : '#FBCFE8',
+        dodgeCaught ? '#854D0E' : isWeirdMech ? '#0E7490' : '#831843',
+        dodgeCaught || bypassedBlock || traitEval.outcome === 'weak' ? 1.18 : 1.04,
       );
     } else if (kind === 'hammer') {
       sound.playHammerHit(Boolean(traitEval.pierced));

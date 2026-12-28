@@ -79,10 +79,8 @@ export class PunchOutAI {
 
     if (this.reactionCooldownMs <= 0) {
       const oppJab = opp.action === 'jab_windup';
-      const oppHookCrossOrSweep =
-        opp.action === 'hook_windup' ||
-        opp.action === 'cross_windup' ||
-        opp.action === 'sweep_windup';
+      const oppSweep = opp.action === 'sweep_windup';
+      const oppHookOrCross = opp.action === 'hook_windup' || opp.action === 'cross_windup';
       const oppHeavy =
         opp.action === 'uppercut_windup' ||
         opp.action === 'hammer_windup' ||
@@ -123,8 +121,27 @@ export class PunchOutAI {
           return input;
         }
         this.reactionCooldownMs = 360;
-      } else if (oppHookCrossOrSweep && opp.actionTimerMs > 95) {
-        // Hooks, Crosses, and guard-bypassing Hydro-Sweeps must be dodged!
+      } else if (oppSweep && opp.actionTimerMs > 105) {
+        // Fresh Hydro-Sweeps catch side-dodges — smart bots Block or Cross-interrupt, while jumpy bots get caught!
+        const isFreshSweep = opp.currentAttackOverheat === 0 && opp.currentAttackStale === 0;
+        const blockChance = this.getBlockChance(me.chassisId, diff) * (isFreshSweep ? 1.15 : 0.7);
+        if (Math.random() < Math.min(0.68, blockChance)) {
+          this.currentStep = { kind: 'block', durationMs: 280 };
+          this.stepTimerMs = 0;
+          this.reactionCooldownMs = 420 / intensity;
+          input.blockHeld = true;
+          return input;
+        }
+        if (!isFreshSweep && Math.random() < this.getDodgeChance(me.chassisId, diff, false) * 0.75) {
+          input.dodgePressed = true;
+          this.reactionCooldownMs = 480 / intensity;
+          this.queue = [];
+          this.currentStep = null;
+          return input;
+        }
+        this.reactionCooldownMs = 320;
+      } else if (oppHookOrCross && opp.actionTimerMs > 95) {
+        // Body Hooks bypass Block and Crosses hit hard — dodge them!
         const dodgeChance = opp.currentAttackUndodgeable
           ? 0
           : this.getDodgeChance(me.chassisId, diff, false) * 0.85;
