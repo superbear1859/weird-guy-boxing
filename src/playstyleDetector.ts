@@ -109,7 +109,7 @@ export function detectPlaystyle(
     stats.punchesThrown,
     nonSpecialThrows + t.flurry + t.super,
   );
-  const totalActions = totalThrows + stats.blocks + stats.dodges;
+  const totalActions = totalThrows + stats.blocks + stats.dodges + stats.feints;
 
   if (totalActions < 5) {
     return {
@@ -147,6 +147,7 @@ export function detectPlaystyle(
   const blockVsDodge = totalDefense > 0 ? stats.blocks / totalDefense : 0;
   const dodgePerThrow = stats.dodges / Math.max(1, nonSpecialThrows);
   const crossMinusJab = crossShare - jabShare;
+  const mindGameRatePer10s = ((stats.feints + stats.baitedDodges + stats.dodgeCatches) / sec) * 10;
 
   // --- Raw affinity scores for each of the 5 playstyles ---
   // Calibrated against empirical telemetry of all 5 styles while staying responsive to human tempo.
@@ -167,18 +168,19 @@ export function detectPlaystyle(
     clamp01((blockRatePer10s - 0.5) / 0.8) * 1.6 -
     clamp01((crossMinusJab - 0.18) / 0.14) * 1.1;
 
-  // 3. Punch Stopper: Crosses clearly outnumber Jabs, windup Interrupts, Hook/Sweep PSI drain
+  // 3. Punch Stopper: Crosses outnumber Jabs, windup Interrupts, Hook PSI drain, Feints & Dodge Catches
   const sniperRaw =
     clamp01((crossShare - 0.24) / 0.14) * 3.2 +
     clamp01((crossMinusJab - 0.1) / 0.18) * 2.4 +
     clamp01((interruptRatePer10s - 1.0) / 1.3) * 1.5 +
-    clamp01(psiDrainPer10s / 30) * 0.6 -
+    clamp01(psiDrainPer10s / 30) * 0.6 +
+    clamp01(mindGameRatePer10s / 1.2) * 0.9 -
     clamp01((jabShare - 0.17) / 0.1) * 1.8 -
     clamp01((heavyShare - 0.3) / 0.18) * 1.4 -
     clamp01((blockFrac - 0.1) / 0.12) * 1.6 -
     clamp01((flurryLandedShare - 0.32) / 0.2) * 1.4;
 
-  // 4. Speed Masher: high Jab + Hook share, rapid tempo, Overheat swings, low defense
+  // 4. Speed Masher: high Jab + Hook share, rapid tempo, Overheat swings, low defense/feints
   const rushdownRaw =
     clamp01((jabShare - 0.15) / 0.1) * 3.4 +
     clamp01((fastShare - 0.4) / 0.2) * 1.8 +
@@ -186,13 +188,15 @@ export function detectPlaystyle(
     clamp01((throwRatePer10s - 11.5) / 5.5) * 1.0 -
     clamp01((blockFrac - 0.07) / 0.12) * 1.8 -
     clamp01((dodgePerThrow - 0.08) / 0.12) * 1.6 -
-    clamp01((heavyShare - 0.28) / 0.18) * 1.4;
+    clamp01((heavyShare - 0.28) / 0.18) * 1.4 -
+    clamp01(stats.feints / 3) * 0.9;
 
-  // 5. Big Smasher: heavy Uppercut + Hammer Slam share (~34%+) & Guard Breaks
+  // 5. Big Smasher: heavy Uppercut + Hammer Slam share (~34%+), Guard Breaks & Heavy Feints
   const sluggerRaw =
     clamp01((heavyShare - 0.29) / 0.2) * 4.4 +
     clamp01((t.uppercut + t.hammer - 4) / 8) * 1.2 +
-    clamp01(stats.guardBreaks / 2) * 0.8 -
+    clamp01(stats.guardBreaks / 2) * 0.8 +
+    (heavyShare >= 0.24 ? clamp01((stats.feints + stats.baitedDodges) / 3) * 0.65 : 0) -
     clamp01((jabShare - 0.16) / 0.12) * 1.2 -
     clamp01((blockFrac - 0.1) / 0.12) * 1.4 -
     clamp01((dodgePerThrow - 0.12) / 0.14) * 1.0;
@@ -268,6 +272,24 @@ function buildEvidence(
   const heavies = t.uppercut + t.hammer;
   const fastSwings = t.jab + t.hook;
 
+  const feintTag =
+    stats.feints > 0 && stats.baitedDodges > 0
+      ? `${stats.feints} Feint${stats.feints === 1 ? '' : 's'} (${stats.baitedDodges} Baited)`
+      : stats.feints > 0
+        ? `${stats.feints} Feint${stats.feints === 1 ? '' : 's'}`
+        : stats.baitedDodges >= 2
+          ? `${stats.baitedDodges} Dodges Baited`
+          : '';
+
+  const withMindGames = (parts: string[], fallback: string): string => {
+    if (feintTag && parts.length < 3 && !parts.some((p) => p.includes('Feint') || p.includes('Baited'))) {
+      parts.push(feintTag);
+    } else if (stats.dodgeCatches > 0 && parts.length < 3 && !parts.some((p) => p.includes('Dodge Catch'))) {
+      parts.push(`${stats.dodgeCatches} Dodge Catch${stats.dodgeCatches === 1 ? '' : 'es'}`);
+    }
+    return parts.length > 0 ? `${parts.join(' • ')}!` : fallback;
+  };
+
   switch (style) {
     case 'counter': {
       const parts: string[] = [];
@@ -275,14 +297,14 @@ function buildEvidence(
       else if (stats.dodges > 0) parts.push(`${stats.dodges} Dodge${stats.dodges === 1 ? '' : 's'}`);
       if (l.flurry > 0) parts.push(`${l.flurry} Flurry hit${l.flurry === 1 ? '' : 's'}`);
       else if (stats.countersLanded > 0) parts.push(`${stats.countersLanded} Counter${stats.countersLanded === 1 ? '' : 's'}`);
-      return parts.length > 0 ? `${parts.join(' • ')}!` : 'Patient slips & counter timing!';
+      return withMindGames(parts, 'Patient slips & counter timing!');
     }
     case 'turtle': {
       const parts: string[] = [];
       if (stats.blocks > 0) parts.push(`${stats.blocks} Block${stats.blocks === 1 ? '' : 's'}`);
       if (blockPct >= 8) parts.push(`Guarded ${blockPct}% of the fight`);
       if (stats.countersLanded > 0) parts.push(`${stats.countersLanded} Counter${stats.countersLanded === 1 ? '' : 's'}`);
-      return parts.length > 0 ? `${parts.join(' • ')}!` : 'Strong high guard wall!';
+      return withMindGames(parts, 'Strong high guard wall!');
     }
     case 'sniper': {
       const parts: string[] = [];
@@ -293,25 +315,35 @@ function buildEvidence(
             : `${t.cross} Piston Cross${t.cross === 1 ? '' : 'es'}`,
         );
       }
-      if (stats.psiDrained >= 10) parts.push(`${stats.psiDrained}% PSI drained`);
-      return parts.length > 0 ? `${parts.join(' • ')}!` : 'Surgical Crosses & PSI control!';
+      if (feintTag) parts.push(feintTag);
+      else if (stats.dodgeCatches > 0) parts.push(`${stats.dodgeCatches} Dodge Catch${stats.dodgeCatches === 1 ? '' : 'es'}`);
+      else if (stats.psiDrained >= 10) parts.push(`${stats.psiDrained}% PSI drained`);
+      return withMindGames(parts, 'Surgical Crosses & mind games!');
     }
     case 'rushdown': {
       const parts: string[] = [];
       if (fastSwings > 0) parts.push(`${fastSwings} fast Jab/Hook swings`);
       if (stats.overheatSwings > 0) parts.push(`${stats.overheatSwings} Overheat swing${stats.overheatSwings === 1 ? '' : 's'}`);
       else if (stats.maxCombo >= 3) parts.push(`${stats.maxCombo}x max combo`);
-      return parts.length > 0 ? `${parts.join(' • ')}!` : 'Relentless rapid-fire pressure!';
+      return withMindGames(parts, 'Relentless rapid-fire pressure!');
     }
     case 'slugger': {
       const parts: string[] = [];
       if (heavies > 0) parts.push(`${heavies} Uppercut/Hammer swing${heavies === 1 ? '' : 's'}`);
-      if (stats.guardBreaks > 0) parts.push(`${stats.guardBreaks} Guard Break${stats.guardBreaks === 1 ? '' : 's'}`);
-      return parts.length > 0 ? `${parts.join(' • ')}!` : 'Heavy armored power shots!';
+      if (feintTag) parts.push(feintTag);
+      else if (stats.guardBreaks > 0) parts.push(`${stats.guardBreaks} Guard Break${stats.guardBreaks === 1 ? '' : 's'}`);
+      return withMindGames(parts, 'Heavy armored power shots!');
     }
     case 'balanced':
-    default:
-      return `${stats.punchesLanded}/${stats.punchesThrown} hits • ${stats.dodges} Dodges • ${stats.blocks} Blocks`;
+    default: {
+      const parts = [
+        `${stats.punchesLanded}/${stats.punchesThrown} hits`,
+        `${stats.dodges} Dodges`,
+        `${stats.blocks} Blocks`,
+      ];
+      if (feintTag) parts.push(feintTag);
+      return parts.join(' • ');
+    }
   }
 }
 

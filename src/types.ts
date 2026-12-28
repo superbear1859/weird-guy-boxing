@@ -311,6 +311,9 @@ export interface FighterBoutStats {
   blockTimeMs: number;
   dodges: number;
   perfectDodges: number;
+  feints: number;
+  baitedDodges: number;
+  dodgeCatches: number;
   overheatSwings: number;
   maxCombo: number;
   psiDrained: number;

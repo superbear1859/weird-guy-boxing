@@ -48,6 +48,11 @@ import {
   type DetectedPlaystyle,
 } from './playstyleDetector';
 import {
+  BOT_SCOUT_SUMMARY,
+  getBotMatchupOdds,
+  getPracticeMatchupForecast,
+} from './scoutData';
+import {
   createPracticeAi,
   PRACTICE_SKILL_INFO,
   PRACTICE_SKILL_ORDER,
@@ -2777,6 +2782,111 @@ class WeirdGuyBoxingApp {
     this.wireFighterPickerEvents(0, false, false, 1);
   }
 
+  private renderScoutTierPillHtml(botId: BotId, compact = false): string {
+    const scout = BOT_SCOUT_SUMMARY[botId];
+    const best = PRACTICE_STYLE_INFO[scout.bestStyle];
+    const tierCls =
+      scout.tier === 'S+'
+        ? 'tier-sp'
+        : scout.tier === 'A'
+          ? 'tier-a'
+          : scout.tier === 'B'
+            ? 'tier-b'
+            : scout.tier === 'C'
+              ? 'tier-c'
+              : 'tier-d';
+    const tip = `${scout.tier} Tier • Power Score ${scout.compElo} Pro / ${scout.intermElo} Everyday • Best Synergy: ${best.emoji} ${best.name}`;
+    return `<span class="scout-tier-pill ${tierCls}" title="${tip}">${scout.tier}${compact ? '' : ` • ${scout.compElo}`}</span>`;
+  }
+
+  private renderSmashMatchupOddsHtml(opts: {
+    leftBotId: BotId;
+    rightBotId: BotId;
+    leftLabel: string;
+    rightLabel: string;
+    hiddenBlind: boolean;
+    isPractice: boolean;
+  }): string {
+    if (opts.hiddenBlind) {
+      return `<div class="smash-odds-strip blind">🕶 BLIND PICK — Matchup odds reveal once both corners lock in!</div>`;
+    }
+
+    const palettes = getCornerPalettes(this.mode);
+    const leftName = SHORT_BOT_NAMES[opts.leftBotId];
+    const rightName = SHORT_BOT_NAMES[opts.rightBotId];
+
+    let leftPct: number;
+    let subLeft = '';
+    let subRight = '';
+
+    if (opts.isPractice) {
+      const fc = getPracticeMatchupForecast(
+        opts.leftBotId,
+        opts.rightBotId,
+        this.practiceStyle,
+        this.practiceSkill,
+      );
+      leftPct = fc.playerWinPct;
+      const rec = PRACTICE_STYLE_INFO[fc.recommendedStyle];
+      subLeft = `vs ${this.getPracticeShortBadgeText()}`;
+      subRight = `💡 Best Counter: ${rec.emoji} ${rec.shortName} (${fc.recommendedStyleWinPct}%)`;
+    } else {
+      leftPct = getBotMatchupOdds(opts.leftBotId, opts.rightBotId, 'everyday');
+      const proPct = getBotMatchupOdds(opts.leftBotId, opts.rightBotId, 'pro');
+      const leftBest = PRACTICE_STYLE_INFO[BOT_SCOUT_SUMMARY[opts.leftBotId].bestStyle];
+      const rightBest = PRACTICE_STYLE_INFO[BOT_SCOUT_SUMMARY[opts.rightBotId].bestStyle];
+      subLeft = `Best: ${leftBest.emoji} ${leftBest.shortName} • Pro: ${proPct}%`;
+      subRight = `Best: ${rightBest.emoji} ${rightBest.shortName}`;
+    }
+
+    const rightPct = 100 - leftPct;
+    let verdictText = '⚖️ EVEN FIGHT!';
+    let verdictCls = '';
+    if (opts.leftBotId === opts.rightBotId && !opts.isPractice) {
+      verdictText = '🪞 MIRROR 50/50';
+    } else if (opts.isPractice) {
+      if (leftPct >= 68) {
+        verdictText = '🔥 FAVORED!';
+        verdictCls = 'favored';
+      } else if (leftPct <= 30) {
+        verdictText = '🏆 GIANT SLAYER!';
+        verdictCls = 'upset';
+      } else if (leftPct <= 42) {
+        verdictText = '⚡ UNDERDOG!';
+        verdictCls = 'upset';
+      }
+    } else {
+      if (leftPct >= 65) {
+        verdictText = `🔥 ${opts.leftLabel} EDGE`;
+        verdictCls = 'favored';
+      } else if (rightPct >= 65) {
+        verdictText = `🔥 ${opts.rightLabel} EDGE`;
+        verdictCls = 'upset';
+      }
+    }
+
+    const leftOut10 = (leftPct / 10).toFixed(1).replace(/\.0$/, '');
+    const rightOut10 = (rightPct / 10).toFixed(1).replace(/\.0$/, '');
+
+    return `
+      <div class="smash-odds-strip" title="Simulated matchup odds: ${leftName} wins ~${leftOut10}/10 (${leftPct}%) vs ${rightName} ~${rightOut10}/10 (${rightPct}%)">
+        <div class="smash-odds-head">
+          <span class="smash-odds-side" style="color:${palettes[0].primaryDark};">${opts.leftLabel}: ${leftPct}%</span>
+          <span class="smash-odds-verdict ${verdictCls}">${verdictText}</span>
+          <span class="smash-odds-side" style="color:${palettes[1].primaryDark};">${opts.rightLabel}: ${rightPct}%</span>
+        </div>
+        <div class="smash-odds-track">
+          <div class="smash-odds-fill" style="width:${leftPct}%; background:${palettes[0].primary};"></div>
+          <div class="smash-odds-fill" style="width:${rightPct}%; background:${palettes[1].primary};"></div>
+        </div>
+        <div class="smash-odds-sub">
+          <span>${subLeft}</span>
+          <span>${subRight}</span>
+        </div>
+      </div>
+    `;
+  }
+
   private renderMultiplayerSmashSelectOverlay(): void {
     const isOnline = this.mode === 'online';
     const isPractice = this.mode === 'practice';
@@ -3139,6 +3249,14 @@ class WeirdGuyBoxingApp {
               <span>🎲</span>
               <span>${isPractice ? 'RANDOM UNLOCKED FIGHTER' : isSpectator ? 'RANDOM PRE-PICK FIGHTER' : 'RANDOM FIGHTER'}</span>
             </button>
+            ${this.renderSmashMatchupOddsHtml({
+              leftBotId: leftChassisId,
+              rightBotId: rightChassisId,
+              leftLabel: leftTokenLabel,
+              rightLabel: rightTokenLabel,
+              hiddenBlind: hideOpp,
+              isPractice,
+            })}
 
             <!-- Phone Portrait Dual Corner Switcher (Zero-scroll full opponent inspection!) -->
             <div class="smash-mobile-tabs" role="tablist" aria-label="Inspect Fighter Corner">
@@ -3528,7 +3646,10 @@ class WeirdGuyBoxingApp {
           </div>
           <div class="smash-wing-title-wrap">
             <div class="smash-wing-name">${bot.name}</div>
-            <span class="kit-tag smash-wing-badge">${badge}</span>
+            <div class="smash-wing-badges">
+              <span class="kit-tag smash-wing-badge">${badge}</span>
+              ${this.renderScoutTierPillHtml(opts.chassisId, true)}
+            </div>
           </div>
         </div>
 
@@ -3657,6 +3778,45 @@ class WeirdGuyBoxingApp {
         ? `<span class="ready-badge">READY ✓</span>`
         : '';
 
+    const scout = BOT_SCOUT_SUMMARY[chassisId];
+    const bestStyleInfo = PRACTICE_STYLE_INFO[scout.bestStyle];
+    let arcadeNextOddsHtml = '';
+    if (this.mode === 'arcade' && side === 0) {
+      const bouts = getCircuitBouts(chassisId);
+      const boutIdx = Math.max(
+        0,
+        Math.min(bouts.length - 1, this.circuit?.currentBoutIndex ?? this.stats.activeBoutIndex),
+      );
+      const nextOppId = bouts[boutIdx]?.opponentId;
+      if (nextOppId) {
+        const oppBot = BOT_ROSTER[nextOppId];
+        const winPct = getBotMatchupOdds(chassisId, nextOppId, 'everyday');
+        const oppPct = 100 - winPct;
+        const verdict =
+          winPct >= 68
+            ? '🔥 FAVORED!'
+            : winPct <= 30
+              ? '🏆 GIANT SLAYER!'
+              : winPct <= 42
+                ? '⚡ UNDERDOG!'
+                : '⚖️ EVEN FIGHT!';
+        const vCls = winPct >= 68 ? 'favored' : winPct <= 42 ? 'upset' : '';
+        arcadeNextOddsHtml = `
+          <div class="arcade-odds-strip" title="Simulated matchup odds for your next Arcade Circuit bout">
+            <div class="smash-odds-head">
+              <span class="smash-odds-side" style="color:var(--blue-dark);">Next Bout #${boutIdx + 1}: ${winPct}%</span>
+              <span class="smash-odds-verdict ${vCls}">${verdict}</span>
+              <span class="smash-odds-side" style="color:var(--orange-dark);">vs ${oppBot.name}: ${oppPct}%</span>
+            </div>
+            <div class="smash-odds-track">
+              <div class="smash-odds-fill" style="width:${winPct}%; background:var(--blue);"></div>
+              <div class="smash-odds-fill" style="width:${oppPct}%; background:var(--orange);"></div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
     return `
       <div class="picker-box ${cornerClass} ${readOnly ? 'remote-readonly' : ''}">
         <div class="picker-top">
@@ -3668,6 +3828,8 @@ class WeirdGuyBoxingApp {
               <span class="bot-name">${rolePrefix}: ${chassis.name}</span>
               <span class="corner-pill ${cornerClass}">${cornerTag}</span>
               <span class="kit-tag">${fighterBadge}</span>
+              ${this.renderScoutTierPillHtml(chassisId)}
+              <span class="scout-style-pill" title="Best synergy fighting style for ${chassis.name}">Best: ${bestStyleInfo.emoji} ${bestStyleInfo.shortName}</span>
               ${myReadyBadge}
             </div>
             <p class="bot-bio">${chassis.trait.description}</p>
@@ -3680,6 +3842,7 @@ class WeirdGuyBoxingApp {
               <div class="stat-chip">SPD ${Math.max(1, Math.min(10, speedRating))}/10</div>
               <div class="stat-chip">PWR ${Math.max(1, Math.min(10, powerRating))}/10</div>
             </div>
+            ${arcadeNextOddsHtml}
           </div>
         </div>
 

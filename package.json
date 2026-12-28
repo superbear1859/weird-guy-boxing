@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "sim:elo": "node --import ./scripts/ts-loader.mjs scripts/elo-sim.ts",
     "sim:styles": "node --import ./scripts/ts-loader.mjs scripts/playstyle-sim.ts",
-    "sim:report": "node --import ./scripts/ts-loader.mjs scripts/generate-report.ts"
+    "sim:report": "node --import ./scripts/ts-loader.mjs scripts/generate-report.ts",
+    "sim:scout": "node --import ./scripts/ts-loader.mjs scripts/build-scout-data.ts"
   },
   "devDependencies": {
     "typescript": "^5.7.2",

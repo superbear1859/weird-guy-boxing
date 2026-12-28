@@ -52,6 +52,9 @@ function createEmptyBoutStats(): FighterBoutStats {
     blockTimeMs: 0,
     dodges: 0,
     perfectDodges: 0,
+    feints: 0,
+    baitedDodges: 0,
+    dodgeCatches: 0,
     overheatSwings: 0,
     maxCombo: 0,
     psiDrained: 0,
@@ -1009,6 +1012,7 @@ export class MatchEngine {
   }
 
   private startFeintCancel(f: FighterState): void {
+    this.state.boutStats[f.side].feints += 1;
     f.action = 'taunt';
     f.actionTimerMs = 0;
     f.actionDurationMs = 115;
@@ -1315,6 +1319,8 @@ export class MatchEngine {
           f.pressure = Math.max(0, f.pressure - 8);
           f.dodgeCooldownMs = stats.dodgeCooldownMs + 220;
           if (this.state.phase === 'fighting') {
+            const oppSide: 0 | 1 = f.side === 0 ? 1 : 0;
+            this.state.boutStats[oppSide].baitedDodges += 1;
             const x = f.side === 0 ? 350 : 610;
             this.spawnPuff(x, 290, '#CBD5E1');
             this.spawnCallout('BAITED!', '-8 PSI • OPEN!', x, 215, '#FDE68A', '#78350F', 0.9);
@@ -1778,6 +1784,7 @@ export class MatchEngine {
     }
     if (isCounter) atkBout.countersLanded += 1;
     if (interrupted) atkBout.crossInterrupts += 1;
+    if (dodgeCaught) atkBout.dodgeCatches += 1;
     if (traitEval.outcome === 'weak') atkBout.weaknessHits += 1;
     if (traitEval.outcome === 'resist') defBout.resistedHits += 1;
     if (bypassedBlock) atkBout.guardBypasses += 1;

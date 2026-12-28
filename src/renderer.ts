@@ -4184,7 +4184,7 @@ function drawHud(
     ctx.fillText(
       isOnline
         ? 'ONLINE 2P (★ YOU = LEFT BLUE) • R CROSS / F SWEEP'
-        : 'R CROSS=INTERRUPT • F SWEEP=BYPASS BLOCK',
+        : 'R CROSS=INTERRUPT • F SWEEP=CATCH DODGE',
       806,
       CANVAS_H - 22,
       276,

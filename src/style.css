@@ -2772,6 +2772,166 @@ body.in-fight-lock {
   transform: translateY(-1px);
 }
 
+/* Scout Power Tier Badges & Select Screen Live Matchup Odds */
+.smash-wing-badges {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.smash-wing-badges .smash-wing-badge {
+  margin-top: 0;
+}
+
+.scout-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.58rem;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.scout-tier-pill.tier-sp {
+  background: #7c3aed;
+}
+
+.scout-tier-pill.tier-a {
+  background: #2563eb;
+}
+
+.scout-tier-pill.tier-b {
+  background: #0d9488;
+}
+
+.scout-tier-pill.tier-c {
+  background: #d97706;
+}
+
+.scout-tier-pill.tier-d {
+  background: #dc2626;
+}
+
+.scout-style-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  background: #f8fafc;
+  color: var(--ink);
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.66rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.smash-odds-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  box-shadow: 0 2px 0 var(--ink);
+  flex-shrink: 0;
+}
+
+.smash-odds-strip.blind {
+  text-align: center;
+  background: #f1f5f9;
+  color: #475569;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 6px 8px;
+}
+
+.smash-odds-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.smash-odds-side {
+  white-space: nowrap;
+}
+
+.smash-odds-verdict {
+  font-family: 'Bungee', sans-serif;
+  font-size: 0.6rem;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  background: var(--amber-light);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.smash-odds-verdict.upset {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.smash-odds-verdict.favored {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.smash-odds-track {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1.5px solid var(--ink);
+  background: #e2e8f0;
+}
+
+.smash-odds-fill {
+  height: 100%;
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.smash-odds-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #475569;
+  line-height: 1.15;
+}
+
+.arcade-odds-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  margin-top: 4px;
+}
+
 /* Mobile Dual Corner Switcher Tabs (hidden on Desktop) */
 .smash-mobile-tabs {
   display: none;
@@ -3223,11 +3383,74 @@ body.in-fight-lock {
 }
 
 .practice-smash-panel {
-  gap: 5px;
+  gap: 4px;
+  padding: 8px 12px;
 }
 
 .practice-smash-panel .smash-wing-desc {
   display: none;
+}
+
+.practice-smash-panel .smash-wings-stage {
+  gap: 6px;
+}
+
+.practice-smash-panel .smash-center-col {
+  gap: 3px;
+}
+
+.practice-smash-panel .smash-roster-grid {
+  gap: 3px;
+}
+
+.practice-smash-panel .smash-portrait-tile {
+  padding: 2px 2px 2px;
+  gap: 1px;
+  border-radius: 8px;
+}
+
+.practice-smash-panel .smash-tile-canvas {
+  width: 28px;
+  height: 28px;
+}
+
+.practice-smash-panel .smash-tile-name {
+  font-size: 0.62rem;
+}
+
+.practice-smash-panel .smash-preview-box {
+  width: 56px;
+  height: 52px;
+}
+
+.practice-smash-panel .smash-wing-card {
+  padding: 5px 6px;
+  gap: 3px;
+}
+
+.practice-smash-panel .smash-random-bar {
+  padding: 3px 8px;
+  font-size: 0.66rem;
+}
+
+.practice-smash-panel .smash-odds-strip {
+  padding: 3px 7px;
+  gap: 2px;
+}
+
+.practice-smash-panel .practice-config-bar {
+  padding: 4px 8px;
+  gap: 3px;
+}
+
+.practice-smash-panel .practice-pill-btn {
+  padding: 3px 7px;
+  font-size: 0.66rem;
+}
+
+.practice-smash-panel .practice-tip-line {
+  font-size: 0.68rem;
+  line-height: 1.18;
 }
 
 .practice-smash-panel .smash-wing-card.blue-corner,
