@@ -3964,7 +3964,7 @@ function drawHud(
       textCol = '#FEF08A';
       bgCol = 'rgba(30, 27, 75, 0.94)';
     } else if (p1FlurryReady) {
-      statusText = '⚡ PERFECT DODGE! TAP JAB FOR 3-HIT FLURRY! ⚡';
+      statusText = '⚡ FLURRY READY! TAP JAB FOR 3-HIT FLURRY! ⚡';
       borderCol = '#38BDF8';
       textCol = '#7DD3FC';
       bgCol = 'rgba(12, 74, 110, 0.94)';

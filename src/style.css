@@ -1448,7 +1448,7 @@ body.in-fight-lock {
 .help-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 7px;
   text-align: left;
 }
 
@@ -1456,15 +1456,15 @@ body.in-fight-lock {
   background: var(--paper-warm);
   border: 2px solid var(--ink);
   border-radius: 10px;
-  padding: 10px 12px;
-  font-size: 0.8rem;
-  line-height: 1.45;
+  padding: 7px 10px;
+  font-size: 0.74rem;
+  line-height: 1.32;
 }
 
 .help-box h3 {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 0.86rem;
+  font-size: 0.81rem;
   text-transform: uppercase;
 }
 

@@ -291,7 +291,7 @@ class WeirdGuyBoxingApp {
               </button>
               <button id="touch-block" class="touch-btn block" type="button">
                 <span>BLOCK</span>
-                <span class="touch-sub">HOLD / FEINT</span>
+                <span class="touch-sub">PARRY / FEINT</span>
               </button>
               <button id="touch-cross" class="touch-btn cross" type="button">
                 <span>CROSS</span>
@@ -2683,25 +2683,25 @@ class WeirdGuyBoxingApp {
         <div class="help-grid">
           <div class="help-box">
             <h3>Player 1 — Blue Corner (1P: Arrows + Z/C/V/X)</h3>
-            <div><strong>D</strong> (or →) — Fast <strong>Jab</strong> / <strong>3-Hit Flurry</strong> after Perfect Dodge!</div>
+            <div><strong>D</strong> (or →) — Fast <strong>Jab</strong> / <strong>3-Hit Flurry</strong> after Perfect Dodge, <strong>PARRY</strong>, or <strong>BAITED</strong> Dodge!</div>
             <div><strong>E</strong> (or Z) — Low <strong>Body Hook</strong> (bypasses Block &amp; drains PSI!)</div>
             <div><strong>R</strong> (or C) — <strong>Piston Cross</strong> (interrupts opponent windups for 1.5x!)</div>
             <div><strong>F</strong> (or V) — <strong>Hydro-Sweep</strong> (fresh arc <strong>catches Dodges (+35%)</strong>! Stopped by Block)</div>
             <div><strong>W</strong> (or ↑) — Heavy <strong>Uppercut</strong> / <strong>Hydro-Super</strong> at 100% PSI</div>
-            <div><strong>Q</strong> (or X) — <strong>Hammer Slam</strong> • <strong>A</strong> Dodge • <strong>S</strong> Block / <strong>Feint</strong> • <strong>Esc / P</strong> Pause</div>
+            <div><strong>Q</strong> (or X) — <strong>Hammer Slam</strong> • <strong>A</strong> Dodge • <strong>S</strong> Block / <strong>Parry</strong> / <strong>Feint</strong> • <strong>Esc / P</strong> Pause</div>
           </div>
           <div class="help-box">
             <h3>Player 2 — Orange Corner (2P Versus)</h3>
-            <div><strong>← or J</strong> — Fast <strong>Jab</strong> / <strong>3-Hit Piston Flurry</strong></div>
+            <div><strong>← or J</strong> — Fast <strong>Jab</strong> / <strong>3-Hit Flurry</strong> (Dodge, Parry, or Bait!)</div>
             <div><strong>U or ,</strong> — Low <strong>Body Hook</strong> (bypasses Block &amp; drains PSI)</div>
             <div><strong>P or /</strong> — <strong>Piston Cross</strong> (interrupts opponent windups!)</div>
             <div><strong>; or N</strong> — <strong>Hydro-Sweep</strong> (fresh arc catches Dodges! Stopped by Block)</div>
             <div><strong>↑ or I</strong> — Heavy <strong>Uppercut / Hydro-Super</strong></div>
-            <div><strong>O or .</strong> — <strong>Hammer Slam</strong> • <strong>→ / L</strong> Dodge • <strong>↓ / K</strong> Block / <strong>Feint</strong> • <strong>Esc</strong> Pause</div>
+            <div><strong>O or .</strong> — <strong>Hammer Slam</strong> • <strong>→ / L</strong> Dodge • <strong>↓ / K</strong> Block / <strong>Parry</strong> / <strong>Feint</strong> • <strong>Esc</strong> Pause</div>
           </div>
           <div class="help-box">
             <h3>⚡ Tactical Counters (Rock-Paper-Pistons!)</h3>
-            <div><strong>Body Hook</strong> bypasses Block, fresh <strong>Hydro-Sweep</strong> catches Dodges (<strong>DODGE CATCH!</strong>), <strong>Cross</strong> interrupts windups, and <strong>Hammer</strong> cracks armor &amp; Block! Tap <strong>Block</strong> mid-windup (Hook/Sweep/Upper/Hammer) to <strong>FEINT</strong> (-6 PSI) and trap empty Dodges (<strong>BAITED!</strong>). 3+ nonstop swings trigger <strong>Overheat</strong>—pause or mix up attacks for <strong>+10% MIX-UP</strong>!</div>
+            <div><strong>Body Hook</strong> beats Block, fresh <strong>Hydro-Sweep</strong> catches Dodges (<strong>DODGE CATCH!</strong>), <strong>Cross</strong> interrupts windups, and <strong>Hammer</strong> cracks armor &amp; Block! Tap <strong>Block</strong> right before impact to <strong>PARRY</strong> or mid-windup to <strong>FEINT</strong> (-6 PSI) &amp; <strong>BAIT</strong> dodges—both unlock <strong>3-Hit Flurry</strong>! 3+ nonstop swings trigger <strong>Overheat</strong>; mix moves for <strong>+10% MIX-UP</strong>!</div>
           </div>
           <div class="help-box">
             <h3>🏆 20 Bots • 3 Arena Levels • Final Boss</h3>

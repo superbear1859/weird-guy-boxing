@@ -79,7 +79,7 @@ export const PRACTICE_STYLE_INFO: Record<PracticeStyleId, PracticeStyleMeta> = {
     emoji: '💨',
     blurb: 'Patient dodger that waits to slip your punches and rip 3-Hit Flurries.',
     counterTip:
-      'Catch their slips with a fresh Hydro-Sweep (F) for DODGE CATCH!, or tap Block (S) mid-windup to FEINT and bait them!',
+      'Catch their slips with a fresh Hydro-Sweep (F), or FEINT with Block (S) to BAIT their Dodge and tap Jab (D) for a 3-Hit Flurry!',
   },
   rushdown: {
     id: 'rushdown',
@@ -88,7 +88,7 @@ export const PRACTICE_STYLE_INFO: Record<PracticeStyleId, PracticeStyleMeta> = {
     emoji: '⚡',
     blurb: 'Nonstop fast Jabs and Hooks trying to rush you down up close.',
     counterTip:
-      'Let them vent PSI and slow down on 3+ nonstop swings, or time Dodge (A) / Parry (S) to flip momentum!',
+      'Let them overheat on 3+ nonstop swings, or tap Block (S) to PARRY / Dodge (A) and tap Jab (D) for a 3-Hit Flurry!',
   },
   sniper: {
     id: 'sniper',
@@ -490,8 +490,11 @@ export class StyleAIController implements AiController {
     this.lastTrackedOppAction = opp.action;
     this.lastTrackedOppTimer = opp.actionTimerMs;
 
-    // 1. Perfect-Dodge Cancel Punish
-    if (me.perfectDodgeTimerMs > 0 && (me.action === 'dodge' || me.action === 'idle')) {
+    // 1. Perfect-Dodge / Parry / Baited-Dodge Flurry Punish
+    if (
+      me.perfectDodgeTimerMs > 0 &&
+      (me.action === 'dodge' || me.action === 'idle' || me.action === 'block')
+    ) {
       if (Math.random() < this.cfg.perfectPunishRate) {
         const oppRemainingBusy =
           opp.action.endsWith('_active') || opp.action.endsWith('_recover')

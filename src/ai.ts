@@ -51,7 +51,7 @@ export class PunchOutAI {
 
     if (
       me.perfectDodgeTimerMs > 0 &&
-      (me.action === 'dodge' || me.action === 'idle') &&
+      (me.action === 'dodge' || me.action === 'idle' || me.action === 'block') &&
       this.reactionCooldownMs <= 0
     ) {
       const flurryChance = diff >= 4 ? 0.72 : diff === 3 ? 0.52 : diff === 2 ? 0.34 : 0.16;

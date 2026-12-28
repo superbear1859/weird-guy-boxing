@@ -850,7 +850,7 @@ export class MatchEngine {
     }
 
     if (input.jabPressed) {
-      // Automatic 3-Hit Piston Flurry when you Jab immediately after a Perfect Dodge!
+      // Automatic 3-Hit Piston Flurry when you Jab after a Perfect Dodge, Parry, or Baited Dodge!
       if (f.perfectDodgeTimerMs > 0) {
         this.startPistonFlurry(f);
       } else {
@@ -1320,10 +1320,19 @@ export class MatchEngine {
           f.dodgeCooldownMs = stats.dodgeCooldownMs + 220;
           if (this.state.phase === 'fighting') {
             const oppSide: 0 | 1 = f.side === 0 ? 1 : 0;
+            const opp = this.state.fighters[oppSide];
+            if (
+              opp.action !== 'hitstun' &&
+              opp.action !== 'guard_break' &&
+              opp.action !== 'head_popped'
+            ) {
+              opp.perfectDodgeTimerMs = Math.max(opp.perfectDodgeTimerMs, 650);
+              opp.nextAttackUndodgeable = true;
+            }
             this.state.boutStats[oppSide].baitedDodges += 1;
             const x = f.side === 0 ? 350 : 610;
             this.spawnPuff(x, 290, '#CBD5E1');
-            this.spawnCallout('BAITED!', '-8 PSI • OPEN!', x, 215, '#FDE68A', '#78350F', 0.9);
+            this.spawnCallout('BAITED!', '-8 PSI • JAB=FLURRY!', x, 215, '#FDE68A', '#78350F', 0.9);
           }
         } else {
           f.dodgeCooldownMs = stats.dodgeCooldownMs;
@@ -1499,6 +1508,8 @@ export class MatchEngine {
 
         if (isParry) {
           defender.parryCooldownMs = 280;
+          defender.perfectDodgeTimerMs = Math.max(defender.perfectDodgeTimerMs, 580);
+          defender.nextAttackUndodgeable = true;
           defender.repeatAttackCount = 0;
           defender.lastAttackKind = null;
           defender.repeatDecayMs = 0;
@@ -1514,7 +1525,7 @@ export class MatchEngine {
           this.spawnBurst(impactX, impactY, '#FDE047', 14, 'star');
           this.spawnCallout(
             'PARRY!',
-            '0 CHIP • COUNTER OPEN!',
+            '0 CHIP • JAB=FLURRY!',
             impactX,
             215,
             '#FEF08A',
