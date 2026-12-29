@@ -42,7 +42,6 @@ export interface OnlineRoomState {
   blindPick: boolean;
   bossesAllowed: boolean;
   noDuplicateBots: boolean;
-  baitUndodgeable: boolean;
   phase: OnlineRoomPhase;
   boutNumber: number;
   lastWinnerId: string | null;

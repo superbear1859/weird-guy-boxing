@@ -87,6 +87,7 @@ function createFighter(
     dodgeCooldownMs: 0,
     perfectDodgeTimerMs: 0,
     whiffDodgeTimerMs: 0,
+    feintBaitTimerMs: 0,
     nextAttackUndodgeable: false,
     currentAttackUndodgeable: false,
     counterWindowMs: 0,
@@ -132,7 +133,6 @@ export function createMatch(
   p2Chassis: BotId,
   p2Head: BotId,
   arenaId: ArenaId = 'workbench',
-  baitUndodgeable = true,
 ): MatchState {
   return {
     mode,
@@ -141,7 +141,6 @@ export function createMatch(
     maxRounds: MAX_ROUNDS,
     roundTimeMs: ROUND_DURATION_MS,
     suddenDeath: false,
-    baitUndodgeable,
     phase: 'ready_banner',
     phaseTimerMs: 1450,
     bannerText: 'ROUND 1',
@@ -554,6 +553,7 @@ export class MatchEngine {
       f.counterWindowMs = 0;
       f.perfectDodgeTimerMs = 0;
       f.whiffDodgeTimerMs = 0;
+      f.feintBaitTimerMs = 0;
       f.nextAttackUndodgeable = false;
       f.currentAttackUndodgeable = false;
       f.comboCount = 0;
@@ -679,6 +679,7 @@ export class MatchEngine {
     f.dodgeCooldownMs = Math.max(0, f.dodgeCooldownMs - dt);
     f.perfectDodgeTimerMs = Math.max(0, f.perfectDodgeTimerMs - dt);
     f.whiffDodgeTimerMs = Math.max(0, f.whiffDodgeTimerMs - dt);
+    f.feintBaitTimerMs = Math.max(0, f.feintBaitTimerMs - dt);
     f.counterWindowMs = Math.max(0, f.counterWindowMs - dt);
     f.parryCooldownMs = Math.max(0, f.parryCooldownMs - dt);
     f.hurtFlashMs = Math.max(0, f.hurtFlashMs - dt);
@@ -1021,6 +1022,7 @@ export class MatchEngine {
     f.actionHitApplied = false;
     f.telegraphKind = 'feint';
     f.telegraphFlashMs = 150;
+    f.feintBaitTimerMs = 750;
     f.currentAttackUndodgeable = false;
     f.extraRecoverMs = 0;
     f.pressure = Math.max(0, f.pressure - 6);
@@ -1317,14 +1319,15 @@ export class MatchEngine {
         f.action = 'idle';
         f.actionTimerMs = 0;
         if (!f.actionHitApplied) {
-          f.counterWindowMs = Math.max(f.counterWindowMs, 380);
-          f.pressure = Math.max(0, f.pressure - 8);
-          f.dodgeCooldownMs = stats.dodgeCooldownMs + 220;
-          if (this.state.phase === 'fighting') {
-            const oppSide: 0 | 1 = f.side === 0 ? 1 : 0;
-            const opp = this.state.fighters[oppSide];
+          const oppSide: 0 | 1 = f.side === 0 ? 1 : 0;
+          const opp = this.state.fighters[oppSide];
+          const wasBaitedByFeint = this.state.phase === 'fighting' && opp.feintBaitTimerMs > 0;
+          if (wasBaitedByFeint) {
+            opp.feintBaitTimerMs = 0;
+            f.counterWindowMs = Math.max(f.counterWindowMs, 380);
+            f.pressure = Math.max(0, f.pressure - 8);
+            f.dodgeCooldownMs = stats.dodgeCooldownMs + 220;
             if (
-              this.state.baitUndodgeable &&
               opp.action !== 'hitstun' &&
               opp.action !== 'guard_break' &&
               opp.action !== 'head_popped'
@@ -1335,15 +1338,17 @@ export class MatchEngine {
             this.state.boutStats[oppSide].baitedDodges += 1;
             const x = f.side === 0 ? 350 : 610;
             this.spawnPuff(x, 290, '#CBD5E1');
-            this.spawnCallout(
-              'BAITED!',
-              this.state.baitUndodgeable ? '-8 PSI • JAB=FLURRY!' : '-8 PSI • COUNTER OPEN!',
-              x,
-              215,
-              '#FDE68A',
-              '#78350F',
-              0.9,
-            );
+            this.spawnCallout('BAITED!', '-8 PSI • JAB=FLURRY!', x, 215, '#FDE68A', '#78350F', 0.9);
+          } else {
+            // Plain empty / early dodge (no opponent Feint): light anti-spam penalty only, no free Flurry Lock-On
+            f.counterWindowMs = Math.max(f.counterWindowMs, 300);
+            f.pressure = Math.max(0, f.pressure - 6);
+            f.dodgeCooldownMs = stats.dodgeCooldownMs + 160;
+            if (this.state.phase === 'fighting') {
+              const x = f.side === 0 ? 350 : 610;
+              this.spawnPuff(x, 290, '#CBD5E1');
+              this.spawnCallout('WHIFF DODGE!', '-6 PSI • OPEN!', x, 215, '#E2E8F0', '#334155', 0.82);
+            }
           }
         } else {
           f.dodgeCooldownMs = stats.dodgeCooldownMs;
@@ -2434,6 +2439,7 @@ export class MatchEngine {
       f.counterWindowMs = 0;
       f.perfectDodgeTimerMs = 0;
       f.whiffDodgeTimerMs = 0;
+      f.feintBaitTimerMs = 0;
       f.nextAttackUndodgeable = false;
       f.currentAttackUndodgeable = false;
       f.comboCount = 0;

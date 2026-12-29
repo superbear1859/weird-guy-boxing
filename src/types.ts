@@ -213,6 +213,7 @@ export interface FighterState {
   dodgeCooldownMs: number;
   perfectDodgeTimerMs: number;
   whiffDodgeTimerMs: number;
+  feintBaitTimerMs: number;
   nextAttackUndodgeable: boolean;
   currentAttackUndodgeable: boolean;
   counterWindowMs: number;
@@ -338,7 +339,6 @@ export interface MatchState {
   maxRounds: number;
   roundTimeMs: number;
   suddenDeath: boolean;
-  baitUndodgeable: boolean;
   phase: MatchPhase;
   phaseTimerMs: number;
   bannerText: string;
