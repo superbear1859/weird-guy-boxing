@@ -51,6 +51,10 @@ import {
   type DetectedPlaystyle,
 } from './playstyleDetector';
 import {
+  rateMatchPerformance,
+  type MatchSkillRating,
+} from './skillRater';
+import {
   BOT_SCOUT_SUMMARY,
   getBotMatchupOdds,
   getPracticeMatchupForecast,
@@ -2691,6 +2695,33 @@ class WeirdGuyBoxingApp {
     return `<span class="style-detect-badge" style="background:${det.meta.color};">${det.meta.emoji} ${det.meta.name}</span>${secHtml}`;
   }
 
+  private renderSkillBadgeHtml(rating: MatchSkillRating, compact = false): string {
+    if (!rating.hasEnoughData) {
+      return `<span class="skill-band-chip" style="background:#f1f5f9;">⭐ Grading…</span>`;
+    }
+    const bandText = compact
+      ? `${rating.band.emoji} ${rating.band.shortLabel} ${rating.score}`
+      : `${rating.band.emoji} ${rating.band.label} • ${rating.score}`;
+    return `<span class="skill-grade-pill" style="background:${rating.band.color};">${rating.grade}</span><span class="skill-band-chip" style="background:${rating.band.bgTint};">${bandText}</span>`;
+  }
+
+  private renderSkillPillarsHtml(rating: MatchSkillRating): string {
+    if (!rating.hasEnoughData) return '';
+    const shortLabels: Record<string, string> = {
+      defense: 'Def',
+      offense: 'Off',
+      tactics: 'Tac',
+      control: 'Ctrl',
+    };
+    const chips = rating.pillars
+      .map(
+        (p) =>
+          `<span class="skill-pillar-chip">${shortLabels[p.key] ?? p.label} <strong>${p.score}</strong>/${p.max}</span>`,
+      )
+      .join('');
+    return `<div class="skill-pillar-strip">${chips}</div>`;
+  }
+
   private renderLiveStyleCardHtml(
     leftIdx: 0 | 1,
     rightIdx: 0 | 1,
@@ -2713,6 +2744,12 @@ class WeirdGuyBoxingApp {
       oppStyle: oppStyleHint,
       oppBotId: s.fighters[rightIdx].chassisId,
     });
+    const mySkill = rateMatchPerformance(s.boutStats[leftIdx], elapsedMs, {
+      oppStats: s.boutStats[rightIdx],
+    });
+    const oppSkill = rateMatchPerformance(s.boutStats[rightIdx], elapsedMs, {
+      oppStats: s.boutStats[leftIdx],
+    });
 
     if (isVersus) {
       const p1Name = BOT_ROSTER[s.fighters[leftIdx].chassisId].name;
@@ -2726,13 +2763,13 @@ class WeirdGuyBoxingApp {
             <div class="style-detect-versus-grid">
               <div class="style-detect-versus-col">
                 <div class="style-detect-kicker">P1 • ${p1Name}</div>
-                <div>${this.renderStyleBadgeHtml(myDetected)}</div>
-                <div class="bout-style-proof">${myDetected.evidence}</div>
+                <div class="live-badges-wrap">${this.renderStyleBadgeHtml(myDetected)} ${this.renderSkillBadgeHtml(mySkill, true)}</div>
+                <div class="bout-style-proof">${myDetected.evidence}${mySkill.hasEnoughData ? ` • ${mySkill.summaryLine}` : ''}</div>
               </div>
               <div class="style-detect-versus-col">
                 <div class="style-detect-kicker">P2 • ${p2Name}</div>
-                <div>${this.renderStyleBadgeHtml(oppDetected)}</div>
-                <div class="bout-style-proof">${oppDetected.evidence}</div>
+                <div class="live-badges-wrap">${this.renderStyleBadgeHtml(oppDetected)} ${this.renderSkillBadgeHtml(oppSkill, true)}</div>
+                <div class="bout-style-proof">${oppDetected.evidence}${oppSkill.hasEnoughData ? ` • ${oppSkill.summaryLine}` : ''}</div>
               </div>
             </div>
           </div>
@@ -2747,9 +2784,9 @@ class WeirdGuyBoxingApp {
         <div class="style-detect-card">
           <div class="style-detect-head">
             <span class="style-detect-kicker">🔎 ${kicker}</span>
-            <div>${this.renderStyleBadgeHtml(myDetected)}</div>
+            <div class="live-badges-wrap">${this.renderStyleBadgeHtml(myDetected)} ${this.renderSkillBadgeHtml(mySkill, true)}</div>
           </div>
-          <div class="style-detect-evidence">${myDetected.evidence}</div>
+          <div class="style-detect-evidence">${myDetected.evidence}${mySkill.hasEnoughData ? ` • ${mySkill.summaryLine}` : ''}</div>
           ${myDetected.hasEnoughData ? this.renderStyleDnaHtml(myDetected, true) : ''}
         </div>
       `,
@@ -4766,6 +4803,8 @@ class WeirdGuyBoxingApp {
         : newlyUnlocked.length === 1
           ? `🔓 <strong>${BOT_ROSTER[newlyUnlocked[0]].name}</strong> unlocked!`
           : `✅ <strong>${p2.name}</strong> defeated!`;
+    const leftScore = res.scores[leftIdx];
+    const rightScore = res.scores[rightIdx];
     const st0 = res.boutStats[leftIdx];
     const st1 = res.boutStats[rightIdx];
     const elapsedMs = Math.max(1000, res.elapsedSec * 1000);
@@ -4783,16 +4822,30 @@ class WeirdGuyBoxingApp {
       oppBotId: s.fighters[rightIdx].chassisId,
       isWin: res.winnerSide === leftIdx,
     });
+    const skillLeft = rateMatchPerformance(st0, elapsedMs, {
+      oppStats: st1,
+      isWin: res.winnerSide === leftIdx,
+      myHeadPops: leftScore,
+      oppHeadPops: rightScore,
+    });
+    const skillRight = rateMatchPerformance(st1, elapsedMs, {
+      oppStats: st0,
+      isWin: res.winnerSide === rightIdx,
+      myHeadPops: rightScore,
+      oppHeadPops: leftScore,
+    });
 
     const arcadeTipHtml = isPractice
-      ? `<div class="tip-box match-over-tip">🔎 <strong>Your Style: ${detLeft.meta.emoji} ${detLeft.meta.name}</strong> — ${detLeft.coachTip}</div>`
+      ? `<div class="tip-box match-over-tip">⭐ <strong>Grade ${skillLeft.grade} (${skillLeft.band.emoji} ${skillLeft.band.shortLabel} ${skillLeft.score}/100)</strong> • ${skillLeft.levelUpTip}</div>`
       : isArcade && p1Won && !isCircuitComplete && nextBoutInfo
         ? `<div class="tip-box match-over-tip">${unlockPrefix} Next up: <strong>${BOT_ROSTER[nextBoutInfo.opponentId].name}</strong> at <strong>${ARENAS[nextBoutInfo.arenaId].name}</strong>!</div>`
         : isCircuitComplete
           ? `<div class="tip-box match-over-tip">🎉 You conquered all 3 Arena Levels and ${this.circuit?.bouts.length ?? ALL_BOT_IDS.length - 1} Challengers in <strong>${this.circuit?.totalTimeSec}s</strong> and claimed the World Championship Belt for <strong>${p1.name}</strong>!${newlyUnlocked.length > 1 ? ` 🔓 Unlocked <strong>${newlyUnlocked.length} fighters</strong> (full roster unlocked)!` : ''}</div>`
-          : detLeft.hasEnoughData
-            ? `<div class="tip-box match-over-tip">🔎 <strong>Style Coach (${detLeft.meta.emoji} ${detLeft.meta.name}):</strong> ${detLeft.coachTip}</div>`
-            : '';
+          : skillLeft.hasEnoughData
+            ? `<div class="tip-box match-over-tip">⭐ <strong>${this.mode === 'versus' ? 'P1' : 'Match'} Coach (${skillLeft.grade} ${skillLeft.band.emoji} ${skillLeft.band.shortLabel}):</strong> ${skillLeft.levelUpTip}</div>`
+            : detLeft.hasEnoughData
+              ? `<div class="tip-box match-over-tip">🔎 <strong>Style Coach (${detLeft.meta.emoji} ${detLeft.meta.name}):</strong> ${detLeft.coachTip}</div>`
+              : '';
 
     let onlineStandingsHtml = '';
     if (isMultiOnline && this.onlineRoom) {
@@ -4822,8 +4875,6 @@ class WeirdGuyBoxingApp {
         </div>
       `;
     }
-    const leftScore = res.scores[leftIdx];
-    const rightScore = res.scores[rightIdx];
     const acc = (landed: number, thrown: number): number =>
       thrown > 0 ? Math.round((landed / thrown) * 100) : 0;
 
@@ -4955,6 +5006,23 @@ class WeirdGuyBoxingApp {
               <span class="bout-style-proof">${detRight.evidence}</span>
             </div>
           </div>
+          <div class="bout-skill-row">
+            <div class="bout-skill-col left">
+              <div class="bout-skill-top">
+                ${this.renderSkillBadgeHtml(skillLeft, true)}
+                <span class="bout-style-proof">${skillLeft.summaryLine}</span>
+              </div>
+              ${this.renderSkillPillarsHtml(skillLeft)}
+            </div>
+            <span class="bout-stat-label">⭐ Skill Grade</span>
+            <div class="bout-skill-col right">
+              <div class="bout-skill-top">
+                <span class="bout-style-proof">${skillRight.summaryLine}</span>
+                ${this.renderSkillBadgeHtml(skillRight, true)}
+              </div>
+              ${this.renderSkillPillarsHtml(skillRight)}
+            </div>
+          </div>
           ${statRow(
             'Landed / Thrown',
             `${st0.punchesLanded}/${st0.punchesThrown} (${acc(st0.punchesLanded, st0.punchesThrown)}%)`,
@@ -4963,9 +5031,9 @@ class WeirdGuyBoxingApp {
             st1.punchesLanded,
           )}
           ${statRow(
-            'Damage Dealt',
-            `${st0.damageDealt} HP`,
-            `${st1.damageDealt} HP`,
+            'Damage / Combo',
+            `${st0.damageDealt} HP • ${st0.maxCombo}x`,
+            `${st1.damageDealt} HP • ${st1.maxCombo}x`,
             st0.damageDealt,
             st1.damageDealt,
           )}
@@ -4977,18 +5045,11 @@ class WeirdGuyBoxingApp {
             st1.countersLanded + st1.weaknessHits,
           )}
           ${statRow(
-            'Best Combo',
-            `${st0.maxCombo}x`,
-            `${st1.maxCombo}x`,
-            st0.maxCombo,
-            st1.maxCombo,
-          )}
-          ${statRow(
-            'Perf. Dodges / Blocks',
-            `${st0.perfectDodges} / ${st0.blocks}`,
-            `${st1.perfectDodges} / ${st1.blocks}`,
-            st0.perfectDodges * 2 + st0.blocks,
-            st1.perfectDodges * 2 + st1.blocks,
+            'Perf. Dodges / Parries',
+            `${st0.perfectDodges} / ${st0.parries} (${st0.blocks} Blk)`,
+            `${st1.perfectDodges} / ${st1.parries} (${st1.blocks} Blk)`,
+            st0.perfectDodges * 2 + st0.parries * 2 + st0.blocks,
+            st1.perfectDodges * 2 + st1.parries * 2 + st1.blocks,
           )}
           ${statRow(
             'PSI Drained / Cracks',

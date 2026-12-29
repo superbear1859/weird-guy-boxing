@@ -63,6 +63,7 @@ const reps = repsArg ? Math.max(1, Number(repsArg.split('=')[1])) : 2;
 const stylePairsArg = args.find((a) => a.startsWith('--style-pairs='));
 const stylePairs = stylePairsArg ? Math.max(1, Number(stylePairsArg.split('=')[1])) : 3;
 const reuseScout = args.includes('--reuse-scout');
+const reuseAll = args.includes('--reuse-all');
 const outArg = args.find((a) => a.startsWith('--out='));
 const outPath = path.resolve(ROOT_DIR, outArg ? outArg.split('=')[1] : 'public/rankings.html');
 const outDir = path.dirname(outPath);
@@ -87,16 +88,20 @@ function runScript(scriptName: string, scriptArgs: string[]): void {
   );
 }
 
-runScript('elo-sim.ts', [`--pairs=${pairs}`, `--json=${eloJsonPath}`]);
-runScript('playstyle-sim.ts', ['--reaction=125', `--reps=${reps}`, `--json=${styleProJsonPath}`]);
-runScript('playstyle-sim.ts', ['--reaction=195', `--reps=${reps}`, '--skip-bots', `--json=${styleHumanJsonPath}`]);
-if (!reuseScout) {
-  runScript('build-scout-data.ts', [
-    `--elo-json=${eloJsonPath}`,
-    `--style-pairs=${stylePairs}`,
-  ]);
+if (!reuseAll) {
+  runScript('elo-sim.ts', [`--pairs=${pairs}`, `--json=${eloJsonPath}`]);
+  runScript('playstyle-sim.ts', ['--reaction=125', `--reps=${reps}`, `--json=${styleProJsonPath}`]);
+  runScript('playstyle-sim.ts', ['--reaction=195', `--reps=${reps}`, '--skip-bots', `--json=${styleHumanJsonPath}`]);
+  if (!reuseScout) {
+    runScript('build-scout-data.ts', [
+      `--elo-json=${eloJsonPath}`,
+      `--style-pairs=${stylePairs}`,
+    ]);
+  } else {
+    console.log('\n▶ Reusing existing Bot×Style H2H matrices from src/scoutData.ts (--reuse-scout)');
+  }
 } else {
-  console.log('\n▶ Reusing existing Bot×Style H2H matrices from src/scoutData.ts (--reuse-scout)');
+  console.log('\n▶ Reusing cached reports/*.json and src/scoutData.ts (--reuse-all)');
 }
 
 // Extract freshly generated Bot×Style H2H matrices from src/scoutData.ts
@@ -312,17 +317,17 @@ const botsPayload = ALL_BOT_IDS.map((id, idx) => {
   };
 });
 
-// Dynamic discovery highlights computed directly from live sim outputs
-const sortedCompBots = [...botsPayload].sort((a, b) => b.compElo - a.compElo);
-const top1 = sortedCompBots[0];
-const top2 = sortedCompBots[1];
-const topNonWorld = sortedCompBots.find((b) => b.tier !== 'world') ?? sortedCompBots[3];
+// Dynamic discovery highlights computed directly from live sim outputs (Everyday default)
+const sortedIntermBots = [...botsPayload].sort((a, b) => b.intermElo - a.intermElo);
+const top1 = sortedIntermBots[0];
+const top2 = sortedIntermBots[1];
+const topNonWorld = sortedIntermBots.find((b) => b.tier !== 'world') ?? sortedIntermBots[3];
 const biggestProJump = [...botsPayload].sort(
   (a, b) => b.compElo - b.intermElo - (a.compElo - a.intermElo),
 )[0];
-const topStyle = [...playstylesPayload].sort((a, b) => b.compWin - a.compWin)[0];
-const bottomStyle = [...playstylesPayload].sort((a, b) => a.compWin - b.compWin)[0];
-const side0Pct = Math.round(compProf.side0WinRate * 1000) / 10;
+const topStyle = [...playstylesPayload].sort((a, b) => b.intermWin - a.intermWin)[0];
+const bottomStyle = [...playstylesPayload].sort((a, b) => a.intermWin - b.intermWin)[0];
+const side0Pct = Math.round(intermProf.side0WinRate * 1000) / 10;
 
 const generatedAt = new Date().toISOString().slice(0, 10);
 
@@ -484,10 +489,10 @@ const html = `<!DOCTYPE html>
         <div class="stack-sm">
           <span class="xs bold muted">Who is controlling the bots?</span>
           <div class="toggle-wrap" role="group" aria-label="Player reflex tier">
-            <button id="btn-comp" class="btn active" type="button" aria-pressed="true">🏆 Pro Players</button>
-            <button id="btn-interm" class="btn" type="button" aria-pressed="false">🎮 Everyday Players</button>
+            <button id="btn-interm" class="btn active" type="button" aria-pressed="true">🎮 Everyday Players</button>
+            <button id="btn-comp" class="btn" type="button" aria-pressed="false">🏆 Pro Players</button>
           </div>
-          <span id="mode-caption" class="xs muted">Fast dodges &amp; knows every weakness</span>
+          <span id="mode-caption" class="xs muted">Normal human speed &amp; mixes up all punches</span>
         </div>
       </div>
 
@@ -586,28 +591,28 @@ const html = `<!DOCTYPE html>
         <div class="card stack-sm">
           <div class="row"><span style="font-size:22px;">${topStyle.emoji}</span><h3>Top Playstyle: ${topStyle.kidName}</h3></div>
           <p class="xs muted">
-            <strong>${topStyle.kidName}</strong> (${topStyle.realName}) wins <strong>${topStyle.compWin.toFixed(0)}%</strong> of same-bot mirror fights at Pro speed (${topStyle.intermWin.toFixed(0)}% at Everyday speed), averaging <strong>${topStyle.compPd}</strong> Perfect Dodges per fight!
+            <strong>${topStyle.kidName}</strong> (${topStyle.realName}) wins <strong>${topStyle.intermWin.toFixed(0)}%</strong> of same-bot mirror fights at Everyday speed (${topStyle.compWin.toFixed(0)}% at Pro speed), averaging <strong>${topStyle.intermPd}</strong> Perfect Dodges per fight!
           </p>
         </div>
 
         <div class="card stack-sm">
           <div class="row"><span style="font-size:22px;">${bottomStyle.emoji}</span><h3>Toughest Style: ${bottomStyle.kidName}</h3></div>
           <p class="xs muted">
-            <strong>${bottomStyle.kidName}</strong> (${bottomStyle.realName}) only wins <strong>${bottomStyle.compWin.toFixed(0)}%</strong> at Pro speed (${bottomStyle.intermWin.toFixed(0)}% Everyday)—slow windups are easy to dodge or interrupt.
+            <strong>${bottomStyle.kidName}</strong> (${bottomStyle.realName}) only wins <strong>${bottomStyle.intermWin.toFixed(0)}%</strong> at Everyday speed (${bottomStyle.compWin.toFixed(0)}% Pro)—slow windups are easy to dodge or interrupt.
           </p>
         </div>
 
         <div class="card stack-sm">
           <div class="row"><span style="font-size:22px;">👾</span><h3>Top Two Bots: ${top1.name} &amp; ${top2.name}</h3></div>
           <p class="xs muted">
-            <strong>${top1.name}</strong> (${top1.hp} HP, ${top1.compElo} pts) wins <strong>${top1.compWin}%</strong> of fights, followed by <strong>${top2.name}</strong> (${top2.hp} HP, ${top2.compElo} pts, ${top2.compWin}% wins).
+            <strong>${top1.name}</strong> (${top1.hp} HP, ${top1.intermElo} pts) wins <strong>${top1.intermWin}%</strong> of Everyday fights, followed by <strong>${top2.name}</strong> (${top2.hp} HP, ${top2.intermElo} pts, ${top2.intermWin}% wins).
           </p>
         </div>
 
         <div class="card stack-sm">
           <div class="row"><span style="font-size:22px;">🔥</span><h3>Best Non-World Bot: ${topNonWorld.name}</h3></div>
           <p class="xs muted">
-            Even though <strong>${topNonWorld.name}</strong> is in the <strong>${topNonWorld.tier.toUpperCase()}</strong> league, it ranks <strong>#${sortedCompBots.indexOf(topNonWorld) + 1} overall</strong> with <strong>${topNonWorld.compElo}</strong> Power Points!
+            Even though <strong>${topNonWorld.name}</strong> is in the <strong>${topNonWorld.tier.toUpperCase()}</strong> league, it ranks <strong>#${sortedIntermBots.indexOf(topNonWorld) + 1} overall</strong> for Everyday players with <strong>${topNonWorld.intermElo}</strong> Power Points!
           </p>
         </div>
 
@@ -621,7 +626,7 @@ const html = `<!DOCTYPE html>
         <div class="card stack-sm">
           <div class="row"><span style="font-size:22px;">🔵</span><h3>Blue Corner Advantage Check</h3></div>
           <p class="xs muted">
-            Across Pro-level matches, Blue Corner (Side 0) won <strong>${side0Pct}%</strong> of games (50% = perfectly symmetrical; mirrored pairs cancel this out in the rankings).
+            Across Everyday-level matches, Blue Corner (Side 0) won <strong>${side0Pct}%</strong> of games (50% = perfectly symmetrical; mirrored pairs cancel this out in the rankings).
           </p>
         </div>
       </div>
@@ -677,7 +682,7 @@ const html = `<!DOCTYPE html>
     const BS_BOT_IDX = Object.fromEntries(BOT_STYLE_H2H.bots.map((id, i) => [id, i]));
     const BS_STYLE_IDX = Object.fromEntries(BOT_STYLE_H2H.styles.map((k, i) => [k, i]));
 
-    let mode = 'comp';
+    let mode = 'interm';
     let tierFilter = 'all';
     let selectedBotId = ${JSON.stringify(top1.id)};
     let selectedStyleKey = ${JSON.stringify(topStyle.key)};
@@ -943,6 +948,14 @@ const html = `<!DOCTYPE html>
       document.getElementById('style-bars').innerHTML = sorted.map((s, idx) => {
         const wr = getStyleWin(s);
         const isSel = s.key === selectedStyleKey;
+        const dynamicTag =
+          idx === 0
+            ? '#1 STYLE'
+            : wr <= 20
+              ? 'HARD MODE!'
+              : idx === 1
+                ? 'TOP CONTENDER'
+                : 'BALANCED';
         return \`
           <button type="button" data-select-style="\${s.key}" class="bot-row \${isSel ? 'selected' : ''}">
             <div class="between" style="margin-bottom:6px;">
@@ -951,7 +964,7 @@ const html = `<!DOCTYPE html>
                 <span style="font-size:20px;">\${s.emoji}</span>
                 <span class="xbold">\${s.kidName}</span>
                 <span class="xs muted">(\${s.realName})</span>
-                <span class="pill" style="padding:2px 8px; background:color-mix(in srgb, \${s.color} 20%, transparent);">\${s.tag}</span>
+                <span class="pill" style="padding:2px 8px; background:color-mix(in srgb, \${s.color} 20%, transparent);">\${dynamicTag}</span>
               </div>
               <span class="mono xs xbold">Wins \${(wr / 10).toFixed(1)} / 10</span>
             </div>

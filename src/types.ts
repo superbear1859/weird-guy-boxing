@@ -309,9 +309,15 @@ export interface FighterBoutStats {
   guardBreaks: number;
   guardBypasses: number;
   blocks: number;
+  parries: number;
   blockTimeMs: number;
   dodges: number;
   perfectDodges: number;
+  whiffDodges: number;
+  flurryOpportunities: number;
+  punishConversions: number;
+  reactionSumMs: number;
+  reactionSamples: number;
   feints: number;
   baitedDodges: number;
   dodgeCatches: number;

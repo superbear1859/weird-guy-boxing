@@ -49,9 +49,15 @@ function createEmptyBoutStats(): FighterBoutStats {
     guardBreaks: 0,
     guardBypasses: 0,
     blocks: 0,
+    parries: 0,
     blockTimeMs: 0,
     dodges: 0,
     perfectDodges: 0,
+    whiffDodges: 0,
+    flurryOpportunities: 0,
+    punishConversions: 0,
+    reactionSumMs: 0,
+    reactionSamples: 0,
     feints: 0,
     baitedDodges: 0,
     dodgeCatches: 0,
@@ -513,6 +519,8 @@ export class MatchEngine {
   private ai: AiController;
   private lastCountdownSec = 11;
   private feintNeedsBlockRelease: [boolean, boolean] = [false, false];
+  private lockOnElapsedMs: [number, number] = [0, 0];
+  private pendingReactionMs: [number, number] = [0, 0];
   public onRoundBreak?: (state: MatchState) => void;
   public onMatchEnd?: (state: MatchState) => void;
   public onVfx?: (ev: VfxEvent) => void;
@@ -521,6 +529,31 @@ export class MatchEngine {
     this.state = initialState;
     this.ai = aiController ?? new PunchOutAI();
     this.ai.reset();
+  }
+
+  private recordReaction(side: 0 | 1, elapsedMs: number, minMs = 75): void {
+    if (this.state.phase !== 'fighting') return;
+    if (elapsedMs < minMs || elapsedMs > 460) return;
+    const bout = this.state.boutStats[side];
+    bout.reactionSumMs += Math.round(elapsedMs);
+    bout.reactionSamples += 1;
+  }
+
+  private commitPendingReaction(side: 0 | 1): void {
+    const ms = this.pendingReactionMs[side];
+    if (ms > 0) {
+      this.recordReaction(side, ms, 75);
+      this.pendingReactionMs[side] = 0;
+    }
+  }
+
+  private grantFlurryWindow(f: FighterState, durationMs: number): void {
+    if (f.perfectDodgeTimerMs <= 0) {
+      this.state.boutStats[f.side].flurryOpportunities += 1;
+      this.lockOnElapsedMs[f.side] = 0;
+    }
+    f.perfectDodgeTimerMs = Math.max(f.perfectDodgeTimerMs, durationMs);
+    f.nextAttackUndodgeable = true;
   }
 
   private addPressure(f: FighterState, amount: number): void {
@@ -535,6 +568,8 @@ export class MatchEngine {
     const s = this.state;
     this.lastCountdownSec = 11;
     this.feintNeedsBlockRelease = [false, false];
+    this.lockOnElapsedMs = [0, 0];
+    this.pendingReactionMs = [0, 0];
     const isTiedAfter3 =
       s.round >= s.maxRounds && s.fighters[0].headPopsScored === s.fighters[1].headPopsScored;
 
@@ -665,6 +700,14 @@ export class MatchEngine {
       sound.playCountdownTick(secsLeft);
     }
 
+    for (const side of [0, 1] as const) {
+      if (s.fighters[side].perfectDodgeTimerMs > 0) {
+        this.lockOnElapsedMs[side] += dt;
+      } else {
+        this.lockOnElapsedMs[side] = 0;
+      }
+    }
+
     const inputs: [FighterInput, FighterInput] = [
       p1Input,
       s.fighters[1].isAi
@@ -756,6 +799,7 @@ export class MatchEngine {
     f.perfectDodgeTimerMs = Math.max(0, f.perfectDodgeTimerMs - dt);
     if (hadPerfectWindow && f.perfectDodgeTimerMs === 0) {
       f.nextAttackUndodgeable = false;
+      this.lockOnElapsedMs[side] = 0;
     }
     f.whiffDodgeTimerMs = Math.max(0, f.whiffDodgeTimerMs - dt);
     f.feintBaitTimerMs = Math.max(0, f.feintBaitTimerMs - dt);
@@ -904,17 +948,25 @@ export class MatchEngine {
         f.action = 'idle';
         return;
       }
+      this.pendingReactionMs[side] =
+        opp.action === 'jab_windup' ||
+        opp.action === 'cross_windup' ||
+        opp.action === 'hook_windup'
+          ? opp.actionTimerMs
+          : 0;
       this.startDodge(f);
       return;
     }
 
     if (input.hammerPressed) {
+      this.pendingReactionMs[side] = 0;
       this.feintNeedsBlockRelease[side] = input.blockHeld;
       this.startHammerSlam(f);
       return;
     }
 
     if (input.uppercutPressed) {
+      this.pendingReactionMs[side] = 0;
       this.feintNeedsBlockRelease[side] = input.blockHeld;
       if (f.pressure >= 100) {
         this.startSuperUppercut(f);
@@ -925,23 +977,27 @@ export class MatchEngine {
     }
 
     if (input.sweepPressed) {
+      this.pendingReactionMs[side] = 0;
       this.feintNeedsBlockRelease[side] = input.blockHeld;
       this.startHydroSweep(f);
       return;
     }
 
     if (input.crossPressed) {
+      this.pendingReactionMs[side] = opp.action.endsWith('_windup') ? opp.actionTimerMs : 0;
       this.startPistonCross(f);
       return;
     }
 
     if (input.hookPressed) {
+      this.pendingReactionMs[side] = 0;
       this.feintNeedsBlockRelease[side] = input.blockHeld;
       this.startBodyHook(f);
       return;
     }
 
     if (input.jabPressed) {
+      this.pendingReactionMs[side] = 0;
       // Automatic 3-Hit Piston Flurry when you Jab after a Perfect Dodge, Parry, or Baited Dodge!
       if (f.perfectDodgeTimerMs > 0) {
         this.startPistonFlurry(f);
@@ -953,10 +1009,15 @@ export class MatchEngine {
 
     if (input.blockHeld) {
       if (f.action !== 'block') {
+        this.pendingReactionMs[side] =
+          opp.action === 'jab_windup' || opp.action === 'cross_windup'
+            ? opp.actionTimerMs
+            : 0;
         f.action = 'block';
         f.blockHeldMs = 0;
       }
     } else if (f.action === 'block') {
+      this.pendingReactionMs[side] = 0;
       this.exitBlock(f);
       f.action = 'idle';
     }
@@ -1006,7 +1067,16 @@ export class MatchEngine {
 
   private prepareAttackLaunch(f: FighterState, kind: PunchKind): number {
     this.state.boutStats[f.side].thrownByKind[kind] += 1;
-    const isDodgeCounter = f.perfectDodgeTimerMs > 0 || f.whiffDodgeTimerMs > 0;
+    const hadFlurryWindow = f.perfectDodgeTimerMs > 0;
+    const isDodgeCounter = hadFlurryWindow || f.whiffDodgeTimerMs > 0;
+    if (hadFlurryWindow) {
+      const elapsed = this.lockOnElapsedMs[f.side];
+      if (kind === 'flurry' || kind === 'super' || elapsed <= 380) {
+        this.state.boutStats[f.side].punishConversions += 1;
+        this.recordReaction(f.side, elapsed, 45);
+      }
+      this.lockOnElapsedMs[f.side] = 0;
+    }
     this.exitBlock(f);
     f.perfectDodgeTimerMs = 0;
     f.whiffDodgeTimerMs = 0;
@@ -1429,6 +1499,10 @@ export class MatchEngine {
         f.action = 'idle';
         f.actionTimerMs = 0;
         if (!f.actionHitApplied) {
+          this.pendingReactionMs[f.side] = 0;
+          if (this.state.phase === 'fighting') {
+            this.state.boutStats[f.side].whiffDodges += 1;
+          }
           const oppSide: 0 | 1 = f.side === 0 ? 1 : 0;
           const opp = this.state.fighters[oppSide];
           const wasBaitedByFeint = this.state.phase === 'fighting' && opp.feintBaitTimerMs > 0;
@@ -1442,8 +1516,7 @@ export class MatchEngine {
               opp.action !== 'guard_break' &&
               opp.action !== 'head_popped'
             ) {
-              opp.perfectDodgeTimerMs = Math.max(opp.perfectDodgeTimerMs, 650);
-              opp.nextAttackUndodgeable = true;
+              this.grantFlurryWindow(opp, 650);
             }
             this.state.boutStats[oppSide].baitedDodges += 1;
             const x = f.side === 0 ? 350 : 610;
@@ -1537,6 +1610,7 @@ export class MatchEngine {
       } else {
         defender.actionHitApplied = true;
         defBout.dodges += 1;
+        this.commitPendingReaction(defender.side);
         defender.consecutiveHitsTaken = 0;
         const isPerfect = defender.actionTimerMs <= defStats.perfectWindowMs + 35;
         attacker.counterWindowMs =
@@ -1566,8 +1640,7 @@ export class MatchEngine {
         }
 
         if (isPerfect) {
-          defender.perfectDodgeTimerMs = 700;
-          defender.nextAttackUndodgeable = true;
+          this.grantFlurryWindow(defender, 700);
           defender.dodgeCooldownMs = 0;
           defender.repeatAttackCount = 0;
           defender.lastAttackKind = null;
@@ -1619,6 +1692,7 @@ export class MatchEngine {
         bypassedBlock = true;
       } else if (kind === 'jab' || kind === 'cross' || kind === 'sweep') {
         defBout.blocks += 1;
+        this.commitPendingReaction(defender.side);
         defender.consecutiveHitsTaken = 0;
 
         // Perfect Block (Parry): tapping Block right before impact shuts down mashers!
@@ -1633,9 +1707,9 @@ export class MatchEngine {
           defender.parryCooldownMs <= 0;
 
         if (isParry) {
+          defBout.parries += 1;
           defender.parryCooldownMs = 280;
-          defender.perfectDodgeTimerMs = Math.max(defender.perfectDodgeTimerMs, 580);
-          defender.nextAttackUndodgeable = true;
+          this.grantFlurryWindow(defender, 580);
           defender.repeatAttackCount = 0;
           defender.lastAttackKind = null;
           defender.repeatDecayMs = 0;
@@ -1793,6 +1867,9 @@ export class MatchEngine {
       defender.action === 'hammer_windup' ||
       defender.action === 'super_windup';
     const interrupted = kind === 'cross' && defenderInWindup;
+    if (interrupted) {
+      this.commitPendingReaction(attacker.side);
+    }
 
     const isPerfectDodgeCounter =
       undodgeableStrike ||
@@ -2552,6 +2629,8 @@ export class MatchEngine {
     }
 
     this.feintNeedsBlockRelease = [false, false];
+    this.lockOnElapsedMs = [0, 0];
+    this.pendingReactionMs = [0, 0];
     for (const f of s.fighters) {
       if (f.action === 'head_popped') {
         f.hp = Math.round(f.maxHp * 0.78);

@@ -156,10 +156,10 @@
         <div class="stack-sm">
           <span class="xs bold muted">Who is controlling the bots?</span>
           <div class="toggle-wrap" role="group" aria-label="Player reflex tier">
-            <button id="btn-comp" class="btn active" type="button" aria-pressed="true">🏆 Pro Players</button>
-            <button id="btn-interm" class="btn" type="button" aria-pressed="false">🎮 Everyday Players</button>
+            <button id="btn-interm" class="btn active" type="button" aria-pressed="true">🎮 Everyday Players</button>
+            <button id="btn-comp" class="btn" type="button" aria-pressed="false">🏆 Pro Players</button>
           </div>
-          <span id="mode-caption" class="xs muted">Fast dodges &amp; knows every weakness</span>
+          <span id="mode-caption" class="xs muted">Normal human speed &amp; mixes up all punches</span>
         </div>
       </div>
 
@@ -256,30 +256,30 @@
       </div>
       <div class="grid-3">
         <div class="card stack-sm">
-          <div class="row"><span style="font-size:22px;">🛡️</span><h3>Top Playstyle: Shield Turtle</h3></div>
+          <div class="row"><span style="font-size:22px;">💨</span><h3>Top Playstyle: Dodge Ninja</h3></div>
           <p class="xs muted">
-            <strong>Shield Turtle</strong> (Turtle / Guard Wall) wins <strong>82%</strong> of same-bot mirror fights at Pro speed (59% at Everyday speed), averaging <strong>5.8</strong> Perfect Dodges per fight!
+            <strong>Dodge Ninja</strong> (Counter-Puncher) wins <strong>76%</strong> of same-bot mirror fights at Everyday speed (78% at Pro speed), averaging <strong>3.5</strong> Perfect Dodges per fight!
           </p>
         </div>
 
         <div class="card stack-sm">
           <div class="row"><span style="font-size:22px;">🔨</span><h3>Toughest Style: Big Smasher</h3></div>
           <p class="xs muted">
-            <strong>Big Smasher</strong> (Heavy Slugger) only wins <strong>9%</strong> at Pro speed (8% Everyday)—slow windups are easy to dodge or interrupt.
+            <strong>Big Smasher</strong> (Heavy Slugger) only wins <strong>8%</strong> at Everyday speed (9% Pro)—slow windups are easy to dodge or interrupt.
           </p>
         </div>
 
         <div class="card stack-sm">
-          <div class="row"><span style="font-size:22px;">👾</span><h3>Top Two Bots: Mega-Hydron &amp; Weird Guy Mech</h3></div>
+          <div class="row"><span style="font-size:22px;">👾</span><h3>Top Two Bots: Weird Guy Mech &amp; Mega-Hydron</h3></div>
           <p class="xs muted">
-            <strong>Mega-Hydron</strong> (195 HP, 2190 pts) wins <strong>96.3%</strong> of fights, followed by <strong>Weird Guy Mech</strong> (175 HP, 2135 pts, 94.9% wins).
+            <strong>Weird Guy Mech</strong> (175 HP, 2389 pts) wins <strong>97.9%</strong> of Everyday fights, followed by <strong>Mega-Hydron</strong> (195 HP, 2275 pts, 95.8% wins).
           </p>
         </div>
 
         <div class="card stack-sm">
           <div class="row"><span style="font-size:22px;">🔥</span><h3>Best Non-World Bot: Espresso-Bot</h3></div>
           <p class="xs muted">
-            Even though <strong>Espresso-Bot</strong> is in the <strong>MAJOR</strong> league, it ranks <strong>#5 overall</strong> with <strong>1571</strong> Power Points!
+            Even though <strong>Espresso-Bot</strong> is in the <strong>MAJOR</strong> league, it ranks <strong>#6 overall</strong> for Everyday players with <strong>1591</strong> Power Points!
           </p>
         </div>
 
@@ -293,7 +293,7 @@
         <div class="card stack-sm">
           <div class="row"><span style="font-size:22px;">🔵</span><h3>Blue Corner Advantage Check</h3></div>
           <p class="xs muted">
-            Across Pro-level matches, Blue Corner (Side 0) won <strong>49.8%</strong> of games (50% = perfectly symmetrical; mirrored pairs cancel this out in the rankings).
+            Across Everyday-level matches, Blue Corner (Side 0) won <strong>48.4%</strong> of games (50% = perfectly symmetrical; mirrored pairs cancel this out in the rankings).
           </p>
         </div>
       </div>
@@ -344,10 +344,10 @@
     const BS_BOT_IDX = Object.fromEntries(BOT_STYLE_H2H.bots.map((id, i) => [id, i]));
     const BS_STYLE_IDX = Object.fromEntries(BOT_STYLE_H2H.styles.map((k, i) => [k, i]));
 
-    let mode = 'comp';
+    let mode = 'interm';
     let tierFilter = 'all';
-    let selectedBotId = "mega-hydron";
-    let selectedStyleKey = "turtle";
+    let selectedBotId = "weird-guy-mech";
+    let selectedStyleKey = "counter";
 
     const getElo = (b) => (mode === 'comp' ? b.compElo : b.intermElo);
     const getWin = (b) => (mode === 'comp' ? b.compWin : b.intermWin);
@@ -610,6 +610,14 @@
       document.getElementById('style-bars').innerHTML = sorted.map((s, idx) => {
         const wr = getStyleWin(s);
         const isSel = s.key === selectedStyleKey;
+        const dynamicTag =
+          idx === 0
+            ? '#1 STYLE'
+            : wr <= 20
+              ? 'HARD MODE!'
+              : idx === 1
+                ? 'TOP CONTENDER'
+                : 'BALANCED';
         return `
           <button type="button" data-select-style="${s.key}" class="bot-row ${isSel ? 'selected' : ''}">
             <div class="between" style="margin-bottom:6px;">
@@ -618,7 +626,7 @@
                 <span style="font-size:20px;">${s.emoji}</span>
                 <span class="xbold">${s.kidName}</span>
                 <span class="xs muted">(${s.realName})</span>
-                <span class="pill" style="padding:2px 8px; background:color-mix(in srgb, ${s.color} 20%, transparent);">${s.tag}</span>
+                <span class="pill" style="padding:2px 8px; background:color-mix(in srgb, ${s.color} 20%, transparent);">${dynamicTag}</span>
               </div>
               <span class="mono xs xbold">Wins ${(wr / 10).toFixed(1)} / 10</span>
             </div>
