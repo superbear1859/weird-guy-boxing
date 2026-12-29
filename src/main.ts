@@ -136,6 +136,7 @@ class WeirdGuyBoxingApp {
   private blindPick = false;
   private bossesAllowed = true;
   private noDuplicateBots = false;
+  private baitUndodgeable = true;
   private localActiveSide: 0 | 1 = 0;
   private mobileInspectTab: 'left' | 'right' = 'left';
   private lastBouncedSide: 'left' | 'right' | null = null;
@@ -961,6 +962,7 @@ class WeirdGuyBoxingApp {
       blindPick: this.blindPick,
       bossesAllowed: this.bossesAllowed,
       noDuplicateBots: this.noDuplicateBots,
+      baitUndodgeable: this.baitUndodgeable,
       phase: 'lobby',
       boutNumber: 0,
       lastWinnerId: null,
@@ -974,6 +976,7 @@ class WeirdGuyBoxingApp {
     this.blindPick = this.onlineRoom.blindPick;
     this.bossesAllowed = this.onlineRoom.bossesAllowed;
     this.noDuplicateBots = this.onlineRoom.noDuplicateBots;
+    this.baitUndodgeable = this.onlineRoom.baitUndodgeable;
     this.onlineMaxPlayers = this.onlineRoom.maxPlayers;
     this.onlineRotationMode = this.onlineRoom.rotationMode;
 
@@ -2012,7 +2015,7 @@ class WeirdGuyBoxingApp {
     this.paused = false;
     this.showHelpModal = false;
     sound.setMusicPaused(false);
-    const match = createMatch(this.mode, p1C, p1H, p2C, p2H, arenaId);
+    const match = createMatch(this.mode, p1C, p1H, p2C, p2H, arenaId, this.baitUndodgeable);
     const aiController =
       this.mode === 'practice'
         ? createPracticeAi(this.practiceStyle, this.practiceSkill)
@@ -2528,6 +2531,14 @@ class WeirdGuyBoxingApp {
                 >
                   🚫 ${this.noDuplicateBots ? 'No Same Bot: ON' : 'Same Bot: Allowed'}
                 </button>
+                <button
+                  type="button"
+                  id="btn-lobby-bait"
+                  class="online-opt-btn ${this.baitUndodgeable ? 'selected-bait' : ''}"
+                  title="When ON, baiting an enemy into an empty dodge gives you the cyan Undodgeable halo"
+                >
+                  🎯 Bait Lock: ${this.baitUndodgeable ? 'ON' : 'OFF'}
+                </button>
               </div>
             </div>
             ${
@@ -2627,6 +2638,15 @@ class WeirdGuyBoxingApp {
       this.noDuplicateBots = !this.noDuplicateBots;
       if (this.onlineRoom && this.net.role === 'host') {
         this.onlineRoom.noDuplicateBots = this.noDuplicateBots;
+      }
+      this.renderOverlay();
+    });
+
+    document.getElementById('btn-lobby-bait')?.addEventListener('click', () => {
+      sound.playUiClick();
+      this.baitUndodgeable = !this.baitUndodgeable;
+      if (this.onlineRoom && this.net.role === 'host') {
+        this.onlineRoom.baitUndodgeable = this.baitUndodgeable;
       }
       this.renderOverlay();
     });
@@ -2827,7 +2847,10 @@ class WeirdGuyBoxingApp {
       <div class="panel select-panel">
         <div class="panel-header">
           <h2 class="panel-title">1P ARCADE — PICK FIGHTER &amp; SWAP HEAD</h2>
-          <button id="btn-back-title" class="btn btn-sm">${this.circuit ? 'Back to Ladder' : 'Back'}</button>
+          <div class="smash-header-controls">
+            <button type="button" id="btn-arcade-toggle-bait" class="smash-rule-pill ${this.baitUndodgeable ? 'active-bait' : ''}" title="Toggle whether baited empty dodges grant the cyan Undodgeable halo">🎯 Bait Lock: ${this.baitUndodgeable ? 'ON' : 'OFF'}</button>
+            <button id="btn-back-title" class="btn btn-sm">${this.circuit ? 'Back to Ladder' : 'Back'}</button>
+          </div>
         </div>
 
         <div class="select-scroll-body">
@@ -2849,6 +2872,11 @@ class WeirdGuyBoxingApp {
       </div>
     `;
 
+    document.getElementById('btn-arcade-toggle-bait')?.addEventListener('click', () => {
+      sound.playUiClick();
+      this.baitUndodgeable = !this.baitUndodgeable;
+      this.renderOverlay();
+    });
     document.getElementById('btn-back-title')!.addEventListener('click', () => {
       sound.playUiClick();
       this.confirmResetChars = false;
@@ -3286,6 +3314,7 @@ class WeirdGuyBoxingApp {
                   <button type="button" id="btn-toggle-bosses" class="smash-rule-pill ${this.bossesAllowed ? 'active-boss' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Boss fighters' : 'Allow or ban Boss fighters (Weird Guy Mech, Pressure-King, Mega-Hydron)'}">👑 ${this.bossesAllowed ? 'Bosses: ON' : 'No Bosses'}</button>
                 `
             }
+            <button type="button" id="btn-toggle-bait" class="smash-rule-pill ${this.baitUndodgeable ? 'active-bait' : ''}" ${isGuest ? 'disabled' : ''} title="${isGuest ? 'Host controls Baited Dodge Lock-On' : 'Toggle whether baited empty dodges grant the cyan Undodgeable halo'}">🎯 Bait Lock: ${this.baitUndodgeable ? 'ON' : 'OFF'}</button>
             ${
               !isOnline
                 ? `
@@ -3497,6 +3526,16 @@ class WeirdGuyBoxingApp {
           this.enforceOnlineUniqueBots();
         }
         this.broadcastRoomState();
+        this.renderOverlay();
+      });
+
+      document.getElementById('btn-toggle-bait')?.addEventListener('click', () => {
+        sound.playUiClick();
+        this.baitUndodgeable = !this.baitUndodgeable;
+        if (isOnline && this.onlineRoom) {
+          this.onlineRoom.baitUndodgeable = this.baitUndodgeable;
+          this.broadcastRoomState();
+        }
         this.renderOverlay();
       });
 

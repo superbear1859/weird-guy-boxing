@@ -132,6 +132,7 @@ export function createMatch(
   p2Chassis: BotId,
   p2Head: BotId,
   arenaId: ArenaId = 'workbench',
+  baitUndodgeable = true,
 ): MatchState {
   return {
     mode,
@@ -140,6 +141,7 @@ export function createMatch(
     maxRounds: MAX_ROUNDS,
     roundTimeMs: ROUND_DURATION_MS,
     suddenDeath: false,
+    baitUndodgeable,
     phase: 'ready_banner',
     phaseTimerMs: 1450,
     bannerText: 'ROUND 1',
@@ -1322,6 +1324,7 @@ export class MatchEngine {
             const oppSide: 0 | 1 = f.side === 0 ? 1 : 0;
             const opp = this.state.fighters[oppSide];
             if (
+              this.state.baitUndodgeable &&
               opp.action !== 'hitstun' &&
               opp.action !== 'guard_break' &&
               opp.action !== 'head_popped'
@@ -1332,7 +1335,15 @@ export class MatchEngine {
             this.state.boutStats[oppSide].baitedDodges += 1;
             const x = f.side === 0 ? 350 : 610;
             this.spawnPuff(x, 290, '#CBD5E1');
-            this.spawnCallout('BAITED!', '-8 PSI • JAB=FLURRY!', x, 215, '#FDE68A', '#78350F', 0.9);
+            this.spawnCallout(
+              'BAITED!',
+              this.state.baitUndodgeable ? '-8 PSI • JAB=FLURRY!' : '-8 PSI • COUNTER OPEN!',
+              x,
+              215,
+              '#FDE68A',
+              '#78350F',
+              0.9,
+            );
           }
         } else {
           f.dodgeCooldownMs = stats.dodgeCooldownMs;

@@ -338,6 +338,7 @@ export interface MatchState {
   maxRounds: number;
   roundTimeMs: number;
   suddenDeath: boolean;
+  baitUndodgeable: boolean;
   phase: MatchPhase;
   phaseTimerMs: number;
   bannerText: string;

@@ -3710,7 +3710,7 @@ a.btn {
   transition: transform 0.1s ease, background 0.12s ease, color 0.12s ease;
 }
 
-.online-opt-btn:hover:not(.selected) {
+.online-opt-btn:hover:not(.selected):not(.selected-unique):not(.selected-bait) {
   transform: translateY(-1px);
   background: #f0fdfa;
 }
@@ -3904,6 +3904,19 @@ a.btn {
   background: #e11d48;
   color: #ffffff;
   border-color: #881337;
+}
+
+.online-opt-btn.selected-bait {
+  background: #0284c7;
+  border-color: var(--ink);
+  color: #ffffff;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.smash-rule-pill.active-bait {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0c4a6e;
 }
 
 
