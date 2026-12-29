@@ -1,12 +1,15 @@
 import './style.css';
 import { sound, type SfxEvent } from './audio';
-import { createMatch, HEAD_POPS_FOR_TKO, MatchEngine } from './engine';
+import { createMatch, HEAD_POPS_FOR_TKO, MatchEngine, type VfxEvent } from './engine';
 import {
   buildInviteUrl,
   enforceNoDuplicateBots,
   normalizeRoomCode,
   OnlineNetClient,
   rotateOnlineRoomAfterMatch,
+  type CompactFighterSync,
+  type CompactStateSync,
+  type GuestPressKind,
   type NetMessage,
   type NetStatus,
   type OnlineMaxPlayers,
@@ -168,14 +171,22 @@ class WeirdGuyBoxingApp {
       hammer: boolean;
       dodge: boolean;
       blockHeld: boolean;
+      lastEdgeSeq: number;
+      lastBlockSeq: number;
     }
   >();
   private pendingSfxEvents: SfxEvent[] = [];
+  private pendingVfxEvents: VfxEvent[] = [];
   private hostSyncAccumMs = 0;
   private hostSyncSeq = 0;
   private lastRecvSeq = -1;
   private guestInputSendAccumMs = 0;
   private lastSentGuestBlock = false;
+  private guestInputSeq = 0;
+  private lastAckedInputSeq = 0;
+  private pendingGuestPresses: Array<{ seq: number; kind: GuestPressKind; sentAt: number }> = [];
+  private predictedActionSeq = 0;
+  private predictedActionAt = 0;
 
   private circuit: CircuitProgress | null = null;
   private lastNewlyUnlockedBots: BotId[] = [];
@@ -818,7 +829,9 @@ class WeirdGuyBoxingApp {
           ? ' • ☁️'
           : this.net.transport === 'hybrid'
             ? ' • ☁️+P2P'
-            : '';
+            : this.net.transport === 'p2p'
+              ? ' • P2P'
+              : '';
       metaEl.textContent = `🌐 ${this.net.roomCode} (${countText} • ${seatTag}${transportTag}) •`;
       pingEl.textContent = pingText;
     } else if (
@@ -919,10 +932,12 @@ class WeirdGuyBoxingApp {
       hammer: false,
       dodge: false,
       blockHeld: false,
+      lastEdgeSeq: 0,
+      lastBlockSeq: 0,
     };
   }
 
-  private resetAllRemoteInputs(): void {
+  private resetAllRemoteInputs(resetSeq = false): void {
     for (const buf of this.remoteInputs.values()) {
       buf.jab = false;
       buf.hook = false;
@@ -932,6 +947,22 @@ class WeirdGuyBoxingApp {
       buf.hammer = false;
       buf.dodge = false;
       buf.blockHeld = false;
+      if (resetSeq) {
+        buf.lastEdgeSeq = 0;
+        buf.lastBlockSeq = 0;
+      }
+    }
+  }
+
+  private resetGuestInputTracking(resetSeq = false): void {
+    this.pendingGuestPresses = [];
+    this.predictedActionSeq = 0;
+    this.predictedActionAt = 0;
+    this.guestInputSendAccumMs = 0;
+    this.lastSentGuestBlock = false;
+    if (resetSeq) {
+      this.guestInputSeq = 0;
+      this.lastAckedInputSeq = 0;
     }
   }
 
@@ -1105,6 +1136,7 @@ class WeirdGuyBoxingApp {
         p.rematchReady = false;
       }
       sound.setEventTap(null);
+      this.engine.onVfx = undefined;
       sound.startMusic('menu');
       this.onlineNotice = `${leaving?.name ?? 'Player'} left. Room ${this.net.roomCode} is still open!`;
       this.screen = 'online-lobby';
@@ -1122,6 +1154,7 @@ class WeirdGuyBoxingApp {
         p.rematchReady = false;
       }
       sound.setEventTap(null);
+      this.engine.onVfx = undefined;
       sound.startMusic('menu');
       this.onlineNotice = `${leaving?.name ?? 'Active fighter'} disconnected — next matchup ready!`;
       this.screen = 'select';
@@ -1146,6 +1179,7 @@ class WeirdGuyBoxingApp {
     sound.setMusicPaused(false);
     sound.startMusic('menu');
     sound.setEventTap(null);
+    this.engine.onVfx = undefined;
     this.confirmResetChars = false;
     this.onlineNotice = notice;
     this.onlineCopyFeedback = false;
@@ -1212,6 +1246,7 @@ class WeirdGuyBoxingApp {
       this.receivedOnlineWelcome = false;
       this.clearGuestWelcomeCheck();
       sound.setEventTap(null);
+      this.engine.onVfx = undefined;
       this.onlineNotice = detail || 'Connection closed.';
       if (this.net.role === 'guest') {
         this.onlineRoom = null;
@@ -1297,16 +1332,279 @@ class WeirdGuyBoxingApp {
     };
   }
 
-  private flushHostStateSync(): void {
+  private buildCompactTick(includeSummary: boolean): CompactStateSync {
+    const s = this.engine.state;
+    const r1 = (n: number) => Math.round(n * 10) / 10;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+
+    const packFighter = (f: MatchState['fighters'][0]): CompactFighterSync => {
+      const cf: CompactFighterSync = {
+        hp: Math.round(f.hp),
+        pr: r1(f.pressure),
+        sc: f.headPopsScored,
+        ac: f.action,
+      };
+      const at = Math.round(f.actionTimerMs);
+      if (at > 0) cf.at = at;
+      const ad = Math.round(f.actionDurationMs);
+      if (ad > 0) cf.ad = ad;
+      if (f.flurryStep > 0) cf.fs = f.flurryStep;
+      const pd = Math.round(f.perfectDodgeTimerMs);
+      if (pd > 0) cf.pd = pd;
+      if (f.nextAttackUndodgeable) cf.nu = 1;
+      if (f.currentAttackUndodgeable) cf.cu = 1;
+      const cw = Math.round(f.counterWindowMs);
+      if (cw > 0) cf.cw = cw;
+      const hf = Math.round(f.hurtFlashMs);
+      if (hf > 0) cf.hf = hf;
+      const rf = Math.round(f.resistFlashMs);
+      if (rf > 0) cf.rf = rf;
+      const tf = Math.round(f.telegraphFlashMs);
+      if (tf > 0 && f.telegraphKind !== 'none') {
+        cf.tf = tf;
+        cf.tk = f.telegraphKind;
+      }
+      const gt = Math.round(f.gagTimerMs);
+      if (gt > 0) cf.gt = gt;
+      if (f.fluidPulse > 0.06) cf.fp = r2(f.fluidPulse);
+      return cf;
+    };
+
+    const tick: CompactStateSync = {
+      r: s.round,
+      rt: Math.round(s.roundTimeMs),
+      p: s.phase,
+      te: Math.round(s.totalElapsedMs),
+      f: [packFighter(s.fighters[0]), packFighter(s.fighters[1])],
+    };
+
+    if (s.suddenDeath) tick.sd = 1;
+    const pt = Math.round(s.phaseTimerMs);
+    if (pt > 0) tick.pt = pt;
+    if (s.phase === 'ready_banner') {
+      tick.bt = s.bannerText;
+      if (s.bannerSubtext) tick.bs = s.bannerSubtext;
+    }
+    const hs = Math.round(s.hitStopMs);
+    if (hs > 0) tick.hs = hs;
+    const sm = Math.round(s.slowMoMs);
+    if (sm > 0) tick.sm = sm;
+    const sh = Math.round(s.shakeMs);
+    if (sh > 0) {
+      tick.sh = sh;
+      tick.si = r1(s.shakeIntensity);
+    }
+    if (s.flashAlpha > 0.02) {
+      tick.fa = r2(s.flashAlpha);
+      if (s.flashColor && s.flashColor !== '#FFFFFF') tick.fc = s.flashColor;
+    }
+    if (s.scoreboardFlipTimerMs[0] > 0 || s.scoreboardFlipTimerMs[1] > 0) {
+      tick.sf = [Math.round(s.scoreboardFlipTimerMs[0]), Math.round(s.scoreboardFlipTimerMs[1])];
+    }
+
+    const pair = this.onlineRoom?.activePair;
+    if (pair) {
+      const a0 = pair[0] !== 'host' ? (this.remoteInputs.get(pair[0])?.lastBlockSeq ?? 0) : 0;
+      const a1 = pair[1] !== 'host' ? (this.remoteInputs.get(pair[1])?.lastBlockSeq ?? 0) : 0;
+      if (a0 > 0 || a1 > 0) tick.ack = [a0, a1];
+    }
+
+    if (includeSummary) {
+      tick.stats = s.boutStats;
+      if (s.result) tick.res = s.result;
+    }
+
+    return tick;
+  }
+
+  private applyCompactStateTick(tick: CompactStateSync, isNewerSeq: boolean): void {
+    const s = this.engine.state;
+    const prevPhase = s.phase;
+
+    if (tick.stats) {
+      s.boutStats = tick.stats;
+    }
+    if (tick.res !== undefined) {
+      s.result = tick.res;
+    }
+
+    const mySide = this.getMyOnlineActiveSide();
+    if (mySide !== null && tick.ack) {
+      const acked = tick.ack[mySide] ?? 0;
+      if (acked > this.lastAckedInputSeq) {
+        this.lastAckedInputSeq = acked;
+        if (this.pendingGuestPresses.length > 0) {
+          this.pendingGuestPresses = this.pendingGuestPresses.filter((p) => p.seq > acked);
+        }
+      }
+    }
+
+    if (isNewerSeq || tick.p === 'round_end' || tick.p === 'match_end') {
+      s.round = tick.r;
+      s.roundTimeMs = tick.rt;
+      s.suddenDeath = Boolean(tick.sd);
+      s.phase = tick.p;
+      s.phaseTimerMs = tick.pt ?? 0;
+      if (tick.bt !== undefined) {
+        s.bannerText = tick.bt;
+        s.bannerSubtext = tick.bs ?? '';
+      }
+      s.hitStopMs = tick.hs ?? 0;
+      s.slowMoMs = tick.sm ?? 0;
+      if (tick.sh !== undefined) {
+        s.shakeMs = tick.sh;
+        s.shakeIntensity = tick.si ?? 6;
+      }
+      if (tick.fa !== undefined) {
+        s.flashAlpha = tick.fa;
+        s.flashColor = tick.fc ?? '#FFFFFF';
+      }
+      if (tick.sf) {
+        s.scoreboardFlipTimerMs = [tick.sf[0], tick.sf[1]];
+      }
+      s.totalElapsedMs = tick.te;
+
+      const isNewRoundReset = tick.p === 'ready_banner' && prevPhase !== 'ready_banner';
+      if (isNewRoundReset) {
+        s.particles = [];
+        s.callouts = [];
+      }
+
+      const now = performance.now();
+      for (let i = 0; i < 2; i++) {
+        const f = s.fighters[i];
+        const cf = tick.f[i];
+        const prevAction = f.action;
+
+        f.hp = cf.hp;
+        f.pressure = cf.pr;
+        f.headPopsScored = cf.sc;
+
+        // Keep optimistic local visual prediction for the guest's own fighter only while
+        // the input is still in flight (unacked) and the host hasn't put us into hitstun/action.
+        const keepPredictedAction =
+          mySide === i &&
+          this.predictedActionSeq > this.lastAckedInputSeq &&
+          now - this.predictedActionAt < 220 &&
+          (cf.ac === 'idle' || cf.ac === 'block') &&
+          f.action !== 'hitstun' &&
+          f.action !== 'guard_break' &&
+          f.action !== 'head_popped';
+
+        if (!keepPredictedAction) {
+          f.action = cf.ac;
+          f.actionTimerMs = cf.at ?? 0;
+          f.actionDurationMs = cf.ad ?? 0;
+        }
+
+        f.flurryStep = cf.fs ?? 0;
+        f.perfectDodgeTimerMs = cf.pd ?? 0;
+        f.nextAttackUndodgeable = Boolean(cf.nu);
+        f.currentAttackUndodgeable = Boolean(cf.cu);
+        f.counterWindowMs = cf.cw ?? 0;
+        f.hurtFlashMs = cf.hf ?? 0;
+        f.resistFlashMs = cf.rf ?? 0;
+        f.telegraphFlashMs = cf.tf ?? 0;
+        f.telegraphKind = cf.tk ?? 'none';
+        f.gagTimerMs = cf.gt ?? 0;
+        if (cf.fp !== undefined) {
+          f.fluidPulse = Math.max(f.fluidPulse, cf.fp);
+        }
+
+        if (prevAction !== 'head_popped' && f.action === 'head_popped') {
+          f.headSpringVel = Math.max(f.headSpringVel, 0.022);
+        } else if (isNewRoundReset) {
+          f.headTilt = 0;
+          f.headSpringVel = 0;
+        }
+      }
+    }
+
+    if (s.phase === 'round_end' && this.screen === 'fight') {
+      this.screen = 'round-break';
+      this.renderOverlay();
+    } else if (s.phase === 'match_end' && this.screen !== 'match-over') {
+      this.handleMatchEnded(s);
+    } else if (
+      (s.phase === 'fighting' || s.phase === 'ready_banner') &&
+      (this.screen === 'round-break' || this.screen === 'online-lobby')
+    ) {
+      this.screen = 'fight';
+      this.renderOverlay();
+    }
+  }
+
+  private applyGuestLocalPrediction(
+    side: 0 | 1,
+    presses: GuestPressKind[],
+    blockHeld: boolean,
+    seq: number,
+    now: number,
+  ): void {
+    const s = this.engine.state;
+    if (s.phase !== 'fighting' || s.hitStopMs > 0) return;
+    const f = s.fighters[side];
+    if (f.action !== 'idle' && f.action !== 'block') return;
+
+    const first = presses[0];
+    if (first) {
+      if (first === 'dodge') {
+        f.action = 'dodge';
+      } else if (first === 'jab') {
+        f.action = f.perfectDodgeTimerMs > 0 ? 'flurry_windup' : 'jab_windup';
+      } else if (first === 'uppercut') {
+        f.action = f.pressure >= 100 ? 'super_windup' : 'uppercut_windup';
+      } else if (first === 'hook') {
+        f.action = 'hook_windup';
+      } else if (first === 'cross') {
+        f.action = 'cross_windup';
+      } else if (first === 'sweep') {
+        f.action = 'sweep_windup';
+      } else if (first === 'hammer') {
+        f.action = 'hammer_windup';
+      }
+      f.fluidPulse = Math.max(f.fluidPulse, 0.55);
+      this.predictedActionSeq = seq;
+      this.predictedActionAt = now;
+      return;
+    }
+
+    const nextBlockAction = blockHeld ? 'block' : 'idle';
+    if (f.action !== nextBlockAction) {
+      f.action = nextBlockAction;
+      this.predictedActionSeq = seq;
+      this.predictedActionAt = now;
+    }
+  }
+
+  private flushHostStateSync(forceReliable = false): void {
     if (this.mode !== 'online' || this.net.role !== 'host' || !this.net.isConnected()) return;
-    const sfx = this.pendingSfxEvents.length > 0 ? this.pendingSfxEvents.splice(0) : [];
+    const sfx = this.pendingSfxEvents.length > 0 ? this.pendingSfxEvents.splice(0) : undefined;
+    const vfx = this.pendingVfxEvents.length > 0 ? this.pendingVfxEvents.splice(0) : undefined;
+    const phase = this.engine.state.phase;
+    const includeSummary = phase === 'round_end' || phase === 'match_end';
+    const isCritical =
+      forceReliable ||
+      includeSummary ||
+      phase === 'head_pop_pause' ||
+      phase === 'ready_banner' ||
+      Boolean(sfx) ||
+      Boolean(vfx);
+
     this.hostSyncSeq += 1;
-    this.net.send({
-      type: 'state_sync',
-      state: this.buildCompactSyncState(),
-      sfx,
-      seq: this.hostSyncSeq,
-    });
+    this.net.send(
+      {
+        type: 'state_tick',
+        tick: this.buildCompactTick(includeSummary),
+        ...(sfx ? { sfx } : {}),
+        ...(vfx ? { vfx } : {}),
+        seq: this.hostSyncSeq,
+      },
+      {
+        unreliable: !isCritical,
+        droppable: !isCritical,
+      },
+    );
     this.hostSyncAccumMs = 0;
   }
 
@@ -1334,6 +1632,7 @@ class WeirdGuyBoxingApp {
         this.lastOnlineMatchPair = msg.room.activePair ? [...msg.room.activePair] : null;
         this.syncLegacyFromOnlineRoom();
         this.lastRecvSeq = -1;
+        this.resetGuestInputTracking(true);
         this.mobileInspectTab = 'left';
         this.engine.state.arenaId = msg.room.arenaId;
         this.screen = msg.room.phase === 'lobby' ? 'online-lobby' : msg.room.phase;
@@ -1413,6 +1712,7 @@ class WeirdGuyBoxingApp {
         this.lastOnlineMatchPair = msg.room.activePair ? [...msg.room.activePair] : null;
         this.syncLegacyFromOnlineRoom();
         this.lastRecvSeq = -1;
+        this.resetGuestInputTracking(true);
         this.prepareBout(msg.p1Chassis, msg.p1Head, msg.p2Chassis, msg.p2Head, msg.arenaId);
         break;
       }
@@ -1457,14 +1757,38 @@ class WeirdGuyBoxingApp {
           buf = this.createEmptyRemoteInput();
           this.remoteInputs.set(fromPeerId, buf);
         }
-        if (msg.jab) buf.jab = true;
-        if (msg.hook) buf.hook = true;
-        if (msg.cross) buf.cross = true;
-        if (msg.sweep) buf.sweep = true;
-        if (msg.uppercut) buf.uppercut = true;
-        if (msg.hammer) buf.hammer = true;
-        if (msg.dodge) buf.dodge = true;
-        buf.blockHeld = msg.blockHeld;
+        if (msg.presses) {
+          for (const [pressSeq, kind] of msg.presses) {
+            if (pressSeq > buf.lastEdgeSeq) {
+              buf[kind] = true;
+              buf.lastEdgeSeq = pressSeq;
+            }
+          }
+        }
+        if (msg.seq >= buf.lastBlockSeq) {
+          buf.blockHeld = msg.blockHeld;
+          buf.lastBlockSeq = msg.seq;
+        }
+        break;
+      }
+
+      case 'state_tick': {
+        if (this.net.role !== 'guest') return;
+        const isNewer = msg.seq > this.lastRecvSeq;
+        if (isNewer) {
+          this.lastRecvSeq = msg.seq;
+        }
+        if (msg.sfx) {
+          for (const ev of msg.sfx) {
+            sound.replaySfxEvent(ev);
+          }
+        }
+        if (msg.vfx) {
+          for (const ev of msg.vfx) {
+            this.engine.replayVfxEvent(ev);
+          }
+        }
+        this.applyCompactStateTick(msg.tick, isNewer);
         break;
       }
 
@@ -1514,6 +1838,7 @@ class WeirdGuyBoxingApp {
         this.onlineRoom = msg.room;
         this.syncLegacyFromOnlineRoom();
         sound.setEventTap(null);
+        this.engine.onVfx = undefined;
         sound.startMusic('menu');
         this.screen = 'select';
         this.engine.state.arenaId = msg.room.arenaId;
@@ -1829,7 +2154,8 @@ class WeirdGuyBoxingApp {
 
     this.hostSyncSeq = 0;
     this.pendingSfxEvents = [];
-    this.resetAllRemoteInputs();
+    this.pendingVfxEvents = [];
+    this.resetAllRemoteInputs(true);
 
     this.net.send({
       type: 'start_bout',
@@ -1845,12 +2171,14 @@ class WeirdGuyBoxingApp {
 
   private goToTitle(): void {
     sound.setEventTap(null);
+    this.engine.onVfx = undefined;
     if (this.net.status !== 'idle') {
       this.net.disconnect();
     }
     this.onlineRoom = null;
     this.lastOnlineMatchPair = null;
     this.remoteInputs.clear();
+    this.resetGuestInputTracking(true);
     this.onlineNotice = '';
     this.onlineJoinCode = '';
     if (window.location.search.includes('room=')) {
@@ -1886,6 +2214,7 @@ class WeirdGuyBoxingApp {
     sound.setMusicPaused(false);
     sound.startMusic('menu');
     sound.setEventTap(null);
+    this.engine.onVfx = undefined;
     this.confirmResetChars = false;
     this.mobileInspectTab = 'left';
     const cameFromArcadeWin =
@@ -2026,12 +2355,12 @@ class WeirdGuyBoxingApp {
         this.onlineRoom.phase = 'round-break';
         this.broadcastRoomState();
       }
-      this.flushHostStateSync();
+      this.flushHostStateSync(true);
       this.screen = 'round-break';
       this.renderOverlay();
     };
     this.engine.onMatchEnd = (finishedState) => {
-      this.flushHostStateSync();
+      this.flushHostStateSync(true);
       this.handleMatchEnded(finishedState);
     };
     this.screen = 'intro';
@@ -2066,18 +2395,22 @@ class WeirdGuyBoxingApp {
     this.clearQueuedInputs();
     this.lastFrameTime = performance.now();
     this.resetAllRemoteInputs();
+    this.resetGuestInputTracking(false);
     this.pendingSfxEvents = [];
+    this.pendingVfxEvents = [];
     this.hostSyncAccumMs = 0;
 
     if (this.mode === 'online' && this.net.role === 'host') {
       sound.setEventTap((ev) => this.pendingSfxEvents.push(ev));
+      this.engine.onVfx = (ev) => this.pendingVfxEvents.push(ev);
     } else {
       sound.setEventTap(null);
+      this.engine.onVfx = undefined;
     }
 
     const isWorldLevel = this.engine.state.arenaId === 'hydro-lab';
     sound.startMusic(isWorldLevel ? 'intense' : 'fight');
-    this.flushHostStateSync();
+    this.flushHostStateSync(true);
     this.renderOverlay();
   }
 
@@ -2106,10 +2439,11 @@ class WeirdGuyBoxingApp {
     sound.setMusicPaused(false);
     this.screen = 'fight';
     this.clearQueuedInputs();
+    this.resetGuestInputTracking(false);
     this.lastFrameTime = performance.now();
     if (this.mode !== 'online' || this.net.role === 'host') {
       this.engine.startNextRound();
-      this.flushHostStateSync();
+      this.flushHostStateSync(true);
     }
     this.renderOverlay();
   }
@@ -2120,6 +2454,7 @@ class WeirdGuyBoxingApp {
     this.lastNewlyUnlockedBots = [];
     sound.setMusicPaused(false);
     sound.setEventTap(null);
+    this.engine.onVfx = undefined;
     const res = finishedState.result;
     if (res && this.mode !== 'practice') {
       this.stats.totalHeadPops += res.scores[0] + res.scores[1];
@@ -4816,34 +5151,64 @@ class WeirdGuyBoxingApp {
           // Active guest sends comfortable 1P controls to Host immediately on press or block change
           const guestBlock =
             this.heldKeys.has('KeyS') || this.touchBlockHeld || this.heldKeys.has('ArrowDown');
-          const hasEdgePress =
-            this.p1Queued.jab ||
-            this.p1Queued.hook ||
-            this.p1Queued.cross ||
-            this.p1Queued.sweep ||
-            this.p1Queued.uppercut ||
-            this.p1Queued.hammer ||
-            this.p1Queued.dodge;
+          const newPresses: GuestPressKind[] = [];
+          if (this.p1Queued.jab) newPresses.push('jab');
+          if (this.p1Queued.hook) newPresses.push('hook');
+          if (this.p1Queued.cross) newPresses.push('cross');
+          if (this.p1Queued.sweep) newPresses.push('sweep');
+          if (this.p1Queued.uppercut) newPresses.push('uppercut');
+          if (this.p1Queued.hammer) newPresses.push('hammer');
+          if (this.p1Queued.dodge) newPresses.push('dodge');
+
+          this.p1Queued.jab = false;
+          this.p1Queued.hook = false;
+          this.p1Queued.cross = false;
+          this.p1Queued.sweep = false;
+          this.p1Queued.uppercut = false;
+          this.p1Queued.hammer = false;
+          this.p1Queued.dodge = false;
+
+          const blockChanged = guestBlock !== this.lastSentGuestBlock;
+          for (const kind of newPresses) {
+            this.guestInputSeq += 1;
+            this.pendingGuestPresses.push({ seq: this.guestInputSeq, kind, sentAt: now });
+          }
+          if (newPresses.length === 0 && blockChanged) {
+            this.guestInputSeq += 1;
+          }
+
+          if (this.pendingGuestPresses.length > 0) {
+            this.pendingGuestPresses = this.pendingGuestPresses.filter(
+              (p) => p.seq > this.lastAckedInputSeq && now - p.sentAt <= 250,
+            );
+          }
+
+          if (newPresses.length > 0 || blockChanged) {
+            this.applyGuestLocalPrediction(
+              myOnlineActiveSide,
+              newPresses,
+              guestBlock,
+              this.guestInputSeq,
+              now,
+            );
+          }
+
           this.guestInputSendAccumMs += dt;
-          if (hasEdgePress || guestBlock !== this.lastSentGuestBlock || this.guestInputSendAccumMs >= 33) {
-            this.net.send({
-              type: 'guest_input',
-              jab: this.p1Queued.jab,
-              hook: this.p1Queued.hook,
-              cross: this.p1Queued.cross,
-              sweep: this.p1Queued.sweep,
-              uppercut: this.p1Queued.uppercut,
-              hammer: this.p1Queued.hammer,
-              dodge: this.p1Queued.dodge,
-              blockHeld: guestBlock,
-            });
-            this.p1Queued.jab = false;
-            this.p1Queued.hook = false;
-            this.p1Queued.cross = false;
-            this.p1Queued.sweep = false;
-            this.p1Queued.uppercut = false;
-            this.p1Queued.hammer = false;
-            this.p1Queued.dodge = false;
+          const retryInterval = this.pendingGuestPresses.length > 0 ? 33 : 200;
+          if (newPresses.length > 0 || blockChanged || this.guestInputSendAccumMs >= retryInterval) {
+            const presses =
+              this.pendingGuestPresses.length > 0
+                ? this.pendingGuestPresses.map((p): [number, GuestPressKind] => [p.seq, p.kind])
+                : undefined;
+            this.net.send(
+              {
+                type: 'guest_input',
+                seq: this.guestInputSeq,
+                blockHeld: guestBlock,
+                ...(presses ? { presses } : {}),
+              },
+              { unreliable: true, droppable: false },
+            );
             this.lastSentGuestBlock = guestBlock;
             this.guestInputSendAccumMs = 0;
           }
@@ -4857,9 +5222,8 @@ class WeirdGuyBoxingApp {
           this.p1Queued.hammer = false;
           this.p1Queued.dodge = false;
         }
-        // Gentle local bob animation between 30Hz Host state sync frames
-        this.engine.state.fighters[0].bobPhase += dt * 0.0055;
-        this.engine.state.fighters[1].bobPhase += dt * 0.0055;
+        // Smooth 60 FPS visual stepping (fighter springs/arms, particles, callouts, flashes) between Host ticks
+        this.engine.stepGuestVisuals(dt);
       } else if (!this.paused) {
         const prevPhase = this.engine.state.phase;
         if (this.engine.state.hitStopMs > 0) {
@@ -4881,12 +5245,19 @@ class WeirdGuyBoxingApp {
 
         if (isOnlineHost) {
           this.hostSyncAccumMs += dt;
-          if (
-            this.hostSyncAccumMs >= 33 ||
-            this.pendingSfxEvents.length > 0 ||
-            this.engine.state.phase !== prevPhase
+          const phaseChanged = this.engine.state.phase !== prevPhase;
+          const hasRelay = this.net.hasRelayGuests();
+          const baseInterval = hasRelay ? 45 : 33;
+          const eventInterval = hasRelay ? 28 : 18;
+          const hasPendingEvents =
+            this.pendingSfxEvents.length > 0 || this.pendingVfxEvents.length > 0;
+          if (phaseChanged) {
+            this.flushHostStateSync(true);
+          } else if (
+            this.hostSyncAccumMs >= baseInterval ||
+            (hasPendingEvents && this.hostSyncAccumMs >= eventInterval)
           ) {
-            this.flushHostStateSync();
+            this.flushHostStateSync(false);
           }
         }
       }

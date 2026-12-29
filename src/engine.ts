@@ -499,6 +499,15 @@ function evaluateBotTrait(
   }
 }
 
+export type VfxEvent =
+  | ['b', number, number, string, number, 'spark' | 'droplet' | 'star']
+  | ['p', number, number, string]
+  | ['u', number, number, number]
+  | ['l', number, number, number]
+  | ['t', number, number, number]
+  | ['g', number, number, number]
+  | ['c', string, string | undefined, number, number, string, string, number];
+
 export class MatchEngine {
   public state: MatchState;
   private ai: AiController;
@@ -506,6 +515,7 @@ export class MatchEngine {
   private feintNeedsBlockRelease: [boolean, boolean] = [false, false];
   public onRoundBreak?: (state: MatchState) => void;
   public onMatchEnd?: (state: MatchState) => void;
+  public onVfx?: (ev: VfxEvent) => void;
 
   constructor(initialState: MatchState, aiController?: AiController) {
     this.state = initialState;
@@ -671,6 +681,66 @@ export class MatchEngine {
     if (s.phase === 'fighting' && s.roundTimeMs <= 0) {
       this.handleRoundTimeUp();
     }
+  }
+
+  /**
+   * Advances purely visual timers, fighter spring/lerp animations, particles, and callouts
+   * at full 60 FPS on online guests between authoritative Host snapshots.
+   */
+  public stepGuestVisuals(rawDtMs: number): void {
+    const s = this.state;
+    const clampedDt = Math.min(rawDtMs, 40);
+
+    s.flashAlpha = Math.max(0, s.flashAlpha - clampedDt * 0.0028);
+    if (s.shakeMs > 0) s.shakeMs = Math.max(0, s.shakeMs - clampedDt);
+    for (let i = 0; i < 2; i++) {
+      if (s.scoreboardFlipTimerMs[i] > 0) {
+        s.scoreboardFlipTimerMs[i] = Math.max(0, s.scoreboardFlipTimerMs[i] - clampedDt);
+      }
+    }
+
+    this.updateParticles(clampedDt);
+    this.updateCallouts(clampedDt);
+
+    if (s.hitStopMs > 0) {
+      s.hitStopMs = Math.max(0, s.hitStopMs - clampedDt);
+      return;
+    }
+
+    let dt = clampedDt;
+    if (s.slowMoMs > 0) {
+      s.slowMoMs = Math.max(0, s.slowMoMs - clampedDt);
+      dt = clampedDt * 0.34;
+    }
+
+    if (s.phase === 'ready_banner' || s.phase === 'head_pop_pause') {
+      s.phaseTimerMs = Math.max(0, s.phaseTimerMs - clampedDt);
+      this.updateFighterVisuals(s.fighters[0], clampedDt);
+      this.updateFighterVisuals(s.fighters[1], clampedDt);
+      return;
+    }
+
+    if (s.phase === 'round_end' || s.phase === 'match_end') {
+      this.updateFighterVisuals(s.fighters[0], clampedDt);
+      this.updateFighterVisuals(s.fighters[1], clampedDt);
+      return;
+    }
+
+    s.totalElapsedMs += dt;
+    s.roundTimeMs = Math.max(0, s.roundTimeMs - dt);
+
+    for (const f of s.fighters) {
+      if (f.hurtFlashMs > 0) f.hurtFlashMs = Math.max(0, f.hurtFlashMs - dt);
+      if (f.resistFlashMs > 0) f.resistFlashMs = Math.max(0, f.resistFlashMs - dt);
+      if (f.telegraphFlashMs > 0) f.telegraphFlashMs = Math.max(0, f.telegraphFlashMs - dt);
+      if (f.perfectDodgeTimerMs > 0) f.perfectDodgeTimerMs = Math.max(0, f.perfectDodgeTimerMs - dt);
+      if (f.counterWindowMs > 0) f.counterWindowMs = Math.max(0, f.counterWindowMs - dt);
+      if (f.gagTimerMs > 0) f.gagTimerMs = Math.max(0, f.gagTimerMs - dt);
+      if (f.actionTimerMs > 0) f.actionTimerMs = Math.max(0, f.actionTimerMs - dt);
+    }
+
+    this.updateFighterVisuals(s.fighters[0], dt);
+    this.updateFighterVisuals(s.fighters[1], dt);
   }
 
   private updateFighter(
@@ -2744,6 +2814,44 @@ export class MatchEngine {
     f.headTilt = Math.max(-0.2, Math.min(1.25, f.headTilt + f.headSpringVel * dt));
   }
 
+  public replayVfxEvent(ev: VfxEvent): void {
+    const prevTap = this.onVfx;
+    this.onVfx = undefined;
+    try {
+      switch (ev[0]) {
+        case 'b':
+          this.spawnBurst(ev[1], ev[2], ev[3], ev[4], ev[5]);
+          break;
+        case 'p':
+          this.spawnPuff(ev[1], ev[2], ev[3]);
+          break;
+        case 'u':
+          this.spawnBubbles(ev[1], ev[2], ev[3]);
+          break;
+        case 'l':
+          this.spawnBolts(ev[1], ev[2], ev[3]);
+          break;
+        case 't':
+          this.spawnToastSlices(ev[1], ev[2], ev[3]);
+          break;
+        case 'g':
+          this.spawnGumballs(ev[1], ev[2], ev[3]);
+          break;
+        case 'c':
+          this.spawnCallout(ev[1], ev[2], ev[3], ev[4], ev[5], ev[6], ev[7]);
+          break;
+      }
+      if (this.state.particles.length > 64) {
+        this.state.particles.splice(0, this.state.particles.length - 64);
+      }
+      if (this.state.callouts.length > 10) {
+        this.state.callouts.splice(0, this.state.callouts.length - 10);
+      }
+    } finally {
+      this.onVfx = prevTap;
+    }
+  }
+
   private spawnBurst(
     x: number,
     y: number,
@@ -2751,6 +2859,7 @@ export class MatchEngine {
     count: number,
     kind: 'spark' | 'droplet' | 'star',
   ): void {
+    this.onVfx?.(['b', Math.round(x), Math.round(y), color, count, kind]);
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
       const speed = (kind === 'droplet' ? 0.14 : 0.22) + Math.random() * 0.24;
@@ -2773,6 +2882,7 @@ export class MatchEngine {
   }
 
   private spawnPuff(x: number, y: number, color: string): void {
+    this.onVfx?.(['p', Math.round(x), Math.round(y), color]);
     for (let i = 0; i < 6; i++) {
       const maxLife = 320 + Math.random() * 180;
       this.state.particles.push({
@@ -2793,6 +2903,7 @@ export class MatchEngine {
   }
 
   private spawnBubbles(x: number, y: number, count: number): void {
+    this.onVfx?.(['u', Math.round(x), Math.round(y), count]);
     for (let i = 0; i < count; i++) {
       const maxLife = 650 + Math.random() * 350;
       this.state.particles.push({
@@ -2813,6 +2924,7 @@ export class MatchEngine {
   }
 
   private spawnBolts(x: number, y: number, count: number): void {
+    this.onVfx?.(['l', Math.round(x), Math.round(y), count]);
     for (let i = 0; i < count; i++) {
       const maxLife = 420 + Math.random() * 240;
       const a = Math.random() * Math.PI * 2;
@@ -2834,6 +2946,7 @@ export class MatchEngine {
   }
 
   private spawnToastSlices(x: number, y: number, count: number): void {
+    this.onVfx?.(['t', Math.round(x), Math.round(y), count]);
     for (let i = 0; i < count; i++) {
       const maxLife = 950;
       this.state.particles.push({
@@ -2854,6 +2967,7 @@ export class MatchEngine {
   }
 
   private spawnGumballs(x: number, y: number, count: number): void {
+    this.onVfx?.(['g', Math.round(x), Math.round(y), count]);
     const colors = ['#EF4444', '#3B82F6', '#FACC15', '#22C55E', '#EC4899', '#A855F7', '#F97316'];
     for (let i = 0; i < count; i++) {
       const maxLife = 1050 + Math.random() * 450;
@@ -2883,6 +2997,16 @@ export class MatchEngine {
     stroke: string,
     scale = 1,
   ): void {
+    this.onVfx?.([
+      'c',
+      text,
+      subtext,
+      Math.round(x),
+      Math.round(y),
+      color,
+      stroke,
+      Math.round(scale * 100) / 100,
+    ]);
     this.state.callouts.push({
       text,
       subtext,

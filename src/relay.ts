@@ -119,6 +119,10 @@ export class MqttWssRelay {
     return this.ready && this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
+  public getBufferedAmount(): number {
+    return this.ws ? this.ws.bufferedAmount : 0;
+  }
+
   public connect(): void {
     this.closed = false;
     this.openBroker(this.brokerIdx);

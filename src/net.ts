@@ -1,7 +1,17 @@
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import type { SfxEvent } from './audio';
+import type { VfxEvent } from './engine';
 import { MqttWssRelay } from './relay';
-import type { ArenaId, BotId, MatchState } from './types';
+import type {
+  ArenaId,
+  BotId,
+  FighterAction,
+  FighterBoutStats,
+  FighterState,
+  MatchPhase,
+  MatchResult,
+  MatchState,
+} from './types';
 
 export type NetRole = 'host' | 'guest';
 
@@ -56,6 +66,66 @@ export type NetStatus =
   | 'disconnected'
   | 'error';
 
+export type GuestPressKind =
+  | 'jab'
+  | 'hook'
+  | 'cross'
+  | 'sweep'
+  | 'uppercut'
+  | 'hammer'
+  | 'dodge';
+
+/** Ultra-compact per-fighter dynamic state (~100-140 bytes JSON vs ~1,300 bytes full FighterState). */
+export interface CompactFighterSync {
+  hp: number;
+  pr: number; // pressure
+  sc: number; // headPopsScored
+  ac: FighterAction; // action
+  at?: number; // actionTimerMs
+  ad?: number; // actionDurationMs
+  fs?: number; // flurryStep
+  pd?: number; // perfectDodgeTimerMs
+  nu?: 1; // nextAttackUndodgeable
+  cu?: 1; // currentAttackUndodgeable
+  cw?: number; // counterWindowMs
+  hf?: number; // hurtFlashMs
+  rf?: number; // resistFlashMs
+  tf?: number; // telegraphFlashMs
+  tk?: FighterState['telegraphKind']; // telegraphKind
+  gt?: number; // gagTimerMs
+  fp?: number; // fluidPulse
+}
+
+/** Ultra-compact match snapshot (~260-380 bytes JSON vs ~5,500-8,000 bytes full MatchState). */
+export interface CompactStateSync {
+  r: number; // round
+  rt: number; // roundTimeMs
+  sd?: 1; // suddenDeath
+  p: MatchPhase; // phase
+  pt?: number; // phaseTimerMs
+  bt?: string; // bannerText (only during ready_banner)
+  bs?: string; // bannerSubtext (only during ready_banner)
+  hs?: number; // hitStopMs
+  sm?: number; // slowMoMs
+  sh?: number; // shakeMs
+  si?: number; // shakeIntensity
+  fa?: number; // flashAlpha
+  fc?: string; // flashColor
+  sf?: [number, number]; // scoreboardFlipTimerMs (only when active)
+  te: number; // totalElapsedMs
+  f: [CompactFighterSync, CompactFighterSync];
+  ack?: [number, number]; // host's last received input seq for [side0, side1]
+  stats?: [FighterBoutStats, FighterBoutStats]; // included on round_end / match_end
+  res?: MatchResult | null; // included on match_end
+}
+
+export interface SendOptions {
+  /** Use unreliable, unordered WebRTC fast channel when open (zero head-of-line blocking). */
+  unreliable?: boolean;
+  /** Skip sending if the socket/DataChannel send buffer is backed up (prevents bufferbloat). */
+  droppable?: boolean;
+}
+
 export type NetMessage =
   | { type: 'ping'; sentAt: number }
   | { type: 'pong'; sentAt: number }
@@ -84,16 +154,18 @@ export type NetMessage =
   | { type: 'resume_round' }
   | {
       type: 'guest_input';
-      jab: boolean;
-      hook: boolean;
-      cross: boolean;
-      sweep: boolean;
-      uppercut: boolean;
-      hammer: boolean;
-      dodge: boolean;
+      seq: number;
       blockHeld: boolean;
+      presses?: Array<[number, GuestPressKind]>;
     }
   | { type: 'state_sync'; state: MatchState; sfx: SfxEvent[]; seq: number }
+  | {
+      type: 'state_tick';
+      tick: CompactStateSync;
+      sfx?: SfxEvent[];
+      vfx?: VfxEvent[];
+      seq: number;
+    }
   | { type: 'rematch_vote'; ready: boolean }
   | { type: 'return_select'; room: OnlineRoomState };
 
@@ -249,17 +321,16 @@ function getPeerOptions(): PeerOptions {
     return opts;
   }
 
-  // Verified live STUN servers + public TURN relay (PeerJS's legacy us-0/eu-0 TURN hosts are ENOTFOUND).
+  // Fast, verified STUN servers + public TURN relay (trimmed to avoid slow ICE gathering delays
+  // on home Wi-Fi that could prematurely trip the Cloud Relay failover timer).
   // If NAT/firewall still blocks WebRTC, guests automatically fail over to our WSS Cloud Relay!
   return {
     pingInterval: 5000,
     config: {
+      iceCandidatePoolSize: 2,
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' },
         { urls: 'stun:stun.cloudflare.com:3478' },
-        { urls: 'stun:stun.nextcloud.com:443' },
         {
           urls: ['turn:freestun.net:3478', 'turn:freestun.net:3478?transport=tcp'],
           username: 'free',
@@ -269,6 +340,9 @@ function getPeerOptions(): PeerOptions {
     },
   };
 }
+
+const FAST_CHANNEL_ID = 10;
+const MAX_DROPPABLE_BUFFER_BYTES = 12_288;
 
 function randomRelayClientId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -286,11 +360,14 @@ export class OnlineNetClient {
   private peer: Peer | null = null;
   private relay: MqttWssRelay | null = null;
 
-  // Host holds open WebRTC guests in guestConns, half-open ones in pendingGuestConns,
-  // and WSS Cloud Relay guests in relayGuests (supporting mixed P2P + Relay in one room!).
+  // Host holds open WebRTC guests in guestConns (reliable control) + guestFastConns
+  // (pre-negotiated ordered:false maxRetransmits:0 fast channel for zero HOL blocking),
+  // half-open ones in pendingGuestConns, and WSS Cloud Relay guests in relayGuests.
   private hostConn: DataConnection | null = null;
+  private hostFastConn: RTCDataChannel | null = null;
   private pendingGuestConns = new Map<string, { conn: DataConnection; timer: number }>();
   private guestConns = new Map<string, DataConnection>();
+  private guestFastConns = new Map<string, RTCDataChannel>();
   private relayGuests = new Map<string, { lastSeen: number }>();
   private guestPings = new Map<string, number>();
 
@@ -376,6 +453,14 @@ export class OnlineNetClient {
       if (c.open) count += 1;
     }
     return count;
+  }
+
+  public hasRelayGuests(): boolean {
+    return this.relayGuests.size > 0;
+  }
+
+  public isUsingRelay(): boolean {
+    return this.role === 'guest' ? this.guestUsingRelay : this.relayGuests.size > 0;
   }
 
   public getConnectedPeerIds(): string[] {
@@ -906,6 +991,42 @@ export class OnlineNetClient {
       }
     });
 
+    const handleHostMessage = (raw: unknown) => {
+      if (this.guestConns.get(peerId) !== conn) return;
+      if (!raw || typeof raw !== 'object' || !('type' in raw)) return;
+      const msg = raw as NetMessage;
+      if (msg.type === 'join_hello') {
+        this.callbacks.onPeerConnected?.(peerId);
+        return;
+      }
+      if (msg.type === 'ping') {
+        this.sendTo(peerId, { type: 'pong', sentAt: msg.sentAt }, { unreliable: true });
+        return;
+      }
+      if (msg.type === 'pong') {
+        const rtt = Math.max(1, Math.round(performance.now() - msg.sentAt));
+        this.guestPings.set(peerId, rtt);
+        this.recomputeHostPing();
+        return;
+      }
+      this.callbacks.onMessage(msg, peerId);
+    };
+
+    const closeGuestFastChannel = () => {
+      const fast = this.guestFastConns.get(peerId);
+      if (fast) {
+        this.guestFastConns.delete(peerId);
+        try {
+          fast.onmessage = null;
+          fast.onclose = null;
+          fast.onerror = null;
+          fast.close();
+        } catch {
+          // Ignore
+        }
+      }
+    };
+
     conn.on('open', () => {
       clearPending();
       const alreadyHere = this.guestConns.has(peerId) || this.relayGuests.has(peerId);
@@ -928,6 +1049,7 @@ export class OnlineNetClient {
       // Close any replaced previous open connection for the same peerId
       const oldConn = this.guestConns.get(peerId);
       if (oldConn && oldConn !== conn) {
+        closeGuestFastChannel();
         try {
           oldConn.close();
         } catch {
@@ -936,6 +1058,7 @@ export class OnlineNetClient {
       }
 
       this.guestConns.set(peerId, conn);
+      this.openFastChannelForPeer(conn, peerId, handleHostMessage);
       this.clearConnectTimeout();
       this.clearReconnectTimer();
       this.updateHostTransportBadge();
@@ -946,30 +1069,12 @@ export class OnlineNetClient {
       this.callbacks.onPeerConnected?.(peerId);
     });
 
-    conn.on('data', (raw) => {
-      if (this.guestConns.get(peerId) !== conn) return;
-      if (!raw || typeof raw !== 'object' || !('type' in raw)) return;
-      const msg = raw as NetMessage;
-      if (msg.type === 'join_hello') {
-        this.callbacks.onPeerConnected?.(peerId);
-        return;
-      }
-      if (msg.type === 'ping') {
-        this.sendTo(peerId, { type: 'pong', sentAt: msg.sentAt });
-        return;
-      }
-      if (msg.type === 'pong') {
-        const rtt = Math.max(1, Math.round(performance.now() - msg.sentAt));
-        this.guestPings.set(peerId, rtt);
-        this.recomputeHostPing();
-        return;
-      }
-      this.callbacks.onMessage(msg, peerId);
-    });
+    conn.on('data', handleHostMessage);
 
     const handleClose = () => {
       clearPending();
       if (this.guestConns.get(peerId) !== conn) return;
+      closeGuestFastChannel();
       this.guestConns.delete(peerId);
       this.guestPings.delete(peerId);
       this.recomputeHostPing();
@@ -990,37 +1095,57 @@ export class OnlineNetClient {
     conn.on('error', handleClose);
   }
 
+  private openFastChannelForPeer(
+    conn: DataConnection,
+    peerId: string | null,
+    onMessage: (raw: unknown) => void,
+  ): void {
+    try {
+      const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+      if (!pc || pc.signalingState === 'closed' || pc.connectionState === 'closed') return;
+      const fast = pc.createDataChannel('wgb-fast', {
+        negotiated: true,
+        id: FAST_CHANNEL_ID,
+        ordered: false,
+        maxRetransmits: 0,
+      });
+      fast.onmessage = (ev) => {
+        if (typeof ev.data !== 'string') return;
+        try {
+          onMessage(JSON.parse(ev.data));
+        } catch {
+          // Ignore malformed fast-channel packets
+        }
+      };
+      fast.onclose = () => {
+        if (peerId === null) {
+          if (this.hostFastConn === fast) this.hostFastConn = null;
+        } else if (this.guestFastConns.get(peerId) === fast) {
+          this.guestFastConns.delete(peerId);
+        }
+      };
+      fast.onerror = () => {
+        // Fallback seamlessly to reliable DataConnection
+      };
+      if (peerId === null) {
+        this.hostFastConn = fast;
+      } else {
+        this.guestFastConns.set(peerId, fast);
+      }
+    } catch {
+      // Older browser or closed PeerConnection: fall back seamlessly to reliable DataConnection
+    }
+  }
+
   private attachGuestToHostConnection(conn: DataConnection): void {
     this.hostConn = conn;
 
-    conn.on('iceStateChanged', (iceState) => {
-      if (this.hostConn !== conn || this.guestUsingRelay) return;
-      if (iceState === 'checking' && this.status === 'joining') {
-        this.setStatus('joining', `Room ${this.roomCode} found — negotiating direct WebRTC link...`);
-      } else if (iceState === 'failed' && this.status === 'joining') {
-        this.startGuestRelay(
-          this.roomCode,
-          `Direct P2P blocked by firewall/NAT — switching to Cloud Relay...`,
-        );
-      }
-    });
-
-    conn.on('open', () => {
-      if (this.hostConn !== conn || this.guestUsingRelay) return;
-      this.clearConnectTimeout();
-      this.clearReconnectTimer();
-      this.transport = 'p2p';
-      this.setStatus('connected', `Connected to room ${this.roomCode}!`);
-      this.startPingLoop();
-      this.startGuestHelloLoop();
-    });
-
-    conn.on('data', (raw) => {
+    const handleGuestMessage = (raw: unknown) => {
       if (this.hostConn !== conn || this.guestUsingRelay) return;
       if (!raw || typeof raw !== 'object' || !('type' in raw)) return;
       const msg = raw as NetMessage;
       if (msg.type === 'ping') {
-        this.send({ type: 'pong', sentAt: msg.sentAt });
+        this.send({ type: 'pong', sentAt: msg.sentAt }, { unreliable: true });
         return;
       }
       if (msg.type === 'pong') {
@@ -1043,13 +1168,46 @@ export class OnlineNetClient {
         this.clearHelloTimer();
       }
       this.callbacks.onMessage(msg, 'host');
+    };
+
+    conn.on('iceStateChanged', (iceState) => {
+      if (this.hostConn !== conn || this.guestUsingRelay) return;
+      if (iceState === 'checking' && this.status === 'joining') {
+        this.setStatus('joining', `Room ${this.roomCode} found — negotiating direct WebRTC link...`);
+      } else if (iceState === 'failed' && this.status === 'joining') {
+        this.startGuestRelay(
+          this.roomCode,
+          `Direct P2P blocked by firewall/NAT — switching to Cloud Relay...`,
+        );
+      }
     });
+
+    conn.on('open', () => {
+      if (this.hostConn !== conn || this.guestUsingRelay) return;
+      this.clearConnectTimeout();
+      this.clearReconnectTimer();
+      this.transport = 'p2p';
+      this.openFastChannelForPeer(conn, null, handleGuestMessage);
+      this.setStatus('connected', `Connected to room ${this.roomCode}!`);
+      this.startPingLoop();
+      this.startGuestHelloLoop();
+    });
+
+    conn.on('data', handleGuestMessage);
 
     conn.on('close', () => {
       if (this.hostConn !== conn || this.guestUsingRelay) return;
       this.stopPingLoop();
       this.clearHelloTimer();
       this.hostConn = null;
+      if (this.hostFastConn) {
+        try {
+          this.hostFastConn.close();
+        } catch {
+          // Ignore
+        }
+        this.hostFastConn = null;
+      }
       if (this.status === 'joining') {
         this.startGuestRelay(this.roomCode, `Switching to Cloud Relay for room ${this.roomCode}...`);
       } else if (this.status === 'connected') {
@@ -1100,52 +1258,81 @@ export class OnlineNetClient {
     this.callbacks.onPingUpdate(avg);
   }
 
-  /** Host broadcasts to all connected guests (WebRTC + Cloud Relay); Guest sends to Host. */
-  public send(msg: NetMessage): void {
-    if (this.role === 'host') {
-      for (const conn of this.guestConns.values()) {
-        if (!conn.open) continue;
-        try {
-          conn.send(msg);
-        } catch {
-          // Ignore transient send errors while closing
-        }
+  private sendOverWebRtc(
+    conn: DataConnection,
+    fast: RTCDataChannel | undefined | null,
+    msg: NetMessage,
+    encodedFastJson: string | null,
+    opts?: SendOptions,
+  ): void {
+    if (opts?.unreliable && fast && fast.readyState === 'open') {
+      if (opts.droppable && fast.bufferedAmount > MAX_DROPPABLE_BUFFER_BYTES) {
+        return;
       }
-      if (this.relayGuests.size > 0 && this.relay?.isReady()) {
-        this.publishRelayBroadcast(msg);
+      try {
+        fast.send(encodedFastJson ?? JSON.stringify(msg));
+        return;
+      } catch {
+        // Fall through to reliable channel
       }
-      return;
     }
-    if (this.guestUsingRelay) {
-      if (this.guestRelayConnected && this.relay?.isReady()) {
-        this.publishRelayToHost(msg);
+    if (!conn.open) return;
+    if (opts?.droppable) {
+      const dc = (conn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
+      if (dc && dc.bufferedAmount > MAX_DROPPABLE_BUFFER_BYTES) {
+        return;
       }
-      return;
     }
-    if (!this.hostConn || !this.hostConn.open) return;
     try {
-      this.hostConn.send(msg);
+      conn.send(msg);
     } catch {
       // Ignore transient send errors while closing
     }
   }
 
+  /** Host broadcasts to all connected guests (WebRTC + Cloud Relay); Guest sends to Host. */
+  public send(msg: NetMessage, opts?: SendOptions): void {
+    if (this.role === 'host') {
+      let encodedFastJson: string | null = null;
+      if (opts?.unreliable && this.guestFastConns.size > 0) {
+        encodedFastJson = JSON.stringify(msg);
+      }
+      for (const [peerId, conn] of this.guestConns.entries()) {
+        this.sendOverWebRtc(conn, this.guestFastConns.get(peerId), msg, encodedFastJson, opts);
+      }
+      if (this.relayGuests.size > 0 && this.relay?.isReady()) {
+        if (!opts?.droppable || this.relay.getBufferedAmount() <= MAX_DROPPABLE_BUFFER_BYTES) {
+          this.publishRelayBroadcast(msg);
+        }
+      }
+      return;
+    }
+    if (this.guestUsingRelay) {
+      if (this.guestRelayConnected && this.relay?.isReady()) {
+        if (!opts?.droppable || this.relay.getBufferedAmount() <= MAX_DROPPABLE_BUFFER_BYTES) {
+          this.publishRelayToHost(msg);
+        }
+      }
+      return;
+    }
+    if (!this.hostConn) return;
+    this.sendOverWebRtc(this.hostConn, this.hostFastConn, msg, null, opts);
+  }
+
   /** Host unicasts to a specific guest peerId (auto-routed over WebRTC or Cloud Relay). */
-  public sendTo(peerId: string, msg: NetMessage): void {
+  public sendTo(peerId: string, msg: NetMessage, opts?: SendOptions): void {
     if (this.role !== 'host') return;
     if (this.relayGuests.has(peerId)) {
       if (this.relay?.isReady()) {
-        this.publishRelayToGuest(peerId, msg);
+        if (!opts?.droppable || this.relay.getBufferedAmount() <= MAX_DROPPABLE_BUFFER_BYTES) {
+          this.publishRelayToGuest(peerId, msg);
+        }
       }
       return;
     }
     const conn = this.guestConns.get(peerId);
-    if (!conn || !conn.open) return;
-    try {
-      conn.send(msg);
-    } catch {
-      // Ignore transient send errors
-    }
+    if (!conn) return;
+    this.sendOverWebRtc(conn, this.guestFastConns.get(peerId), msg, null, opts);
   }
 
   public disconnect(notifyIdle = true): void {
@@ -1184,6 +1371,18 @@ export class OnlineNetClient {
     }
     this.pendingGuestConns.clear();
 
+    if (this.hostFastConn) {
+      const f = this.hostFastConn;
+      this.hostFastConn = null;
+      try {
+        f.onmessage = null;
+        f.onclose = null;
+        f.onerror = null;
+        f.close();
+      } catch {
+        // Ignore
+      }
+    }
     if (this.hostConn) {
       const c = this.hostConn;
       this.hostConn = null;
@@ -1193,6 +1392,17 @@ export class OnlineNetClient {
         // Ignore
       }
     }
+    for (const f of this.guestFastConns.values()) {
+      try {
+        f.onmessage = null;
+        f.onclose = null;
+        f.onerror = null;
+        f.close();
+      } catch {
+        // Ignore
+      }
+    }
+    this.guestFastConns.clear();
     for (const c of this.guestConns.values()) {
       try {
         c.close();
@@ -1223,10 +1433,10 @@ export class OnlineNetClient {
   private startPingLoop(): void {
     this.stopPingLoop();
     const interval = this.guestUsingRelay || this.relayGuests.size > 0 ? 2000 : 1500;
-    this.send({ type: 'ping', sentAt: performance.now() });
+    this.send({ type: 'ping', sentAt: performance.now() }, { unreliable: true, droppable: true });
     this.pingTimer = window.setInterval(() => {
       if (this.isConnected()) {
-        this.send({ type: 'ping', sentAt: performance.now() });
+        this.send({ type: 'ping', sentAt: performance.now() }, { unreliable: true, droppable: true });
       }
     }, interval);
   }
