@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ARCHETYPE_META, getBotArchetype, getEffectiveStats, type BotArchetypeId } from '../src/archetypes';
 import { ALL_BOT_IDS, BOT_ROSTER } from '../src/roster';
 import type { BotId } from '../src/types';
 
@@ -91,7 +92,7 @@ function runScript(scriptName: string, scriptArgs: string[]): void {
 if (!reuseAll) {
   runScript('elo-sim.ts', [`--pairs=${pairs}`, `--json=${eloJsonPath}`]);
   runScript('playstyle-sim.ts', ['--reaction=125', `--reps=${reps}`, `--json=${styleProJsonPath}`]);
-  runScript('playstyle-sim.ts', ['--reaction=195', `--reps=${reps}`, '--skip-bots', `--json=${styleHumanJsonPath}`]);
+  runScript('playstyle-sim.ts', ['--reaction=195', `--reps=${reps}`, `--json=${styleHumanJsonPath}`]);
   if (!reuseScout) {
     runScript('build-scout-data.ts', [
       `--elo-json=${eloJsonPath}`,
@@ -153,6 +154,7 @@ const totalMatches =
   stylePro.exp1Matches +
   stylePro.exp2Matches +
   styleHuman.exp1Matches +
+  (styleHuman.exp2Matches ?? 0) +
   h2hMatches;
 
 const STYLE_META: Record<
@@ -164,35 +166,35 @@ const STYLE_META: Record<
     kidName: 'Shield Turtle',
     realName: 'Turtle / Guard Wall',
     color: 'var(--chart-5)',
-    desc: 'Holds a tough high guard that stops Jabs, Crosses, and Sweeps—time a PARRY right before impact to unlock a 3-Hit Piston Flurry! Watch for low Body Hooks and armor-cracking Hammers.',
+    desc: 'Holds a tough high guard that stops Jabs, Crosses, and Sweeps—Shield Wall bots take 0 chip, can even PARRY low Body Hooks, and unlock 3-Hit Parry Flurries! Watch for Crusher Guard Shatters.',
   },
   sniper: {
     emoji: '🎯',
     kidName: 'Punch Stopper',
     realName: 'Cross-Sniper',
     color: 'var(--chart-1)',
-    desc: 'Interrupt slow windups with fast Piston Crosses, FEINT to BAIT enemy Dodges into a 3-Hit Flurry, and drain Super PSI with low Body Hooks!',
+    desc: 'Snipe slow windups with fast Piston Cross interrupts (Sharp Snipers earn +34% Dead-Eye Interrupts + 3-Hit Flurries!), FEINT to BAIT dodges, and drain PSI with Body Hooks!',
   },
   counter: {
     emoji: '💨',
     kidName: 'Dodge Ninja',
     realName: 'Counter-Puncher',
     color: 'var(--chart-2)',
-    desc: 'Stay patient, time Perfect Dodges, and blast back with guard-piercing 3-Hit Piston Flurries—watch out for dodge-catching Hydro-Sweeps and Feints that BAIT empty dodges into an enemy Flurry!',
+    desc: 'Stay patient and time Perfect Dodges—Dodge Acrobats & Bosses chain-dodge and unleash guard-piercing 3-Hit Flurries! Watch for Mix-Up Blitzers catching dodges with Sweep Lock-On Flurries!',
   },
   rushdown: {
     emoji: '⚡',
     kidName: 'Speed Masher',
     realName: 'Rushdown',
     color: 'var(--chart-3)',
-    desc: 'Throw fast Jabs, Hooks, and Crosses to overwhelm slower bots—just watch out for PSI Venting & Low-PSI slowdown on 3+ nonstop swings!',
+    desc: 'Relentless close-up Jabs, Hooks, and Crosses—strict 3rd-swing Overheat drains PSI and slows recovery, so disciplined mix-ups beat mindless button mashing!',
   },
   slugger: {
     emoji: '🔨',
     kidName: 'Big Smasher',
     realName: 'Heavy Slugger',
     color: 'var(--chart-4)',
-    desc: 'Swing armored Hammer Slams and Uppercuts that smash through plain Jabs & Block—FEINT mid-windup to BAIT dodgers into a 3-Hit Flurry!',
+    desc: 'Load up armored Uppercuts & Hammer Slams—Heavy Crushers get 60% windup armor, Guard Shatter (-18 PSI), cheap Feints, and Undodgeable Crusher Smash Lock-Ons!',
   },
 };
 
@@ -271,16 +273,49 @@ const playstylesPayload = ALL_STYLES.map((key) => {
   };
 });
 
-const synergyByBot = Object.fromEntries(stylePro.botSynergies.map((b) => [b.id, b]));
+const synergyProByBot = Object.fromEntries(stylePro.botSynergies.map((b) => [b.id, b]));
+const synergyHumanByBot = Object.fromEntries((styleHuman.botSynergies ?? []).map((b) => [b.id, b]));
+
+const ARCHETYPE_COLORS: Record<BotArchetypeId, string> = {
+  crusher: 'var(--chart-4)',
+  blitzer: 'var(--chart-3)',
+  sniper: 'var(--chart-1)',
+  wall: 'var(--chart-5)',
+  acrobat: 'var(--chart-2)',
+  boss: 'var(--chart-5)',
+};
+
+const ARCHETYPE_ORDER: BotArchetypeId[] = ['crusher', 'acrobat', 'sniper', 'blitzer', 'wall'];
+const archetypesPayload = ARCHETYPE_ORDER.map((id) => {
+  const m = ARCHETYPE_META[id];
+  return {
+    id,
+    name: m.name,
+    shortName: m.shortName,
+    emoji: m.emoji,
+    perkName: m.perkName,
+    summary: m.summary,
+    tradeoff: m.tradeoff,
+    color: ARCHETYPE_COLORS[id],
+  };
+});
 
 const botsPayload = ALL_BOT_IDS.map((id, idx) => {
   const r = BOT_ROSTER[id];
+  const eff = getEffectiveStats(id);
+  const arch = getBotArchetype(id);
+  const archMeta = ARCHETYPE_META[arch];
   const cb = compProf.bots[idx];
   const ib = intermProf.bots[idx];
-  const syn = synergyByBot[id];
-  const synKey: StyleKey = syn ? syn.bestSynergy : 'sniper';
-  const synMeta = STYLE_META[synKey];
-  const synWr = syn ? Math.round(syn.winRates[synKey] * 100) : 50;
+  const synPro = synergyProByBot[id];
+  const synProKey: StyleKey = synPro ? synPro.bestSynergy : 'sniper';
+  const synProMeta = STYLE_META[synProKey];
+  const synProWr = synPro ? Math.round(synPro.winRates[synProKey] * 100) : 50;
+
+  const synHum = synergyHumanByBot[id] ?? synPro;
+  const synHumKey: StyleKey = synHum ? synHum.bestSynergy : synProKey;
+  const synHumMeta = STYLE_META[synHumKey];
+  const synHumWr = synHum ? Math.round(synHum.winRates[synHumKey] * 100) : synProWr;
 
   return {
     id,
@@ -288,8 +323,16 @@ const botsPayload = ALL_BOT_IDS.map((id, idx) => {
     nickname: r.nickname,
     tier: r.tier,
     starter: r.starter,
-    hp: r.stats.maxHp,
-    jabMs: r.stats.jabWindupMs,
+    archetype: arch,
+    archName: archMeta.name,
+    archShort: archMeta.shortName,
+    archEmoji: archMeta.emoji,
+    archColor: ARCHETYPE_COLORS[arch],
+    perkName: archMeta.perkName,
+    perkSummary: archMeta.summary,
+    perkTradeoff: archMeta.tradeoff,
+    hp: eff.maxHp,
+    jabMs: eff.jabWindupMs,
     traitName: r.trait.name,
     strong: r.trait.strongAgainst,
     weak: r.trait.weakAgainst,
@@ -297,7 +340,8 @@ const botsPayload = ALL_BOT_IDS.map((id, idx) => {
     compWin: Math.round((cb.stats.wins / cb.stats.games) * 1000) / 10,
     intermElo: Math.round(ib.elo),
     intermWin: Math.round((ib.stats.wins / ib.stats.games) * 1000) / 10,
-    bestStyleLabel: `${synMeta.emoji} ${synMeta.kidName} (${synWr}% vs. mixed field)`,
+    bestStyleCompLabel: `${synProMeta.emoji} ${synProMeta.kidName} (${synProWr}% vs. mixed field)`,
+    bestStyleIntermLabel: `${synHumMeta.emoji} ${synHumMeta.kidName} (${synHumWr}% vs. mixed field)`,
     h2hComp: Object.fromEntries(
       ALL_BOT_IDS.map((oid) => [
         oid,
@@ -476,7 +520,7 @@ const html = `<!DOCTYPE html>
               🥊 ${totalMatches.toLocaleString()} Robot Fights Simulated • ${generatedAt}
             </span>
             <span class="pill" style="background:color-mix(in srgb, var(--chart-5) 18%, transparent); color:var(--chart-5);">
-              ⚡ All 20 Bots • Parry/Bait Flurry + Bot×Style Head-to-Head
+              ⚡ All 20 Bots • 5 Fighter Classes + Bot×Style Head-to-Head
             </span>
           </div>
           <h1>Weird Guy Boxing: Bot Power Rankings</h1>
@@ -551,7 +595,7 @@ const html = `<!DOCTYPE html>
         <div class="between" style="border-bottom:1px solid var(--card-border); padding-bottom:10px;">
           <div>
             <h2>📊 All 20 Bots — Power Ladder</h2>
-            <p class="xs muted">Click any robot to see its strengths, weaknesses &amp; best playstyle</p>
+            <p class="xs muted">Click any robot to see its class perk, strengths, weaknesses &amp; best playstyle</p>
           </div>
           <div class="wrap">
             <button data-filter="all" class="filter-btn btn active" type="button">All (20)</button>
@@ -581,6 +625,18 @@ const html = `<!DOCTYPE html>
       </div>
     </section>
 
+    <!-- 5 FIGHTER CLASSES -->
+    <section class="card stack">
+      <div class="between">
+        <div>
+          <h2>🧬 5 Fighter Classes — Unique Perks &amp; Matchups</h2>
+          <p class="xs muted">Every non-boss robot belongs to a specialized fighting class with its own win condition &amp; tradeoff (tap any bot chip to scout!)</p>
+        </div>
+        <span class="pill muted" style="border:1px solid var(--border);">18 Class Bots + 2 Apex Bosses</span>
+      </div>
+      <div id="class-grid" class="grid-3"></div>
+    </section>
+
     <!-- 6 DYNAMIC SECRETS -->
     <section class="stack">
       <div>
@@ -598,7 +654,7 @@ const html = `<!DOCTYPE html>
         <div class="card stack-sm">
           <div class="row"><span style="font-size:22px;">${bottomStyle.emoji}</span><h3>Toughest Style: ${bottomStyle.kidName}</h3></div>
           <p class="xs muted">
-            <strong>${bottomStyle.kidName}</strong> (${bottomStyle.realName}) only wins <strong>${bottomStyle.intermWin.toFixed(0)}%</strong> at Everyday speed (${bottomStyle.compWin.toFixed(0)}% Pro)—slow windups are easy to dodge or interrupt.
+            <strong>${bottomStyle.kidName}</strong> (${bottomStyle.realName}) wins <strong>${bottomStyle.intermWin.toFixed(0)}%</strong> at Everyday speed (${bottomStyle.compWin.toFixed(0)}% Pro)—best paired with <strong>🔨 Heavy Crusher</strong> bots!
           </p>
         </div>
 
@@ -658,6 +714,7 @@ const html = `<!DOCTYPE html>
       'sponge-slinger': '🧽', 'toast-o-tron': '🍞', 'plunger-pal': '🪠', 'cactus-jack': '🌵'
     };
     const BOTS = ${JSON.stringify(botsPayload)};
+    const ARCHETYPES = ${JSON.stringify(archetypesPayload)};
     const PLAYSTYLES = ${JSON.stringify(playstylesPayload)};
     const BOT_STYLE_H2H = ${JSON.stringify({
       bots: h2hBots,
@@ -818,6 +875,7 @@ const html = `<!DOCTYPE html>
                 <span class="mono xs xbold muted" style="width:24px;">#\${rank}</span>
                 <span style="font-size:18px;">\${EMOJIS[bot.id] || '🤖'}</span>
                 <span class="xbold">\${bot.name}</span>
+                <span class="pill" style="padding:2px 6px; background:color-mix(in srgb, \${bot.archColor} 18%, transparent); color:var(--foreground);">\${bot.archEmoji} \${bot.archShort}</span>
                 \${bot.starter ? '<span class="pill" style="padding:2px 6px; background:color-mix(in srgb, var(--primary) 18%, transparent); color:var(--primary);">STARTER</span>' : ''}
                 <span class="pill muted" style="padding:2px 6px; border:1px solid var(--border);">\${bot.tier.toUpperCase()}</span>
               </div>
@@ -845,6 +903,7 @@ const html = `<!DOCTYPE html>
       const spd = speedLabel(bot.jabMs);
       const maxHp = Math.max(...BOTS.map((b) => b.hp));
       const hpPct = Math.round((bot.hp / maxHp) * 100);
+      const bestStyleText = mode === 'comp' ? bot.bestStyleCompLabel : bot.bestStyleIntermLabel;
 
       const opps = BOTS.filter((o) => o.id !== bot.id)
         .map((o) => ({ bot: o, wr: getH2H(bot, o) }))
@@ -866,7 +925,7 @@ const html = `<!DOCTYPE html>
               \${EMOJIS[bot.id] || '🤖'}
             </div>
             <div>
-              <div class="xs bold muted">RANK #\${rank} • \${bot.tier.toUpperCase()}</div>
+              <div class="xs bold muted">RANK #\${rank} • \${bot.tier.toUpperCase()} • \${bot.archEmoji} \${bot.archName.toUpperCase()}</div>
               <h3>\${bot.name}</h3>
               <div class="xs muted">\${bot.nickname}</div>
             </div>
@@ -899,12 +958,17 @@ const html = `<!DOCTYPE html>
         </div>
 
         <div class="stack-sm xs divider" style="margin-top:0;">
+          <div class="bold">\${bot.archEmoji} Class Perk: \${bot.perkName}</div>
+          <div class="subcard stack-sm" style="border-color:color-mix(in srgb, \${bot.archColor} 45%, var(--card-border));">
+            <div>\${bot.perkSummary}</div>
+            <div class="muted"><strong>⚖️ Tradeoff:</strong> \${bot.perkTradeoff}</div>
+          </div>
           <div class="bold">✨ Special Power: \${bot.traitName}</div>
           <div class="subcard stack-sm">
             <div><strong style="color:var(--success);">🛡️ Tough Against:</strong> \${bot.strong}</div>
             <div><strong style="color:var(--error);">💥 Weak Against:</strong> \${bot.weak}</div>
           </div>
-          <div class="subcard"><strong>🎮 Best Synergy:</strong> \${bot.bestStyleLabel}</div>
+          <div class="subcard"><strong>🎮 Best Synergy:</strong> \${bestStyleText}</div>
           <div class="subcard stack-sm">
             <div class="between bold">
               <span>🎯 Win % by Playstyle</span>
@@ -1020,6 +1084,35 @@ const html = `<!DOCTYPE html>
       \`;
     }
 
+    function renderClassCards() {
+      const ranked = getRankedBots();
+      document.getElementById('class-grid').innerHTML = ARCHETYPES.map((cls) => {
+        const members = ranked.filter((b) => b.archetype === cls.id);
+        const avg = Math.round(members.reduce((s, b) => s + getElo(b), 0) / Math.max(1, members.length));
+        return \`
+          <article class="subcard stack-sm" style="border-color:color-mix(in srgb, \${cls.color} 45%, var(--card-border)); justify-content:space-between;">
+            <div class="stack-sm">
+              <div class="between">
+                <div class="row">
+                  <span style="font-size:20px;">\${cls.emoji}</span>
+                  <div>
+                    <h3>\${cls.name}</h3>
+                    <div class="xs bold" style="color:\${cls.color};">\${cls.perkName}</div>
+                  </div>
+                </div>
+                <span class="pill mono" style="background:color-mix(in srgb, \${cls.color} 20%, transparent);">avg \${avg}</span>
+              </div>
+              <p class="xs muted">\${cls.summary}</p>
+              <p class="xs muted"><strong>⚖️ Tradeoff:</strong> \${cls.tradeoff}</p>
+            </div>
+            <div class="wrap divider" style="margin-top:4px; padding-top:8px; gap:6px;">
+              \${members.map((b) => \`<button type="button" data-select-bot="\${b.id}" class="btn" style="background:var(--card); padding:4px 8px; min-block-size:28px;">\${EMOJIS[b.id] || ''} \${b.name} <span class="mono muted">\${getElo(b)}</span></button>\`).join('')}
+            </div>
+          </article>
+        \`;
+      }).join('');
+    }
+
     function renderLeagueBars() {
       const leagues = [
         { key: 'world', name: '👑 World League', color: 'var(--chart-5)' },
@@ -1067,7 +1160,7 @@ const html = `<!DOCTYPE html>
       const prevSA = styleA.value || 'turtle';
       const prevSB = styleB.value || 'counter';
 
-      const opts = ranked.map((b, i) => \`<option value="\${b.id}">#\${i + 1} \${EMOJIS[b.id] || ''} \${b.name} (\${getElo(b)} pts)</option>\`).join('');
+      const opts = ranked.map((b, i) => \`<option value="\${b.id}">#\${i + 1} \${EMOJIS[b.id] || ''} \${b.name} [\${b.archEmoji} \${b.archShort}] (\${getElo(b)} pts)</option>\`).join('');
       pickA.innerHTML = opts;
       pickB.innerHTML = opts;
       pickA.value = prevA;
@@ -1169,8 +1262,8 @@ const html = `<!DOCTYPE html>
           </div>
         </div>
         <div class="grid-2 xs muted divider" style="margin-top:2px;">
-          <div><strong>\${a.name}:</strong> ❤️ \${a.hp} HP • Weak to \${a.weak}</div>
-          <div><strong>\${b.name}:</strong> ❤️ \${b.hp} HP • Weak to \${b.weak}</div>
+          <div><strong>\${a.name} (\${a.archEmoji} \${a.archShort}):</strong> ❤️ \${a.hp} HP • Weak to \${a.weak}</div>
+          <div><strong>\${b.name} (\${b.archEmoji} \${b.archShort}):</strong> ❤️ \${b.hp} HP • Weak to \${b.weak}</div>
         </div>
       \`;
     }
@@ -1182,6 +1275,7 @@ const html = `<!DOCTYPE html>
       renderLadder();
       renderScoutCard();
       renderPlaystyles();
+      renderClassCards();
       renderLeagueBars();
       populatePickers();
       renderVersus();
@@ -1231,7 +1325,7 @@ const html = `<!DOCTYPE html>
       selectedBotId = bBtn.getAttribute('data-select-bot');
       renderLadder();
       renderScoutCard();
-      if (bBtn.closest('#style-detail')) {
+      if (bBtn.closest('#style-detail') || bBtn.closest('#class-grid')) {
         document.getElementById('scout-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
     });

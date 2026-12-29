@@ -2972,6 +2972,52 @@ a.btn {
   white-space: nowrap;
 }
 
+.arch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.64rem;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.arch-pill.compact {
+  padding: 1px 6px;
+  font-size: 0.6rem;
+}
+
+.arch-pill.arch-crusher {
+  background: #c2410c;
+}
+
+.arch-pill.arch-blitzer {
+  background: #b45309;
+}
+
+.arch-pill.arch-sniper {
+  background: #1d4ed8;
+}
+
+.arch-pill.arch-wall {
+  background: #6d28d9;
+}
+
+.arch-pill.arch-acrobat {
+  background: #0f766e;
+}
+
+.arch-pill.arch-boss {
+  background: #312e81;
+  color: #fef08a;
+}
+
 .smash-odds-strip {
   display: flex;
   flex-direction: column;

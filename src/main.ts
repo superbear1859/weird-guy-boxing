@@ -1,4 +1,5 @@
 import './style.css';
+import { ARCHETYPE_META, getBotArchetype, getEffectiveStats } from './archetypes';
 import { sound, type SfxEvent } from './audio';
 import { createMatch, HEAD_POPS_FOR_TKO, MatchEngine, type VfxEvent } from './engine';
 import {
@@ -3197,12 +3198,12 @@ class WeirdGuyBoxingApp {
             <div><strong>O or .</strong> — <strong>Hammer Slam</strong> • <strong>→ / L</strong> Dodge • <strong>↓ / K</strong> Block / <strong>Parry</strong> / <strong>Feint</strong> • <strong>Esc</strong> Pause</div>
           </div>
           <div class="help-box">
-            <h3>⚡ Tactical Counters (Rock-Paper-Pistons!)</h3>
-            <div><strong>Body Hook</strong> beats Block, fresh <strong>Hydro-Sweep</strong> catches Dodges (<strong>DODGE CATCH!</strong>), <strong>Cross</strong> interrupts windups, and <strong>Hammer</strong> cracks armor &amp; Block! Tap <strong>Block</strong> right before impact to <strong>PARRY</strong> or mid-windup to <strong>FEINT</strong> (-6 PSI) &amp; <strong>BAIT</strong> dodges—both unlock <strong>3-Hit Flurry</strong>! 3+ nonstop swings trigger <strong>Overheat</strong>; mix moves for <strong>+10% MIX-UP</strong>!</div>
+            <h3>⚡ Tactical Counters &amp; 5 Bot Classes</h3>
+            <div><strong>Body Hook</strong> beats Block, fresh <strong>Hydro-Sweep</strong> catches Dodges, <strong>Cross</strong> interrupts windups, and <strong>Hammer</strong> cracks guard! <strong>FEINT</strong> (Block mid-windup) to <strong>BAIT</strong> dodges into a Lock-On Flurry on any bot! 3+ rapid swings trigger <strong>Overheat</strong>—mix moves instead!</div>
           </div>
           <div class="help-box">
-            <h3>🏆 20 Bots • 3 Arena Levels • Final Boss</h3>
-            <div>Left corner is always <strong>BLUE</strong> and right corner is always <strong>ORANGE</strong>! Check each bot's <strong>🛡 Strong</strong> and <strong>⚡ Weak</strong> badges—including newcomers <strong>Fan-Fury</strong>, <strong>Clock-Knocker</strong>, <strong>Fridge-Freezer</strong>, and the 500-PSI Final Boss <strong>Mega-Hydron</strong>! First to <strong>${HEAD_POPS_FOR_TKO} Head-Pops (TKO)</strong> wins!</div>
+            <h3>🏆 5 Fighter Classes • 20 Bots • 6-Pop TKO</h3>
+            <div><strong>💨 Acrobats</strong> (Dodge Flurry), <strong>🛡️ Shield Walls</strong> (0-Chip &amp; Hook-Parry Flurry), <strong>🎯 Snipers</strong> (Cross-Interrupt Flurry), <strong>⚡ Blitzers</strong> (Mix-Up Surge &amp; Sweep-Catch Flurry), <strong>🔨 Crushers</strong> (Heavy Armor &amp; Undodgeable Smash). First to <strong>${HEAD_POPS_FOR_TKO} Head-Pops (TKO)</strong> wins!</div>
           </div>
         </div>
         <div class="cta-row">
@@ -3294,6 +3295,13 @@ class WeirdGuyBoxingApp {
               : 'tier-d';
     const tip = `${scout.tier} Tier • Power Score ${scout.compElo} Pro / ${scout.intermElo} Everyday • Best Synergy: ${best.emoji} ${best.name}`;
     return `<span class="scout-tier-pill ${tierCls}" title="${tip}">${scout.tier}${compact ? '' : ` • ${scout.compElo}`}</span>`;
+  }
+
+  private renderArchetypePillHtml(botId: BotId, compact = false): string {
+    const arch = getBotArchetype(botId);
+    const meta = ARCHETYPE_META[arch];
+    const tip = `${meta.name} (${meta.perkName}): ${meta.summary} Tradeoff: ${meta.tradeoff}`.replace(/"/g, '&quot;');
+    return `<span class="arch-pill arch-${arch}${compact ? ' compact' : ''}" title="${tip}">${meta.emoji} ${compact ? meta.shortName : meta.name}</span>`;
   }
 
   private renderSmashMatchupOddsHtml(opts: {
@@ -4094,21 +4102,10 @@ class WeirdGuyBoxingApp {
   }): string {
     const bot = BOT_ROSTER[opts.chassisId];
     const head = BOT_ROSTER[opts.headId];
-    const s = bot.stats;
+    const s = getEffectiveStats(opts.chassisId);
     const hpPct = Math.min(100, Math.round((s.maxHp / 195) * 100));
     const spdVal = Math.max(1, Math.min(10, Math.round(((230 - s.jabWindupMs) / 90) * 10)));
     const pwrVal = Math.max(1, Math.min(10, Math.round((s.uppercutDamage / 27) * 10)));
-
-    const badge =
-      opts.chassisId === 'mega-hydron'
-        ? 'Final Boss 👑'
-        : opts.chassisId === 'weird-guy-mech'
-          ? 'Mech Boss ⚡'
-          : opts.chassisId === 'pressure-king'
-            ? 'Boss 👑'
-            : bot.kitOfficial
-              ? 'Kit Bot'
-              : 'Weird Bot';
 
     const cornerCls = opts.wing === 'left' ? 'blue-corner' : 'orange-corner';
     const bounceCls = opts.bounced ? (opts.wing === 'left' ? 'punch-right' : 'punch-left') : '';
@@ -4144,7 +4141,7 @@ class WeirdGuyBoxingApp {
           <div class="smash-wing-title-wrap">
             <div class="smash-wing-name">${bot.name}</div>
             <div class="smash-wing-badges">
-              <span class="kit-tag smash-wing-badge">${badge}</span>
+              ${this.renderArchetypePillHtml(opts.chassisId, true)}
               ${this.renderScoutTierPillHtml(opts.chassisId, true)}
             </div>
           </div>
@@ -4232,7 +4229,7 @@ class WeirdGuyBoxingApp {
     const headId = side === 0 ? this.p1Head : this.p2Head;
     const chassis = BOT_ROSTER[chassisId];
     const head = BOT_ROSTER[headId];
-    const s = chassis.stats;
+    const s = getEffectiveStats(chassisId);
     const isOnline = this.mode === 'online';
 
     const speedRating = Math.round(((230 - s.jabWindupMs) / 90) * 10);
@@ -4256,15 +4253,6 @@ class WeirdGuyBoxingApp {
         </button>
       `;
     }).join('');
-
-    const fighterBadge =
-      chassisId === 'mega-hydron'
-        ? 'Final Boss 👑'
-        : chassisId === 'weird-guy-mech'
-          ? 'Mech Boss'
-          : chassis.kitOfficial
-            ? 'Kit Bot'
-            : 'Weird Bot';
 
     const cornerClass = visualCorner === 0 ? 'blue-corner' : 'orange-corner';
     const cornerTag = isOnline ? '★ YOU • BLUE' : visualCorner === 0 ? 'BLUE' : 'ORANGE';
@@ -4324,7 +4312,7 @@ class WeirdGuyBoxingApp {
             <div class="bot-name-row">
               <span class="bot-name">${rolePrefix}: ${chassis.name}</span>
               <span class="corner-pill ${cornerClass}">${cornerTag}</span>
-              <span class="kit-tag">${fighterBadge}</span>
+              ${this.renderArchetypePillHtml(chassisId)}
               ${this.renderScoutTierPillHtml(chassisId)}
               <span class="scout-style-pill" title="Best synergy fighting style for ${chassis.name}">Best: ${bestStyleInfo.emoji} ${bestStyleInfo.shortName}</span>
               ${myReadyBadge}
@@ -4596,6 +4584,7 @@ class WeirdGuyBoxingApp {
               <canvas id="intro-canvas-0" class="preview-canvas" width="256" height="244"></canvas>
             </div>
             <div class="bot-name">${p1.name}</div>
+            <div class="smash-wing-badges" style="margin-bottom:2px;">${this.renderArchetypePillHtml(leftFighter.chassisId, true)}</div>
             <div class="trait-pills" style="justify-content:center;">
               <span class="trait-pill strong">🛡 ${p1.trait.strongAgainst}</span>
               <span class="trait-pill weak">⚡ ${p1.trait.weakAgainst}</span>
@@ -4610,6 +4599,7 @@ class WeirdGuyBoxingApp {
               <canvas id="intro-canvas-1" class="preview-canvas" width="256" height="244"></canvas>
             </div>
             <div class="bot-name">${p2.name}</div>
+            <div class="smash-wing-badges" style="margin-bottom:2px;">${this.renderArchetypePillHtml(rightFighter.chassisId, true)}</div>
             <div class="trait-pills" style="justify-content:center;">
               <span class="trait-pill strong">🛡 ${p2.trait.strongAgainst}</span>
               <span class="trait-pill weak">⚡ ${p2.trait.weakAgainst}</span>

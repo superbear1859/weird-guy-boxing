@@ -1,4 +1,25 @@
 import { PunchOutAI } from './ai';
+import {
+  canCrossInterruptFlurry,
+  canParryFlurry,
+  canPerfectDodgeFlurry,
+  canSweepCatchFlurry,
+  getBlockRecoilMs,
+  getBotArchetype,
+  getCrossRecoverMs,
+  getCrossWindupMs,
+  getEffectiveStats,
+  getFeintParams,
+  getOverheatStartSwing,
+  getParryCooldownMs,
+  getParryWindowMs,
+  getPostDodgeCooldownMs,
+  getSweepRecoverMs,
+  getSweepWindupMs,
+  getWhiffDodgeCooldownExtraMs,
+  hasCooledHydraulics,
+  usesJabFlurry,
+} from './archetypes';
 import { sound } from './audio';
 import { BOT_ROSTER, getCornerPalettes } from './roster';
 import type { AiController } from './styleAi';
@@ -74,7 +95,7 @@ function createFighter(
   headId: BotId,
   isAi: boolean,
 ): FighterState {
-  const stats = BOT_ROSTER[chassisId].stats;
+  const stats = getEffectiveStats(chassisId);
   return {
     side,
     chassisId,
@@ -350,27 +371,9 @@ function evaluateBotTrait(
       }
       return { multiplier: 1, outcome: 'normal' };
 
-    case 'precision-brace': // Robo-Boxer: Strong vs 3+ Jab Combos & Raw Body Hooks; Weak vs Dodge Counters, Flurries & Hammer Slams
-      if (kind === 'hammer') {
-        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout, pierced: true };
-      }
-      if (kind === 'hook' && !isCounter && !wasGuarding) {
-        return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
-      }
-      if (kind === 'jab' && !isCounter && attacker.comboCount >= 2) {
-        return { multiplier: 0.55, outcome: 'resist', callout: trait.resistCallout };
-      }
-      if (isCounter) {
-        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout };
-      }
-      return { multiplier: 1, outcome: 'normal' };
-
-    case 'spring-tail': // Kangaroo-Bot: Strong vs Raw Uppercuts & Raw Body Hooks; Weak vs Fast Jabs, Flurries & Hammer Slams
-      if (kind === 'hammer') {
-        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout, pierced: true };
-      }
+    case 'precision-brace': // Robo-Boxer: Strong vs Raw Uppercuts & Body Hooks; Weak vs Fast Jabs, Flurries & Counters
       if ((kind === 'uppercut' || kind === 'hook') && !isCounter && !wasGuarding) {
-        return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
+        return { multiplier: 0.6, outcome: 'resist', callout: trait.resistCallout };
       }
       if (kind === 'jab' || kind === 'flurry') {
         return {
@@ -378,6 +381,21 @@ function evaluateBotTrait(
           outcome: 'weak',
           callout: isCounter || attacker.comboCount >= 2 ? trait.weakCallout : undefined,
         };
+      }
+      if (isCounter) {
+        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'spring-tail': // Kangaroo-Bot: Strong vs Raw Jabs & Body Hooks; Weak vs Uppercuts & Hammer Slams
+      if (kind === 'uppercut') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
+      }
+      if (kind === 'hammer') {
+        return { multiplier: 1.25, outcome: 'weak', callout: trait.weakCallout, pierced: true };
+      }
+      if ((kind === 'jab' || kind === 'hook') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
       }
       return { multiplier: 1, outcome: 'normal' };
 
@@ -518,6 +536,7 @@ export class MatchEngine {
   public state: MatchState;
   private ai: AiController;
   private lastCountdownSec = 11;
+  private stepCount = 0;
   private feintNeedsBlockRelease: [boolean, boolean] = [false, false];
   private lockOnElapsedMs: [number, number] = [0, 0];
   private pendingReactionMs: [number, number] = [0, 0];
@@ -715,8 +734,13 @@ export class MatchEngine {
         : p2Input,
     ];
 
-    this.updateFighter(0, dt, inputs[0], s.fighters[1]);
-    this.updateFighter(1, dt, inputs[1], s.fighters[0]);
+    if ((this.stepCount++ & 1) === 0) {
+      this.updateFighter(0, dt, inputs[0], s.fighters[1]);
+      this.updateFighter(1, dt, inputs[1], s.fighters[0]);
+    } else {
+      this.updateFighter(1, dt, inputs[1], s.fighters[0]);
+      this.updateFighter(0, dt, inputs[0], s.fighters[1]);
+    }
 
     this.updateFighterVisuals(s.fighters[0], dt);
     this.updateFighterVisuals(s.fighters[1], dt);
@@ -798,10 +822,14 @@ export class MatchEngine {
     const hadPerfectWindow = f.perfectDodgeTimerMs > 0;
     f.perfectDodgeTimerMs = Math.max(0, f.perfectDodgeTimerMs - dt);
     if (hadPerfectWindow && f.perfectDodgeTimerMs === 0) {
-      f.nextAttackUndodgeable = false;
+      if (f.whiffDodgeTimerMs === 0) f.nextAttackUndodgeable = false;
       this.lockOnElapsedMs[side] = 0;
     }
+    const hadWhiffWindow = f.whiffDodgeTimerMs > 0;
     f.whiffDodgeTimerMs = Math.max(0, f.whiffDodgeTimerMs - dt);
+    if (hadWhiffWindow && f.whiffDodgeTimerMs === 0 && f.perfectDodgeTimerMs === 0) {
+      f.nextAttackUndodgeable = false;
+    }
     f.feintBaitTimerMs = Math.max(0, f.feintBaitTimerMs - dt);
     f.counterWindowMs = Math.max(0, f.counterWindowMs - dt);
     f.parryCooldownMs = Math.max(0, f.parryCooldownMs - dt);
@@ -904,6 +932,7 @@ export class MatchEngine {
 
     // Block-Cancel Feint (Pump-Fake): tap Block (S) mid-windup on Hook/Sweep/Uppercut/Hammer to bait Dodges!
     // Requires a fresh Block press if the player was still holding Block when launching the attack.
+    const feintCostPsi = getFeintParams(f.chassisId).costPsi;
     const canFeintCancel =
       (f.action === 'hook_windup' ||
         f.action === 'sweep_windup' ||
@@ -913,7 +942,7 @@ export class MatchEngine {
       !this.feintNeedsBlockRelease[side] &&
       f.actionTimerMs >= 55 &&
       f.actionTimerMs <= f.actionDurationMs * 0.82 &&
-      f.pressure >= 6 &&
+      f.pressure >= feintCostPsi &&
       !f.currentAttackUndodgeable;
 
     if (canFeintCancel) {
@@ -998,8 +1027,8 @@ export class MatchEngine {
 
     if (input.jabPressed) {
       this.pendingReactionMs[side] = 0;
-      // Automatic 3-Hit Piston Flurry when you Jab after a Perfect Dodge, Parry, or Baited Dodge!
-      if (f.perfectDodgeTimerMs > 0) {
+      // Automatic 3-Hit Piston Flurry when you Jab during Lock-On (Crushers use fast Undodgeable Hammers/Uppercuts instead!)
+      if (f.perfectDodgeTimerMs > 0 && usesJabFlurry(f.chassisId)) {
         this.startPistonFlurry(f);
       } else {
         this.startJab(f);
@@ -1062,7 +1091,13 @@ export class MatchEngine {
   private computeAttackWindup(f: FighterState, baseWindupMs: number, kind: PunchKind): number {
     const penalty = this.prepareAttackLaunch(f, kind);
     const rageScale = this.isLavaRageActive(f) ? 0.9 : 1;
-    return Math.round(baseWindupMs * rageScale) + penalty;
+    const crusherLockOnScale =
+      getBotArchetype(f.chassisId) === 'crusher' &&
+      f.currentAttackUndodgeable &&
+      (kind === 'uppercut' || kind === 'hammer')
+        ? 0.72
+        : 1;
+    return Math.round(baseWindupMs * rageScale * crusherLockOnScale) + penalty;
   }
 
   private prepareAttackLaunch(f: FighterState, kind: PunchKind): number {
@@ -1096,46 +1131,53 @@ export class MatchEngine {
       return 0;
     }
 
-    // Hydraulic Overheat & PSI Venting: nonstop 3+ punch mashing vents pressure and slows rapid pistons
-    // Weird Guy Mech's Water Tank cools his hydraulics (delays overheat to 4th swing & halves PSI vent!)
-    const waterCooled = f.chassisId === 'weird-guy-mech';
+    // Hydraulic Overheat & PSI Venting: strict 3rd-swing Overheat stops button mashing (4th only for Weird Guy Mech boss!)
+    const isWeirdMech = f.chassisId === 'weird-guy-mech';
+    const waterCooled = hasCooledHydraulics(f.chassisId);
+    const overheatStart = getOverheatStartSwing(f.chassisId);
     let windupPenaltyMs = 0;
+    const isCrusherHeavy =
+      getBotArchetype(f.chassisId) === 'crusher' && (kind === 'uppercut' || kind === 'hammer');
     if (isDodgeCounter) {
       f.rapidSwingCount = 1;
-      f.rapidSwingDecayMs = 1350;
+      f.rapidSwingDecayMs = 1650;
       f.currentAttackOverheat = 0;
     } else {
-      f.rapidSwingCount = f.rapidSwingDecayMs > 0 ? Math.min(6, f.rapidSwingCount + 1) : 1;
-      f.rapidSwingDecayMs = 1350;
-      f.currentAttackOverheat = waterCooled
-        ? f.rapidSwingCount >= 5
+      f.rapidSwingCount = f.rapidSwingDecayMs > 0 ? Math.min(7, f.rapidSwingCount + 1) : 1;
+      f.rapidSwingDecayMs = 1650;
+      const rawOverheat: 0 | 1 | 2 =
+        f.rapidSwingCount >= overheatStart + 1
           ? 2
-          : f.rapidSwingCount === 4
-            ? 1
-            : 0
-        : f.rapidSwingCount >= 4
-          ? 2
-          : f.rapidSwingCount === 3
+          : f.rapidSwingCount === overheatStart
             ? 1
             : 0;
+      // Heavy Crushers' slow Titan pistons don't hit Lv1 Overheat on deliberate 3rd-swing Heavies,
+      // while light/medium button mashing ALWAYS overheats!
+      f.currentAttackOverheat = isCrusherHeavy && rawOverheat === 1 ? 0 : rawOverheat;
       if (f.currentAttackOverheat > 0) {
         this.state.boutStats[f.side].overheatSwings += 1;
-        const rawVentCost = f.currentAttackOverheat >= 2 ? 16 : 10;
+        const rawVentCost = f.currentAttackOverheat >= 2 ? 22 : 14;
         const ventCost = waterCooled ? Math.round(rawVentCost * 0.5) : rawVentCost;
         f.pressure = Math.max(0, f.pressure - ventCost);
         const lowPsi = f.pressure < 25;
-        const lowPsiSputter = lowPsi ? (waterCooled ? 35 : 75) : 0;
-        const baseRec = f.currentAttackOverheat >= 2 ? 140 : 65;
+        const lowPsiSputter = lowPsi ? (waterCooled ? 35 : 85) : 0;
+        const baseRec = f.currentAttackOverheat >= 2 ? 205 : 120;
         f.extraRecoverMs = (waterCooled ? Math.round(baseRec * 0.6) : baseRec) + lowPsiSputter;
+        if (!waterCooled) {
+          f.counterWindowMs = Math.max(
+            f.counterWindowMs,
+            f.currentAttackOverheat >= 2 ? 500 : 360,
+          );
+        }
         if (kind !== 'uppercut' && kind !== 'hammer') {
           const rawWindupPen =
             f.currentAttackOverheat >= 2
               ? lowPsi
-                ? 135
-                : 95
+                ? 175
+                : 140
               : lowPsi
-                ? 85
-                : 55;
+                ? 115
+                : 85;
           windupPenaltyMs = waterCooled ? Math.round(rawWindupPen * 0.5) : rawWindupPen;
         }
         const ventX = f.side === 0 ? 350 : 610;
@@ -1144,13 +1186,13 @@ export class MatchEngine {
           this.spawnCallout('LOW PSI!', 'SLOW PISTONS!', ventX, 210, '#FECACA', '#991B1B', 0.85);
         } else if (f.currentAttackOverheat >= 2) {
           this.spawnCallout(
-            waterCooled ? 'WATER COOL!' : 'VENTING!',
-            `-${ventCost} PSI`,
+            isWeirdMech ? 'WATER COOL!' : 'OVERHEAT!',
+            `-${ventCost} PSI • OPEN!`,
             ventX,
             215,
-            waterCooled ? '#A5F3FC' : '#E2E8F0',
-            waterCooled ? '#0E7490' : '#334155',
-            0.8,
+            waterCooled ? '#A5F3FC' : '#FECACA',
+            waterCooled ? '#0E7490' : '#991B1B',
+            0.85,
           );
         }
       }
@@ -1161,11 +1203,12 @@ export class MatchEngine {
       f.currentAttackStale = f.repeatAttackCount;
       f.currentAttackMixup = false;
     } else {
+      const isBlitzer = getBotArchetype(f.chassisId) === 'blitzer';
       f.currentAttackMixup =
         f.currentAttackOverheat === 0 &&
-        f.comboCount >= 1 &&
         f.lastAttackKind !== null &&
-        f.lastAttackKind !== kind;
+        f.lastAttackKind !== kind &&
+        (isBlitzer || f.comboCount >= 1);
       f.repeatAttackCount = 0;
       f.currentAttackStale = 0;
     }
@@ -1175,6 +1218,7 @@ export class MatchEngine {
   }
 
   private startFeintCancel(f: FighterState): void {
+    const feintParams = getFeintParams(f.chassisId);
     const cancelledKind: PunchKind | null =
       f.action === 'hook_windup'
         ? 'hook'
@@ -1198,14 +1242,14 @@ export class MatchEngine {
     this.state.boutStats[f.side].feints += 1;
     f.action = 'taunt';
     f.actionTimerMs = 0;
-    f.actionDurationMs = 115;
+    f.actionDurationMs = feintParams.durationMs;
     f.actionHitApplied = false;
     f.telegraphKind = 'feint';
     f.telegraphFlashMs = 150;
-    f.feintBaitTimerMs = 750;
+    f.feintBaitTimerMs = feintParams.baitWindowMs;
     f.currentAttackUndodgeable = false;
     f.extraRecoverMs = 0;
-    f.pressure = Math.max(0, f.pressure - 6);
+    f.pressure = Math.max(0, f.pressure - feintParams.costPsi);
     sound.playHydraulicHiss('light');
     const x = f.side === 0 ? 350 : 610;
     this.spawnPuff(x, 285, '#FDE047');
@@ -1213,7 +1257,7 @@ export class MatchEngine {
   }
 
   private startDodge(f: FighterState): void {
-    const stats = BOT_ROSTER[f.chassisId].stats;
+    const stats = getEffectiveStats(f.chassisId);
     this.exitBlock(f);
     f.action = 'dodge';
     f.actionTimerMs = 0;
@@ -1233,7 +1277,7 @@ export class MatchEngine {
   }
 
   private startJab(f: FighterState): void {
-    const stats = BOT_ROSTER[f.chassisId].stats;
+    const stats = getEffectiveStats(f.chassisId);
     const windup = this.computeAttackWindup(f, stats.jabWindupMs, 'jab');
     f.action = 'jab_windup';
     f.actionTimerMs = 0;
@@ -1247,7 +1291,7 @@ export class MatchEngine {
   }
 
   private startBodyHook(f: FighterState): void {
-    const stats = BOT_ROSTER[f.chassisId].stats;
+    const stats = getEffectiveStats(f.chassisId);
     const windup = this.computeAttackWindup(f, stats.hookWindupMs, 'hook');
     f.action = 'hook_windup';
     f.actionTimerMs = 0;
@@ -1261,12 +1305,7 @@ export class MatchEngine {
   }
 
   private startPistonCross(f: FighterState): void {
-    const stats = BOT_ROSTER[f.chassisId].stats;
-    const windup = this.computeAttackWindup(
-      f,
-      Math.max(175, Math.round(stats.jabWindupMs * 1.18)),
-      'cross',
-    );
+    const windup = this.computeAttackWindup(f, getCrossWindupMs(f.chassisId), 'cross');
     f.action = 'cross_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -1279,12 +1318,7 @@ export class MatchEngine {
   }
 
   private startHydroSweep(f: FighterState): void {
-    const stats = BOT_ROSTER[f.chassisId].stats;
-    const windup = this.computeAttackWindup(
-      f,
-      Math.max(255, Math.round(stats.hookWindupMs * 1.15)),
-      'sweep',
-    );
+    const windup = this.computeAttackWindup(f, getSweepWindupMs(f.chassisId), 'sweep');
     f.action = 'sweep_windup';
     f.actionTimerMs = 0;
     f.actionDurationMs = windup;
@@ -1297,7 +1331,7 @@ export class MatchEngine {
   }
 
   private startUppercut(f: FighterState): void {
-    const stats = BOT_ROSTER[f.chassisId].stats;
+    const stats = getEffectiveStats(f.chassisId);
     const windup = this.computeAttackWindup(f, stats.uppercutWindupMs, 'uppercut');
     f.action = 'uppercut_windup';
     f.actionTimerMs = 0;
@@ -1311,7 +1345,7 @@ export class MatchEngine {
   }
 
   private startHammerSlam(f: FighterState): void {
-    const stats = BOT_ROSTER[f.chassisId].stats;
+    const stats = getEffectiveStats(f.chassisId);
     const windup = this.computeAttackWindup(f, stats.hammerWindupMs, 'hammer');
     f.action = 'hammer_windup';
     f.actionTimerMs = 0;
@@ -1382,7 +1416,7 @@ export class MatchEngine {
   }
 
   private finishAction(f: FighterState): void {
-    const stats = BOT_ROSTER[f.chassisId].stats;
+    const stats = getEffectiveStats(f.chassisId);
     const consumeExtraRecover = () => {
       const extra = f.extraRecoverMs;
       f.extraRecoverMs = 0;
@@ -1425,7 +1459,7 @@ export class MatchEngine {
       case 'cross_active':
         f.action = 'cross_recover';
         f.actionTimerMs = 0;
-        f.actionDurationMs = 255 + consumeExtraRecover();
+        f.actionDurationMs = Math.max(120, getCrossRecoverMs(f.chassisId) + consumeExtraRecover());
         f.currentAttackUndodgeable = false;
         break;
       case 'sweep_windup':
@@ -1438,7 +1472,7 @@ export class MatchEngine {
       case 'sweep_active':
         f.action = 'sweep_recover';
         f.actionTimerMs = 0;
-        f.actionDurationMs = 255 + consumeExtraRecover();
+        f.actionDurationMs = getSweepRecoverMs(f.chassisId) + consumeExtraRecover();
         f.currentAttackUndodgeable = false;
         break;
       case 'uppercut_windup':
@@ -1526,7 +1560,7 @@ export class MatchEngine {
             // Plain empty / early dodge (no opponent Feint): light anti-spam penalty only, no free Flurry Lock-On
             f.counterWindowMs = Math.max(f.counterWindowMs, 300);
             f.pressure = Math.max(0, f.pressure - 6);
-            f.dodgeCooldownMs = stats.dodgeCooldownMs + 160;
+            f.dodgeCooldownMs = stats.dodgeCooldownMs + getWhiffDodgeCooldownExtraMs(f.chassisId);
             if (this.state.phase === 'fighting') {
               const x = f.side === 0 ? 350 : 610;
               this.spawnPuff(x, 290, '#CBD5E1');
@@ -1568,8 +1602,10 @@ export class MatchEngine {
     flurryHitIndex: 0 | 1 | 2 | 3 = 0,
   ): void {
     const s = this.state;
-    const atkStats = BOT_ROSTER[attacker.chassisId].stats;
-    const defStats = BOT_ROSTER[defender.chassisId].stats;
+    const atkStats = getEffectiveStats(attacker.chassisId);
+    const defStats = getEffectiveStats(defender.chassisId);
+    const atkArch = getBotArchetype(attacker.chassisId);
+    const defArch = getBotArchetype(defender.chassisId);
     const defTrait = BOT_ROSTER[defender.chassisId].trait;
     const atkBout = s.boutStats[attacker.side];
     const defBout = s.boutStats[defender.side];
@@ -1639,14 +1675,14 @@ export class MatchEngine {
           attacker.pressure = Math.max(0, attacker.pressure - 7);
         }
 
-        if (isPerfect) {
+        if (isPerfect && canPerfectDodgeFlurry(defender.chassisId)) {
           this.grantFlurryWindow(defender, 700);
-          defender.dodgeCooldownMs = 0;
+          defender.dodgeCooldownMs = getPostDodgeCooldownMs(defender.chassisId);
           defender.repeatAttackCount = 0;
           defender.lastAttackKind = null;
           defender.repeatDecayMs = 0;
           const dodgePsi =
-            kind === 'hammer'
+            (kind === 'hammer'
               ? 38
               : kind === 'uppercut' || kind === 'super'
                 ? 34
@@ -1654,7 +1690,7 @@ export class MatchEngine {
                   ? 28
                   : kind === 'hook' || kind === 'cross'
                     ? 26
-                    : 24;
+                    : 24) + (defArch === 'acrobat' ? 12 : 0);
           this.addPressure(defender, dodgePsi);
           s.perfectDodges[defender.side] += 1;
           defBout.perfectDodges += 1;
@@ -1663,7 +1699,7 @@ export class MatchEngine {
           sound.playPerfectDodge();
           this.spawnBurst(impactX, impactY - 25, '#38BDF8', 14, 'star');
           this.spawnCallout(
-            'PERFECT DODGE!',
+            defArch === 'acrobat' ? 'ACROBAT DODGE!' : 'PERFECT DODGE!',
             defender.isAi ? 'NEXT HIT UNDODGEABLE!' : 'NEXT HIT UNDODGEABLE • JAB=FLURRY!',
             defender.side === 0 ? 330 : 630,
             205,
@@ -1672,12 +1708,28 @@ export class MatchEngine {
             1.1,
           );
         } else {
-          defender.whiffDodgeTimerMs = 480;
-          defender.dodgeCooldownMs = 0;
-          this.addPressure(defender, 18);
+          // Non-Acrobat/Non-Boss dodges still slip attacks & open a counter window, but don't grant 3-Hit Flurry!
+          defender.whiffDodgeTimerMs = isPerfect ? 520 : 480;
+          if (defArch === 'acrobat') {
+            defender.nextAttackUndodgeable = true;
+          }
+          defender.dodgeCooldownMs = getPostDodgeCooldownMs(defender.chassisId);
+          this.addPressure(defender, isPerfect ? 22 : 18);
+          if (isPerfect) {
+            s.perfectDodges[defender.side] += 1;
+            defBout.perfectDodges += 1;
+          }
           sound.playWhiff();
           if (kind !== 'flurry' || flurryHitIndex === 1) {
-            this.spawnCallout('WHIFF!', undefined, impactX, 225, '#E2E8F0', '#334155', 0.85);
+            this.spawnCallout(
+              isPerfect ? 'CLEAN SLIP!' : 'WHIFF!',
+              defArch === 'acrobat' ? 'LOCKED ON!' : isPerfect ? 'COUNTER OPEN!' : undefined,
+              impactX,
+              225,
+              '#E2E8F0',
+              '#334155',
+              0.88,
+            );
           }
         }
         return;
@@ -1687,45 +1739,53 @@ export class MatchEngine {
     // 2. Check BLOCK!
     let bypassedBlock = false;
     if (defender.action === 'block') {
-      if (kind === 'hook' || kind === 'flurry') {
-        // Low Body Hook and Perfect-Dodge Piston Flurry GO RIGHT THROUGH high Block!
+      const parryWindowMs = getParryWindowMs(defender.chassisId, defender.isAi, this.state.mode);
+      const canFortressHookParry =
+        kind === 'hook' &&
+        defArch === 'wall' &&
+        parryWindowMs > 0 &&
+        defender.blockHeldMs <= parryWindowMs &&
+        defender.parryCooldownMs <= 0;
+
+      if ((kind === 'hook' && !canFortressHookParry) || kind === 'flurry') {
+        // Low Body Hook (unless Fortress-Parried by a Shield Wall!) and Piston Flurry bypass high Block!
         bypassedBlock = true;
-      } else if (kind === 'jab' || kind === 'cross' || kind === 'sweep') {
+      } else if (kind === 'jab' || kind === 'cross' || kind === 'sweep' || canFortressHookParry) {
         defBout.blocks += 1;
         this.commitPendingReaction(defender.side);
         defender.consecutiveHitsTaken = 0;
 
         // Perfect Block (Parry): tapping Block right before impact shuts down mashers!
-        const parryWindowMs = defender.isAi
-          ? this.state.mode === 'practice' || BOT_ROSTER[defender.chassisId].difficulty >= 3
-            ? 95
-            : 0
-          : 180;
         const isParry =
-          parryWindowMs > 0 &&
-          defender.blockHeldMs <= parryWindowMs &&
-          defender.parryCooldownMs <= 0;
+          canFortressHookParry ||
+          (parryWindowMs > 0 &&
+            defender.blockHeldMs <= parryWindowMs &&
+            defender.parryCooldownMs <= 0);
 
         if (isParry) {
           defBout.parries += 1;
-          defender.parryCooldownMs = 280;
-          this.grantFlurryWindow(defender, 580);
+          defender.parryCooldownMs = getParryCooldownMs(defender.chassisId);
+          const grantsParryFlurry = canParryFlurry(defender.chassisId);
+          if (grantsParryFlurry) {
+            this.grantFlurryWindow(defender, 600);
+          }
           defender.repeatAttackCount = 0;
           defender.lastAttackKind = null;
           defender.repeatDecayMs = 0;
           defender.rapidSwingCount = 0;
           defender.rapidSwingDecayMs = 0;
-          attacker.counterWindowMs = Math.max(attacker.counterWindowMs, 480);
-          attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, 140);
-          this.addPressure(defender, 14);
+          attacker.counterWindowMs = Math.max(attacker.counterWindowMs, grantsParryFlurry ? 540 : 520);
+          attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, defArch === 'wall' ? 235 : 225);
+          attacker.pressure = Math.max(0, attacker.pressure - 15);
+          this.addPressure(defender, defArch === 'wall' ? 22 : 18);
           s.hitStopMs = 70;
           s.shakeMs = 110;
           s.shakeIntensity = 5.5;
           sound.playParry();
           this.spawnBurst(impactX, impactY, '#FDE047', 14, 'star');
           this.spawnCallout(
-            'PARRY!',
-            '0 CHIP • JAB=FLURRY!',
+            defArch === 'wall' ? 'FORTRESS PARRY!' : 'PARRY!',
+            grantsParryFlurry ? '0 CHIP • JAB=FLURRY!' : '0 CHIP • -15 PSI • COUNTER!',
             impactX,
             215,
             '#FEF08A',
@@ -1735,8 +1795,19 @@ export class MatchEngine {
           return;
         }
 
-        // Normal Block Recoil: adds slight recovery to attacker so blocker gets the next turn
-        attacker.extraRecoverMs = Math.max(attacker.extraRecoverMs, 135);
+        // Normal Block Recoil: adds recovery to attacker so blocker gets the next turn
+        const blockedOverheat = attacker.currentAttackOverheat > 0;
+        attacker.extraRecoverMs = Math.max(
+          attacker.extraRecoverMs,
+          blockedOverheat ? Math.max(195, getBlockRecoilMs(defender.chassisId)) : getBlockRecoilMs(defender.chassisId),
+        );
+        if (defArch === 'wall') {
+          attacker.counterWindowMs = Math.max(attacker.counterWindowMs, 380);
+          attacker.pressure = Math.max(0, attacker.pressure - 6);
+        } else if (blockedOverheat) {
+          attacker.counterWindowMs = Math.max(attacker.counterWindowMs, 360);
+          attacker.pressure = Math.max(0, attacker.pressure - 8);
+        }
 
         const chipScale = kind === 'cross' ? 1.4 : 1;
         const chip =
@@ -1750,7 +1821,7 @@ export class MatchEngine {
           defender.resistFlashMs = 200;
           defBout.resistedHits += 1;
         }
-        this.addPressure(defender, 9);
+        this.addPressure(defender, defArch === 'wall' ? 15 : 9);
         this.addPressure(attacker, chip === 0 ? 1 : 2);
         s.hitStopMs = 36;
         s.shakeMs = 65;
@@ -1759,8 +1830,8 @@ export class MatchEngine {
           sound.playResistDeflect();
           this.spawnBurst(impactX, impactY, '#E2E8F0', 8, 'spark');
           this.spawnCallout(
-            defTrait.resistCallout,
-            '0 CHIP!',
+            defArch === 'wall' ? 'FORTRESS GUARD!' : defTrait.resistCallout,
+            defArch === 'wall' ? '0 CHIP • RECOIL!' : '0 CHIP!',
             impactX,
             230,
             '#E2E8F0',
@@ -1782,12 +1853,13 @@ export class MatchEngine {
               ? 1.35
               : 1.2
             : 1;
+        const isCrusherBreak = atkArch === 'crusher';
         const rawGuardDmg =
           (kind === 'super'
-            ? atkStats.superDamage * 0.48
+            ? atkStats.superDamage * (isCrusherBreak ? 0.68 : 0.48)
             : kind === 'hammer'
-              ? atkStats.hammerDamage * 0.62
-              : atkStats.uppercutDamage * 0.55) * magmaGuardMult;
+              ? atkStats.hammerDamage * (isCrusherBreak ? 1.0 : 0.62)
+              : atkStats.uppercutDamage * (isCrusherBreak ? 0.9 : 0.55)) * magmaGuardMult;
         const dmg = Math.max(4, Math.round(rawGuardDmg * traitEval.multiplier));
 
         atkBout.punchesLanded += 1;
@@ -1799,19 +1871,28 @@ export class MatchEngine {
 
         const prevDefHp = defender.hp;
         defender.hp = Math.max(0, defender.hp - dmg);
+        if (isCrusherBreak) {
+          const drained = Math.min(Math.round(defender.pressure), 18);
+          defender.pressure = Math.max(0, defender.pressure - 18);
+          atkBout.psiDrained += drained;
+        }
         defender.action = 'guard_break';
         defender.actionTimerMs = 0;
+        const wallStunResist = defArch === 'wall' && !isCrusherBreak ? -70 : 0;
         defender.actionDurationMs =
           (kind === 'super' ? 560 : kind === 'hammer' ? 480 : 410) +
-          (traitEval.outcome === 'weak' ? 140 : 0);
-        defender.counterWindowMs = kind === 'hammer' ? 600 : 540;
+          (traitEval.outcome === 'weak' ? 140 : 0) +
+          (isCrusherBreak ? 140 : 0) +
+          wallStunResist;
+        defender.counterWindowMs =
+          (kind === 'hammer' ? 600 : 540) + (isCrusherBreak ? 120 : 0);
         defender.currentAttackUndodgeable = false;
         defender.nextAttackUndodgeable = false;
         defender.perfectDodgeTimerMs = 0;
         defender.feintBaitTimerMs = 0;
         defender.consecutiveHitsTaken = 0;
         defender.hurtFlashMs = 240;
-        if (kind !== 'super') this.addPressure(attacker, 14);
+        if (kind !== 'super') this.addPressure(attacker, isCrusherBreak ? 20 : 14);
         s.hitStopMs = kind === 'hammer' ? 105 : 95;
         s.shakeMs = kind === 'hammer' ? 220 : 190;
         s.shakeIntensity = kind === 'hammer' ? 11 : 9;
@@ -1836,10 +1917,12 @@ export class MatchEngine {
         this.spawnCallout(
           traitEval.outcome === 'weak' && traitEval.callout
             ? traitEval.callout
-            : kind === 'hammer'
-              ? 'HAMMER CRUSH!'
-              : 'GUARD CRACK!',
-          `-${dmg} HP`,
+            : isCrusherBreak
+              ? 'CRUSHER BREAK!'
+              : kind === 'hammer'
+                ? 'HAMMER CRUSH!'
+                : 'GUARD CRACK!',
+          isCrusherBreak ? `-${dmg} HP • -18 PSI` : `-${dmg} HP`,
           impactX,
           215,
           kind === 'hammer'
@@ -1867,6 +1950,8 @@ export class MatchEngine {
       defender.action === 'hammer_windup' ||
       defender.action === 'super_windup';
     const interrupted = kind === 'cross' && defenderInWindup;
+    const isCleanInterrupt =
+      interrupted && attacker.currentAttackOverheat === 0 && attacker.currentAttackStale === 0;
     if (interrupted) {
       this.commitPendingReaction(attacker.side);
     }
@@ -1892,6 +1977,18 @@ export class MatchEngine {
 
     const traitEval = evaluateBotTrait(defender, attacker, kind, isCounter, bypassedBlock);
 
+    // Heavy windups (Uppercut, Hammer, Super) armor through light attacks!
+    // Heavy Crushers also armor through Sweeps and cut armored-trade damage by 60%.
+    const defenderInHeavyWindup =
+      defender.action === 'uppercut_windup' ||
+      defender.action === 'hammer_windup' ||
+      defender.action === 'super_windup';
+    const armoredThrough =
+      defenderInHeavyWindup &&
+      (kind === 'jab' || kind === 'hook' || (defArch === 'crusher' && kind === 'sweep')) &&
+      !isPerfectDodgeCounter &&
+      traitEval.outcome !== 'weak';
+
     let baseDmg: number;
     if (kind === 'super') {
       baseDmg = atkStats.superDamage;
@@ -1902,24 +1999,46 @@ export class MatchEngine {
     } else if (kind === 'hook') {
       baseDmg = atkStats.hookDamage * (bypassedBlock ? 1.15 : isCounter ? 1 : 0.9);
     } else if (kind === 'cross') {
-      baseDmg = atkStats.jabDamage * (interrupted ? 1.5 : 1.3);
+      const sniperRawScale = atkArch === 'sniper' && !interrupted && !isCounter ? 0.82 : 1;
+      baseDmg = atkStats.jabDamage * (interrupted ? 1.5 : 1.3) * sniperRawScale;
     } else if (kind === 'sweep') {
-      baseDmg = atkStats.jabDamage * 1.45 * (dodgeCaught ? 1.35 : bypassedBlock ? 1.2 : 1);
+      baseDmg =
+        atkStats.jabDamage *
+        1.45 *
+        (atkArch === 'blitzer' ? 1.1 : 1) *
+        (dodgeCaught ? 1.35 : bypassedBlock ? 1.2 : 1);
     } else if (kind === 'flurry') {
       const stepMult = flurryHitIndex === 1 ? 0.8 : flurryHitIndex === 2 ? 0.92 : 1.28;
-      baseDmg = atkStats.jabDamage * stepMult;
+      const archFlurryScale = atkArch === 'crusher' ? 0.8 : atkArch === 'sniper' ? 0.95 : 1;
+      baseDmg = atkStats.jabDamage * stepMult * archFlurryScale;
     } else {
       baseDmg = atkStats.jabDamage;
     }
 
     if (interrupted) {
-      baseDmg *= 1.5;
+      baseDmg *= isCleanInterrupt && atkArch === 'sniper' ? 1.5 * 1.34 : 1.5;
     } else if (isPerfectDodgeCounter) {
       baseDmg *= 1.55;
+      if (atkArch === 'acrobat') baseDmg *= 1.22;
+      if (atkArch === 'crusher' && (kind === 'uppercut' || kind === 'hammer')) {
+        baseDmg *= 1.18;
+      }
     } else if (isCounter) {
       baseDmg *= 1.45;
     }
     baseDmg *= traitEval.multiplier;
+
+    if (armoredThrough && defArch === 'crusher') {
+      baseDmg *= 0.4;
+      this.addPressure(defender, 10);
+    }
+    if (defArch === 'wall' && traitEval.outcome !== 'weak' && !isPerfectDodgeCounter) {
+      if (kind === 'jab' || kind === 'cross') {
+        baseDmg *= 0.85;
+      } else if (kind === 'hook' && bypassedBlock) {
+        baseDmg *= 0.8;
+      }
+    }
 
     // Weird Guy Mech — Lava & Water Overdrive!
     // 🔥 Lava Tank: Heavy attacks (Uppercut, Hammer, Super) get +15% Magma bonus; below 40% HP ignites Lava Rage (+15% all hits)!
@@ -1932,26 +2051,27 @@ export class MatchEngine {
 
     // Stale Move Scaling, Hydraulic Overheat & Mix-Up Reward
     const staleLevel = !isCounter && !bypassedBlock && !dodgeCaught ? attacker.currentAttackStale : 0;
-    const overheatLevel = !isCounter ? attacker.currentAttackOverheat : 0;
-    const staleMult = staleLevel >= 2 ? 0.72 : staleLevel === 1 ? 0.88 : 1;
+    const overheatLevel = isPerfectDodgeCounter ? 0 : attacker.currentAttackOverheat;
+    const staleMult = staleLevel >= 2 ? 0.68 : staleLevel === 1 ? 0.85 : 1;
     const overheatMult =
       overheatLevel >= 2
         ? attacker.pressure < 20
-          ? 0.65
-          : 0.72
+          ? 0.52
+          : 0.58
         : overheatLevel === 1
-          ? 0.85
+          ? 0.76
           : 1;
     const isMixup =
       attacker.currentAttackMixup &&
       staleLevel === 0 &&
       overheatLevel === 0 &&
       traitEval.outcome !== 'resist';
-    const mixupMult = isMixup ? 1.1 : 1;
+    const isBlitzerMixupSurge = atkArch === 'blitzer' && isMixup;
+    const mixupMult = isBlitzerMixupSurge ? 1.2 : isMixup ? 1.1 : 1;
     baseDmg *= staleMult * overheatMult * mixupMult;
 
     attacker.comboCount += 1;
-    attacker.comboDecayMs = 1350;
+    attacker.comboDecayMs = atkArch === 'blitzer' ? 1550 : 1350;
 
     if (staleLevel >= 2 || overheatLevel >= 1) {
       this.spawnPuff(attacker.side === 0 ? 355 : 605, 290, '#CBD5E1');
@@ -1963,7 +2083,7 @@ export class MatchEngine {
     defender.hp = Math.max(0, defender.hp - finalDmg);
     defender.hurtFlashMs = kind === 'jab' || (kind === 'flurry' && flurryHitIndex < 3) ? 160 : 280;
     defender.gagTimerMs = kind === 'jab' ? 280 : 520;
-    if (traitEval.outcome === 'resist') {
+    if (traitEval.outcome === 'resist' || (armoredThrough && defArch === 'crusher')) {
       defender.resistFlashMs = 260;
     }
     this.checkLavaRageTrigger(defender, prevDefHp);
@@ -1974,7 +2094,7 @@ export class MatchEngine {
       attacker.hurtFlashMs = 160;
     }
 
-    // Body Hook (and Weird Guy Mech's Water-Jet Hydro-Sweep!) drains opponent's Hydraulic Pressure
+    // Body Hook (and Weird Guy Mech / Mix-Up Blitzer Hydro-Sweep & Mix-Up Surge!) drains opponent's PSI
     let pressureDrained = 0;
     if (kind === 'hook') {
       let drainAmt =
@@ -1987,12 +2107,22 @@ export class MatchEngine {
       } else if (traitEval.outcome === 'weak') {
         drainAmt += 8;
       }
+      if (defArch === 'wall' && bypassedBlock) {
+        drainAmt = Math.round(drainAmt * 0.6);
+      }
       pressureDrained = Math.min(Math.round(defender.pressure), drainAmt);
       defender.pressure = Math.max(0, defender.pressure - drainAmt);
-    } else if (isWeirdMech && kind === 'sweep') {
+    } else if ((isWeirdMech || atkArch === 'blitzer') && kind === 'sweep') {
       const drainAmt = 10 + (dodgeCaught || bypassedBlock ? 4 : 0);
       pressureDrained = Math.min(Math.round(defender.pressure), drainAmt);
       defender.pressure = Math.max(0, defender.pressure - drainAmt);
+    }
+    if (isBlitzerMixupSurge) {
+      const surgeDrain = Math.min(Math.round(defender.pressure), 6);
+      defender.pressure = Math.max(0, defender.pressure - 6);
+      pressureDrained += surgeDrain;
+      this.spawnBurst(impactX, impactY, '#38BDF8', 10, 'star');
+      this.spawnCallout('⚡ MIX-UP SURGE!', `-${finalDmg} • -6 PSI`, impactX, 190, '#7DD3FC', '#0C4A6E', 0.92);
     }
 
     // Record clean-hit bout stats
@@ -2011,10 +2141,10 @@ export class MatchEngine {
     if (pressureDrained > 0) atkBout.psiDrained += pressureDrained;
     if (kind === 'super') atkBout.supersLanded += 1;
 
-    // Hydraulic pressure gains: reward dodges, counters, and heavies over raw fast-poke mashing
+    // Hydraulic pressure gains: reward dodges, counters, mix-ups, and heavies over raw fast-poke mashing
     if (kind !== 'super') {
       const baseGain =
-        kind === 'uppercut' || kind === 'hammer'
+        (kind === 'uppercut' || kind === 'hammer'
           ? 18
           : kind === 'sweep'
             ? 12
@@ -2024,12 +2154,18 @@ export class MatchEngine {
                 ? 9
                 : kind === 'flurry'
                   ? 8
-                  : 7;
-      const counterBonus = kind === 'flurry' ? 0 : isCounter ? 11 : 0;
+                  : 7) +
+        (isBlitzerMixupSurge ? 4 : 0);
+      const counterBonus =
+        kind === 'flurry'
+          ? 0
+          : isCounter
+            ? 11 + (isCleanInterrupt && atkArch === 'sniper' ? 12 : 0)
+            : 0;
       const gainMod =
         traitEval.outcome === 'resist' ? 0.55 : traitEval.outcome === 'weak' ? 1.25 : 1;
       const stalePsiMod = staleLevel >= 2 ? 0.68 : staleLevel === 1 ? 0.85 : 1;
-      const overheatPsiMod = overheatLevel >= 2 ? 0.25 : overheatLevel === 1 ? 0.5 : 1;
+      const overheatPsiMod = overheatLevel >= 2 ? 0.2 : overheatLevel === 1 ? 0.4 : 1;
       this.addPressure(
         attacker,
         Math.round((baseGain + counterBonus) * gainMod * stalePsiMod * overheatPsiMod),
@@ -2167,18 +2303,6 @@ export class MatchEngine {
       return;
     }
 
-    // Heavy windups (Uppercut, Hammer, Super) armor through plain Jabs & Hooks!
-    // Use Piston Cross (Interrupt!), Dodge, or a Heavy/Counter to stop them!
-    const defenderInHeavyWindup =
-      defender.action === 'uppercut_windup' ||
-      defender.action === 'hammer_windup' ||
-      defender.action === 'super_windup';
-    const armoredThrough =
-      defenderInHeavyWindup &&
-      (kind === 'jab' || kind === 'hook') &&
-      !isPerfectDodgeCounter &&
-      traitEval.outcome !== 'weak';
-
     if (!armoredThrough) {
       // Standard hitstun & specialty feedback (with gentle hitstun decay after 3+ hits to prevent stunlock!)
       defender.action = 'hitstun';
@@ -2192,10 +2316,12 @@ export class MatchEngine {
         defender.consecutiveHitsTaken += 1;
       }
       const baseHitstunMs =
-        traitEval.outcome === 'resist'
+        (traitEval.outcome === 'resist'
           ? 125
           : interrupted
-            ? 340
+            ? atkArch === 'sniper'
+              ? 440
+              : 340
             : undodgeableStrike
               ? 330
               : kind === 'hammer'
@@ -2222,7 +2348,7 @@ export class MatchEngine {
                             : 220
                           : isCounter
                             ? 260
-                            : 130;
+                            : 130) + (isBlitzerMixupSurge ? 50 : 0);
       const hitstunDecayScale =
         kind === 'flurry' && flurryHitIndex < 3
           ? 1
@@ -2236,9 +2362,20 @@ export class MatchEngine {
         this.spawnPuff(impactX, 260, '#E2E8F0');
       }
       if (interrupted) {
-        defender.counterWindowMs = 360;
+        defender.counterWindowMs = isCleanInterrupt && atkArch === 'sniper' ? 460 : 360;
+        if (isCleanInterrupt && canCrossInterruptFlurry(attacker.chassisId)) {
+          attacker.extraRecoverMs = Math.min(attacker.extraRecoverMs, -100);
+          this.grantFlurryWindow(attacker, 680);
+        }
+      } else if (dodgeCaught && canSweepCatchFlurry(attacker.chassisId)) {
+        defender.counterWindowMs = Math.max(defender.counterWindowMs, 420);
+        attacker.extraRecoverMs = Math.min(attacker.extraRecoverMs, -65);
+        this.grantFlurryWindow(attacker, 620);
       }
       defender.telegraphKind = 'none';
+    } else if (defArch === 'crusher') {
+      this.spawnBurst(impactX, impactY, '#E2E8F0', 8, 'spark');
+      this.spawnCallout('CRUSHER ARMOR!', `-${finalDmg} • +10 PSI`, impactX, 228, '#E2E8F0', '#1E293B', 0.85);
     }
     defender.headSpringVel =
       kind === 'hammer'
@@ -2307,16 +2444,22 @@ export class MatchEngine {
       s.shakeMs = interrupted || traitEval.outcome === 'weak' ? 190 : 120;
       s.shakeIntensity = interrupted || traitEval.outcome === 'weak' ? 9.5 : 6;
       const title = interrupted
-        ? 'INTERRUPT!'
+        ? isCleanInterrupt && canCrossInterruptFlurry(attacker.chassisId)
+          ? 'DEAD-EYE INTERRUPT!'
+          : 'INTERRUPT!'
         : traitEval.outcome === 'weak' && traitEval.callout
           ? traitEval.callout
           : isCounter
             ? 'COUNTER CROSS!'
             : 'PISTON CROSS!';
       const subParts = [`-${finalDmg} HP`];
-      if (interrupted) subParts.push('WINDUP BROKEN!');
+      if (isCleanInterrupt && canCrossInterruptFlurry(attacker.chassisId)) {
+        subParts.push('JAB=FLURRY!');
+      } else if (interrupted) {
+        subParts.push('WINDUP BROKEN!');
+      }
       if (traitEval.outcome === 'weak') subParts.push('WEAKNESS!');
-      if (isMixup) subParts.push('MIX-UP +10%!');
+      if (isMixup && !isBlitzerMixupSurge) subParts.push('MIX-UP +10%!');
       else if (staleLevel >= 2) subParts.push('STALE');
       this.spawnCallout(
         title,
@@ -2333,7 +2476,9 @@ export class MatchEngine {
       s.shakeMs = bypassedBlock || dodgeCaught || traitEval.outcome === 'weak' ? 195 : 125;
       s.shakeIntensity = bypassedBlock || dodgeCaught || traitEval.outcome === 'weak' ? 9.5 : 6.5;
       const title = dodgeCaught
-        ? 'DODGE CATCH!'
+        ? canSweepCatchFlurry(attacker.chassisId)
+          ? '⚡ SWEEP LOCK-ON!'
+          : 'DODGE CATCH!'
         : bypassedBlock
           ? 'GUARD SWEEP!'
           : traitEval.outcome === 'weak' && traitEval.callout
@@ -2345,10 +2490,12 @@ export class MatchEngine {
                 : 'HYDRO-SWEEP!';
       const subParts = [`-${finalDmg} HP`];
       if (pressureDrained > 0) subParts.push(`-${pressureDrained} PSI`);
-      if (dodgeCaught) subParts.push('SLIP CAUGHT!');
+      if (dodgeCaught) {
+        subParts.push(canSweepCatchFlurry(attacker.chassisId) ? 'JAB=FLURRY!' : 'SLIP CAUGHT!');
+      }
       if (bypassedBlock) subParts.push('BLOCK BYPASSED!');
       if (traitEval.outcome === 'weak') subParts.push('WEAKNESS!');
-      if (isMixup) subParts.push('MIX-UP +10%!');
+      if (isMixup && !isBlitzerMixupSurge) subParts.push('MIX-UP +10%!');
       else if (staleLevel >= 2) subParts.push('STALE');
       this.spawnCallout(
         title,

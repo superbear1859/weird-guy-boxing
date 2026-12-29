@@ -1,8 +1,19 @@
+import {
+  getBotArchetype,
+  getCrossRecoverMs,
+  getCrossWindupMs,
+  getEffectiveStats,
+  getFeintParams,
+  getParryWindowMs,
+  getSweepRecoverMs,
+  getSweepWindupMs,
+} from './archetypes';
 import { BOT_ROSTER } from './roster';
 import type {
   BotTraitId,
   FighterInput,
   FighterState,
+  GameMode,
   MatchState,
   PunchKind,
 } from './types';
@@ -216,20 +227,20 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     key: 'slugger',
     label: 'Heavy Slugger (Big Hits)',
     reactionMs: 125,
-    defenseRate: 0.42,
-    perfectDodgeSkill: 0.55,
-    preferBlockRate: 0.45,
-    interruptRate: 0.12,
-    perfectPunishRate: 0.82,
-    traitAwareness: 0.75,
-    neutralCooldownMs: [110, 240],
-    neutralBlockRate: 0.1,
+    defenseRate: 0.56,
+    perfectDodgeSkill: 0.52,
+    preferBlockRate: 0.55,
+    interruptRate: 0.14,
+    perfectPunishRate: 0.85,
+    traitAwareness: 0.8,
+    neutralCooldownMs: [100, 210],
+    neutralBlockRate: 0.12,
     neutralBlockDurMs: [180, 280],
-    moveBias: { jab: 0.55, hook: 1.1, cross: 0.85, sweep: 1.25, uppercut: 1.4, hammer: 1.55 },
-    temperature: 0.45,
-    feintRate: 0.24,
-    parrySkill: 0.26,
-    neutralDodgeRate: 0.12,
+    moveBias: { jab: 0.5, hook: 1.05, cross: 0.85, sweep: 1.25, uppercut: 1.5, hammer: 1.65 },
+    temperature: 0.42,
+    feintRate: 0.3,
+    parrySkill: 0.28,
+    neutralDodgeRate: 0.1,
   },
   turtle: {
     key: 'turtle',
@@ -316,7 +327,7 @@ export function estimateTraitMultiplier(
   isCounter: boolean,
   wasGuarding: boolean,
   defenderHpRatio: number,
-  attackerCombo: number,
+  _attackerCombo: number,
 ): number {
   switch (traitId) {
     case 'chrome-shell':
@@ -372,15 +383,13 @@ export function estimateTraitMultiplier(
       if (isCounter) return 1.3;
       return 1;
     case 'precision-brace':
-      if (kind === 'hammer') return 1.25;
-      if (kind === 'hook' && !isCounter && !wasGuarding) return 0.6;
-      if (kind === 'jab' && !isCounter && attackerCombo >= 2) return 0.55;
-      if (isCounter) return 1.25;
+      if ((kind === 'uppercut' || kind === 'hook') && !isCounter && !wasGuarding) return 0.6;
+      if (kind === 'jab' || kind === 'flurry' || isCounter) return 1.25;
       return 1;
     case 'spring-tail':
+      if (kind === 'uppercut') return 1.3;
       if (kind === 'hammer') return 1.25;
-      if ((kind === 'uppercut' || kind === 'hook') && !isCounter && !wasGuarding) return 0.62;
-      if (kind === 'jab' || kind === 'flurry') return 1.25;
+      if ((kind === 'jab' || kind === 'hook') && !isCounter && !wasGuarding) return 0.62;
       return 1;
     case 'titan-pressure':
       if (kind === 'hammer') return 1.25;
@@ -486,8 +495,10 @@ export class StyleAIController implements AiController {
     this.holdBlockMs = Math.max(0, this.holdBlockMs - dtMs);
     const skillFactor = this.getSkillFactor();
 
-    const myStats = BOT_ROSTER[me.chassisId].stats;
-    const myCrossWindup = Math.max(175, Math.round(myStats.jabWindupMs * 1.18));
+    const myStats = getEffectiveStats(me.chassisId);
+    const myArch = getBotArchetype(me.chassisId);
+    const myCrossWindup = getCrossWindupMs(me.chassisId);
+    const feintCost = getFeintParams(me.chassisId).costPsi;
 
     // Track opponent Feint onset using feintBaitTimerMs (persists past the 115ms taunt recovery!)
     if (opp.feintBaitTimerMs > this.lastOppFeintTimerMs + 50) {
@@ -500,7 +511,7 @@ export class StyleAIController implements AiController {
     this.lastOppFeintTimerMs = opp.feintBaitTimerMs;
 
     // 0. Proactive Block-Cancel Feint: real humans feint partway/late through a
-    // medium/heavy windup (56%–76%) to fool a defender's dodge timing, risking -6 PSI.
+    // medium/heavy windup (64%–78%) to fool a defender's dodge timing.
     const inFeintableWindup =
       me.action === 'hook_windup' ||
       me.action === 'sweep_windup' ||
@@ -515,7 +526,7 @@ export class StyleAIController implements AiController {
         opp.actionTimerMs >= this.cfg.reactionMs * 0.65 &&
         me.actionTimerMs >= 55 &&
         me.actionTimerMs <= me.actionDurationMs * 0.8;
-      if ((reachedProactiveCancel || spottedEarlyDodge) && me.pressure >= 14) {
+      if ((reachedProactiveCancel || spottedEarlyDodge) && me.pressure >= feintCost + 8) {
         input.blockHeld = true;
         this.feintArmed = false;
         // Brief bait watch pause (real humans wait to see if opponent bites instead of punching into their dodge!)
@@ -533,7 +544,7 @@ export class StyleAIController implements AiController {
       (opp.action !== this.lastTrackedOppAction || opp.actionTimerMs < this.lastTrackedOppTimer);
 
     if (isNewOppAttack) {
-      this.planDefense(me, opp, myCrossWindup);
+      this.planDefense(me, opp, myCrossWindup, match.mode);
     }
     if (oppInWindup && this.plannedReaction === 'dodge') {
       const remainingToHit = Math.max(0, opp.actionDurationMs - opp.actionTimerMs) + 16;
@@ -577,8 +588,17 @@ export class StyleAIController implements AiController {
             this.neutralCooldownMs = 220;
             return input;
           }
-          // Sluggers occasionally slam an undodgeable Hammer after Perfect Dodge
-          if (this.cfg.key === 'slugger' && Math.random() < 0.35) {
+          // Heavy Crushers don't have 3-Hit Jab Flurry: they launch fast Undodgeable Hammers/Uppercuts on Lock-On!
+          const oppTrait = BOT_ROSTER[opp.chassisId].trait.id;
+          if (myArch === 'crusher') {
+            const hammerMult = estimateTraitMultiplier(oppTrait, 'hammer', true, false, opp.hp / opp.maxHp, me.comboCount);
+            const upperMult = estimateTraitMultiplier(oppTrait, 'uppercut', true, false, opp.hp / opp.maxHp, me.comboCount);
+            if (upperMult > hammerMult && me.pressure < 100) {
+              input.uppercutPressed = true;
+            } else {
+              input.hammerPressed = true;
+            }
+          } else if (this.cfg.key === 'slugger' && Math.random() < 0.45) {
             input.hammerPressed = true;
           } else {
             input.jabPressed = true; // 3-hit undodgeable Piston Flurry
@@ -729,15 +749,16 @@ export class StyleAIController implements AiController {
       this.pressAttack(input, move);
       // Humans feint more when facing a dodgy opponent and skip feinting against pure blockers
       const baseFeint = this.cfg.feintRate ?? 0;
+      const cheapFeintBonus = myArch === 'sniper' || myArch === 'crusher' ? 1.2 : 1;
       const adaptiveFeint =
         opp.action === 'block'
           ? baseFeint * 0.2
           : oppDodgesSoFar >= 2
-            ? Math.min(0.45, baseFeint * 1.55)
-            : baseFeint * 0.6;
+            ? Math.min(0.5, baseFeint * 1.55 * cheapFeintBonus)
+            : baseFeint * 0.6 * cheapFeintBonus;
       this.feintArmed =
         (move === 'hook' || move === 'sweep' || move === 'uppercut' || move === 'hammer') &&
-        me.pressure >= 18 &&
+        me.pressure >= feintCost + 10 &&
         Math.random() < adaptiveFeint;
       if (this.feintArmed) {
         this.feintTargetFrac = 0.64 + Math.random() * 0.14;
@@ -749,17 +770,25 @@ export class StyleAIController implements AiController {
     return input;
   }
 
-  private planBlockTiming(): void {
+  private planBlockTiming(me: FighterState, mode: GameMode, forceParry = false): void {
     const skillFactor = this.getSkillFactor();
-    const effectiveParrySkill =
-      (this.cfg.parrySkill ?? 0.35) * (0.45 + 0.55 * skillFactor);
-    if (Math.random() < effectiveParrySkill) {
-      // Intentional late-timed Parry attempt (with a small realistic chance of being too late!)
-      const lateMissChance = 0.06 + (1 - skillFactor) * 0.16;
+    const parryWin = getParryWindowMs(me.chassisId, me.isAi, mode);
+    const windowScale = parryWin > 0 ? parryWin / 180 : 0;
+    const effectiveParrySkill = Math.min(
+      0.95,
+      (this.cfg.parrySkill ?? 0.35) * (0.45 + 0.55 * skillFactor) * windowScale,
+    );
+    if (parryWin > 0 && (forceParry || Math.random() < effectiveParrySkill)) {
+      // Intentional late-timed Parry attempt (narrower parry windows miss late more often!)
+      const lateMissChance = Math.min(
+        0.42,
+        (0.06 + (1 - skillFactor) * 0.16) * (180 / Math.max(90, parryWin)),
+      );
       if (Math.random() < lateMissChance) {
         this.plannedBlockAtRemainingMs = 8; // Slightly late -> eats the hit
       } else {
-        this.plannedBlockAtRemainingMs = 45 + Math.random() * 110;
+        const hi = Math.max(60, parryWin - 20);
+        this.plannedBlockAtRemainingMs = 48 + Math.random() * Math.max(12, hi - 48);
       }
     } else {
       // Safe early Block (raises guard immediately -> normal block on slow moves, fewer accidental Parries)
@@ -767,8 +796,9 @@ export class StyleAIController implements AiController {
     }
   }
 
-  private planDefense(me: FighterState, opp: FighterState, myCrossWindup: number): void {
-    const myStats = BOT_ROSTER[me.chassisId].stats;
+  private planDefense(me: FighterState, opp: FighterState, myCrossWindup: number, mode: GameMode): void {
+    const myStats = getEffectiveStats(me.chassisId);
+    const myArch = getBotArchetype(me.chassisId);
     const skillFactor = this.getSkillFactor();
     const totalToHit = opp.actionDurationMs + 16;
 
@@ -787,6 +817,7 @@ export class StyleAIController implements AiController {
       opp.action === 'cross_windup' ||
       opp.action === 'flurry_windup' ||
       opp.action === 'sweep_windup';
+    const isWallHookParryable = myArch === 'wall' && opp.action === 'hook_windup';
     const isSuper = opp.action === 'super_windup';
     const isFreshSweep =
       opp.action === 'sweep_windup' &&
@@ -812,7 +843,7 @@ export class StyleAIController implements AiController {
           return;
         }
         this.plannedReaction = 'block';
-        this.planBlockTiming();
+        this.planBlockTiming(me, mode);
         return;
       }
       if (
@@ -836,26 +867,32 @@ export class StyleAIController implements AiController {
       return;
     }
 
-    if (isFastBlockable) {
-      const blockProb =
-        myStats.guardMitigation === 0
-          ? Math.min(0.9, this.cfg.preferBlockRate + 0.25)
+    if (isFastBlockable || isWallHookParryable) {
+      const blockProb = isWallHookParryable
+        ? Math.min(0.85, this.cfg.preferBlockRate)
+        : myStats.guardMitigation === 0
+          ? Math.min(0.92, this.cfg.preferBlockRate + 0.25)
           : this.cfg.preferBlockRate;
-      if (me.dodgeCooldownMs > 0 || Math.random() < blockProb) {
+      if ((isFastBlockable && me.dodgeCooldownMs > 0) || Math.random() < blockProb) {
         this.plannedReaction = 'block';
-        this.planBlockTiming();
+        this.planBlockTiming(me, mode, isWallHookParryable);
         return;
       }
     }
 
     if (me.dodgeCooldownMs <= 0) {
       this.plannedReaction = 'dodge';
-      if (Math.random() < this.cfg.perfectDodgeSkill) {
-        const maxWin = Math.max(45, myStats.perfectWindowMs - 15);
-        this.plannedDodgeAtRemainingMs = 35 + Math.random() * (maxWin - 35);
+      const perfectWinRatio = myStats.perfectWindowMs / 175;
+      const effectivePerfectSkill = Math.min(0.95, this.cfg.perfectDodgeSkill * perfectWinRatio);
+      if (Math.random() < effectivePerfectSkill) {
+        const maxWin = Math.max(58, myStats.perfectWindowMs - 15);
+        this.plannedDodgeAtRemainingMs = 48 + Math.random() * Math.max(10, maxWin - 48);
       } else {
-        // Realistic human timing error: sometimes dodges slightly early -> WHIFF DODGE!
-        const earlyMissChance = 0.09 + (1 - skillFactor) * 0.3;
+        // Realistic human timing error: tight-dodge bots whiff early more often!
+        const earlyMissChance = Math.min(
+          0.65,
+          (0.09 + (1 - skillFactor) * 0.3) * (175 / Math.max(100, myStats.perfectWindowMs)),
+        );
         if (Math.random() < earlyMissChance) {
           this.plannedDodgeAtRemainingMs = myStats.dodgeMs + 30 + Math.random() * 65;
         } else {
@@ -869,7 +906,7 @@ export class StyleAIController implements AiController {
     }
 
     this.plannedReaction = isFastBlockable || isSuper ? 'block' : 'ignore';
-    if (this.plannedReaction === 'block') this.planBlockTiming();
+    if (this.plannedReaction === 'block') this.planBlockTiming(me, mode);
   }
 
   private pickBestAttack(
@@ -879,10 +916,16 @@ export class StyleAIController implements AiController {
     maxWindupMs: number,
     oppDodgesSoFar = 0,
   ): AttackButton {
-    const stats = BOT_ROSTER[me.chassisId].stats;
+    const stats = getEffectiveStats(me.chassisId);
+    const myArch = getBotArchetype(me.chassisId);
     const oppTrait = BOT_ROSTER[opp.chassisId].trait.id;
     const oppBlocking = opp.action === 'block';
     const oppHpRatio = opp.hp / opp.maxHp;
+
+    const crossWindup = getCrossWindupMs(me.chassisId);
+    const crossRecover = getCrossRecoverMs(me.chassisId);
+    const sweepWindup = getSweepWindupMs(me.chassisId);
+    const sweepRecover = getSweepRecoverMs(me.chassisId);
 
     const candidates: Array<{
       btn: AttackButton;
@@ -904,15 +947,15 @@ export class StyleAIController implements AiController {
       },
       {
         btn: 'cross',
-        windup: Math.max(175, Math.round(stats.jabWindupMs * 1.18)),
-        totalCycle: Math.max(175, Math.round(stats.jabWindupMs * 1.18)) + 335,
+        windup: crossWindup,
+        totalCycle: crossWindup + 115 + crossRecover,
         baseDmg: stats.jabDamage * 1.5,
       },
       {
         btn: 'sweep',
-        windup: Math.max(255, Math.round(stats.hookWindupMs * 1.15)),
-        totalCycle: Math.max(255, Math.round(stats.hookWindupMs * 1.15)) + 385,
-        baseDmg: stats.jabDamage * 1.45,
+        windup: sweepWindup,
+        totalCycle: sweepWindup + 130 + sweepRecover,
+        baseDmg: stats.jabDamage * 1.45 * (myArch === 'blitzer' ? 1.1 : 1),
       },
       {
         btn: 'uppercut',
@@ -941,10 +984,14 @@ export class StyleAIController implements AiController {
       const perceivedMult = 1 + (rawMult - 1) * this.cfg.traitAwareness;
       let val = c.baseDmg * perceivedMult * this.cfg.moveBias[c.btn];
 
+      if (myArch === 'blitzer' && me.rapidSwingCount < 2 && me.lastAttackKind !== null && me.lastAttackKind !== c.btn) {
+        val *= 1.18; // Mix-Up Surge rewards fresh varied moves (not overheated mashing!)
+      }
+
       if (oppBlocking) {
         if (c.btn === 'jab' || c.btn === 'cross' || c.btn === 'sweep') val *= 0.15;
         else if (c.btn === 'hook') val *= 1.45;
-        else val *= 1.3;
+        else val *= myArch === 'crusher' ? 1.65 : 1.3;
       } else if (c.btn === 'sweep' && opp.action === 'dodge') {
         val *= 1.65;
       } else if (c.btn === 'sweep' && !isCounterWindow && oppDodgesSoFar >= 2 && me.lastAttackKind !== 'sweep') {

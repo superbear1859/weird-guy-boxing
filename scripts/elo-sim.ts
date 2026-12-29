@@ -1,4 +1,14 @@
 import { PunchOutAI } from '../src/ai';
+import {
+  getBotArchetype,
+  getCrossRecoverMs,
+  getCrossWindupMs,
+  getEffectiveStats,
+  getFeintParams,
+  getParryWindowMs,
+  getSweepRecoverMs,
+  getSweepWindupMs,
+} from '../src/archetypes';
 import { createMatch, MatchEngine } from '../src/engine';
 import { ALL_BOT_IDS, BOT_ROSTER } from '../src/roster';
 import type {
@@ -6,6 +16,7 @@ import type {
   BotTraitId,
   FighterInput,
   FighterState,
+  GameMode,
   MatchResult,
   MatchState,
   PunchKind,
@@ -53,7 +64,7 @@ function estimateTraitMultiplier(
   isCounter: boolean,
   wasGuarding: boolean,
   defenderHpRatio: number,
-  attackerCombo: number,
+  _attackerCombo: number,
 ): number {
   switch (traitId) {
     case 'chrome-shell':
@@ -109,15 +120,13 @@ function estimateTraitMultiplier(
       if (isCounter) return 1.3;
       return 1;
     case 'precision-brace':
-      if (kind === 'hammer') return 1.25;
-      if (kind === 'hook' && !isCounter && !wasGuarding) return 0.6;
-      if (kind === 'jab' && !isCounter && attackerCombo >= 2) return 0.55;
-      if (isCounter) return 1.25;
+      if ((kind === 'uppercut' || kind === 'hook') && !isCounter && !wasGuarding) return 0.6;
+      if (kind === 'jab' || kind === 'flurry' || isCounter) return 1.25;
       return 1;
     case 'spring-tail':
+      if (kind === 'uppercut') return 1.3;
       if (kind === 'hammer') return 1.25;
-      if ((kind === 'uppercut' || kind === 'hook') && !isCounter && !wasGuarding) return 0.62;
-      if (kind === 'jab' || kind === 'flurry') return 1.25;
+      if ((kind === 'jab' || kind === 'hook') && !isCounter && !wasGuarding) return 0.62;
       return 1;
     case 'titan-pressure':
       if (kind === 'hammer') return 1.25;
@@ -296,9 +305,12 @@ class StandardizedAIPlayer implements BotController {
     this.holdBlockMs = Math.max(0, this.holdBlockMs - dtMs);
     const skillFactor = this.getSkillFactor();
 
-    const myStats = BOT_ROSTER[me.chassisId].stats;
+    const myStats = getEffectiveStats(me.chassisId);
+    const myArch = getBotArchetype(me.chassisId);
     const oppTrait = BOT_ROSTER[opp.chassisId].trait.id;
-    const myCrossWindup = Math.max(175, Math.round(myStats.jabWindupMs * 1.18));
+    const myCrossWindup = getCrossWindupMs(me.chassisId);
+    const feintCost = getFeintParams(me.chassisId).costPsi;
+    const adapt = this.cfg.traitAwareness;
 
     // Track opponent Feint onset via feintBaitTimerMs (persists past the 115ms taunt recovery!)
     if (opp.feintBaitTimerMs > this.lastOppFeintTimerMs + 50) {
@@ -310,7 +322,7 @@ class StandardizedAIPlayer implements BotController {
     }
     this.lastOppFeintTimerMs = opp.feintBaitTimerMs;
 
-    // 0. Proactive Block-Cancel Feint on medium/heavy windups (56%–76%)
+    // 0. Proactive Block-Cancel Feint on medium/heavy windups (64%–78%)
     const inFeintableWindup =
       me.action === 'hook_windup' ||
       me.action === 'sweep_windup' ||
@@ -325,7 +337,7 @@ class StandardizedAIPlayer implements BotController {
         opp.actionTimerMs >= this.cfg.reactionMs * 0.65 &&
         me.actionTimerMs >= 55 &&
         me.actionTimerMs <= me.actionDurationMs * 0.8;
-      if ((reachedProactiveCancel || spottedEarlyDodge) && me.pressure >= 14) {
+      if ((reachedProactiveCancel || spottedEarlyDodge) && me.pressure >= feintCost + 8) {
         input.blockHeld = true;
         this.feintArmed = false;
         this.neutralCooldownMs = 220;
@@ -343,7 +355,7 @@ class StandardizedAIPlayer implements BotController {
       (opp.action !== this.lastTrackedOppAction || opp.actionTimerMs < this.lastTrackedOppTimer);
 
     if (isNewOppAttack) {
-      this.planDefense(me, opp, myCrossWindup);
+      this.planDefense(me, opp, myCrossWindup, match.mode);
     }
     if (oppInWindup && this.plannedReaction === 'dodge') {
       const remainingToHit = Math.max(0, opp.actionDurationMs - opp.actionTimerMs) + 16;
@@ -394,7 +406,20 @@ class StandardizedAIPlayer implements BotController {
             opp.hp / opp.maxHp,
             me.comboCount,
           );
-          const flurryExpected = myStats.jabDamage * 2.69 * 1.45 * flurryMult;
+          const flurryExpected =
+            myStats.jabDamage *
+            3.0 *
+            1.55 *
+            (myArch === 'crusher' ? 0.8 : myArch === 'acrobat' ? 1.12 : 1) *
+            flurryMult;
+          const hammerMult = estimateTraitMultiplier(
+            oppTrait,
+            'hammer',
+            true,
+            false,
+            opp.hp / opp.maxHp,
+            me.comboCount,
+          );
           const hookMult = estimateTraitMultiplier(
             oppTrait,
             'hook',
@@ -403,9 +428,23 @@ class StandardizedAIPlayer implements BotController {
             opp.hp / opp.maxHp,
             me.comboCount,
           );
-          const hookExpected = myStats.hookDamage * 1.45 * hookMult;
+          const hookExpected = myStats.hookDamage * 1.55 * hookMult;
 
-          if (hookExpected > flurryExpected * 1.05 && opp.pressure >= 45) {
+          if (myArch === 'crusher') {
+            const upperMult = estimateTraitMultiplier(
+              oppTrait,
+              'uppercut',
+              true,
+              false,
+              opp.hp / opp.maxHp,
+              me.comboCount,
+            );
+            if (upperMult > hammerMult && me.pressure < 100) {
+              input.uppercutPressed = true;
+            } else {
+              input.hammerPressed = true;
+            }
+          } else if (hookExpected > flurryExpected * 1.05 && opp.pressure >= 45) {
             input.hookPressed = true;
           } else {
             input.jabPressed = true;
@@ -514,7 +553,7 @@ class StandardizedAIPlayer implements BotController {
       const superSafe = !canOppSurviveSuperPop(opp) && opp.action !== 'block';
       if (superSafe && Math.random() < 0.72) {
         input.uppercutPressed = true;
-        this.neutralCooldownMs = this.rollNeutralCooldown();
+        this.neutralCooldownMs = this.rollNeutralCooldown(myArch, adapt);
         return input;
       }
     }
@@ -524,7 +563,10 @@ class StandardizedAIPlayer implements BotController {
       opp.action === 'idle' ||
       opp.action === 'block' ||
       (opp.action.endsWith('_recover') && opp.actionDurationMs - opp.actionTimerMs <= 160);
-    const neutralDodgePerSec = this.cfg.neutralDodgeRate * (1 + (1 - skillFactor) * 1.8);
+    const neutralDodgeScale =
+      myArch === 'wall' ? 1 - 0.55 * adapt : myArch === 'acrobat' ? 1 + 0.35 * adapt : 1;
+    const neutralDodgePerSec =
+      this.cfg.neutralDodgeRate * neutralDodgeScale * (1 + (1 - skillFactor) * 1.8);
     if (
       me.action === 'idle' &&
       oppOpenForAnticipation &&
@@ -538,8 +580,14 @@ class StandardizedAIPlayer implements BotController {
 
     // 6. Neutral Offense / Guard Mix
     if (this.neutralCooldownMs <= 0) {
-      if (opp.action !== 'block' && Math.random() < this.cfg.neutralBlockRate) {
-        this.holdBlockMs = 200 + Math.random() * 160;
+      const neutralBlockRate =
+        myArch === 'wall'
+          ? this.cfg.neutralBlockRate + 0.16 * adapt
+          : myArch === 'acrobat'
+            ? this.cfg.neutralBlockRate * (1 - 0.55 * adapt)
+            : this.cfg.neutralBlockRate;
+      if (opp.action !== 'block' && Math.random() < neutralBlockRate) {
+        this.holdBlockMs = (myArch === 'wall' ? 280 : 200) + Math.random() * 180;
         this.neutralCooldownMs = 120;
         input.blockHeld = true;
         return input;
@@ -547,40 +595,54 @@ class StandardizedAIPlayer implements BotController {
 
       const move = this.pickBestAttack(me, opp, false, 999, oppDodgesSoFar);
       this.pressAttack(input, move);
-      // Humans feint more when facing a dodgy opponent and skip feinting against pure blockers
+      // Humans feint more when facing a dodgy opponent and on Sniper/Crusher cheap-feint bots
+      const archFeintBonus =
+        myArch === 'sniper' || myArch === 'crusher' ? 1 + 0.45 * adapt : 1;
       const adaptiveFeint =
         opp.action === 'block'
           ? this.cfg.feintRate * 0.2
           : oppDodgesSoFar >= 2
-            ? Math.min(0.45, this.cfg.feintRate * 1.55)
-            : this.cfg.feintRate * 0.6;
+            ? Math.min(0.5, this.cfg.feintRate * 1.55 * archFeintBonus)
+            : this.cfg.feintRate * 0.6 * archFeintBonus;
       this.feintArmed =
         (move === 'hook' || move === 'sweep' || move === 'uppercut' || move === 'hammer') &&
-        me.pressure >= 18 &&
+        me.pressure >= feintCost + 10 &&
         Math.random() < adaptiveFeint;
       if (this.feintArmed) {
         this.feintTargetFrac = 0.64 + Math.random() * 0.14;
       }
-      this.neutralCooldownMs = this.rollNeutralCooldown();
+      this.neutralCooldownMs = this.rollNeutralCooldown(myArch, adapt);
       return input;
     }
 
     return input;
   }
 
-  private planBlockTiming(): void {
+  private planBlockTiming(me: FighterState, mode: GameMode, forceParry = false): void {
     const skillFactor = this.getSkillFactor();
-    if (Math.random() < this.cfg.parrySkill) {
-      const lateMissChance = 0.06 + (1 - skillFactor) * 0.16;
+    const myArch = getBotArchetype(me.chassisId);
+    const adapt = this.cfg.traitAwareness;
+    const parryWin = getParryWindowMs(me.chassisId, me.isAi, mode);
+    const windowScale = parryWin > 0 ? parryWin / 180 : 0;
+    const baseParrySkill = this.cfg.parrySkill + (myArch === 'wall' ? 0.14 * adapt : 0);
+    const effectiveParrySkill = Math.min(0.95, baseParrySkill * windowScale);
+    if (parryWin > 0 && (forceParry || Math.random() < effectiveParrySkill)) {
+      const lateMissChance = Math.min(
+        0.42,
+        (0.06 + (1 - skillFactor) * 0.16) * (180 / Math.max(90, parryWin)),
+      );
+      const hi = Math.max(60, parryWin - 20);
       this.plannedBlockAtRemainingMs =
-        Math.random() < lateMissChance ? 8 : 45 + Math.random() * 110;
+        Math.random() < lateMissChance ? 8 : 48 + Math.random() * Math.max(12, hi - 48);
     } else {
       this.plannedBlockAtRemainingMs = 999;
     }
   }
 
-  private planDefense(me: FighterState, opp: FighterState, myCrossWindup: number): void {
-    const myStats = BOT_ROSTER[me.chassisId].stats;
+  private planDefense(me: FighterState, opp: FighterState, myCrossWindup: number, mode: GameMode): void {
+    const myStats = getEffectiveStats(me.chassisId);
+    const myArch = getBotArchetype(me.chassisId);
+    const adapt = this.cfg.traitAwareness;
     const totalToHit = opp.actionDurationMs + 16;
 
     // If attack is too fast to react to, ignore
@@ -589,7 +651,11 @@ class StandardizedAIPlayer implements BotController {
       return;
     }
 
-    if (Math.random() > this.cfg.defenseRate) {
+    const effectiveDefenseRate = Math.min(
+      0.92,
+      this.cfg.defenseRate + (myArch === 'acrobat' ? 0.12 * adapt : myArch === 'wall' ? 0.08 * adapt : 0),
+    );
+    if (Math.random() > effectiveDefenseRate) {
       this.plannedReaction = 'ignore';
       return;
     }
@@ -599,24 +665,32 @@ class StandardizedAIPlayer implements BotController {
       opp.action === 'cross_windup' ||
       opp.action === 'flurry_windup' ||
       opp.action === 'sweep_windup';
+    const isWallHookParryable = myArch === 'wall' && opp.action === 'hook_windup';
     const isSuper = opp.action === 'super_windup';
     const isFreshSweep =
       opp.action === 'sweep_windup' &&
       opp.currentAttackOverheat === 0 &&
       opp.currentAttackStale === 0;
+    const effectiveInterruptRate = Math.min(
+      0.8,
+      this.cfg.interruptRate + (myArch === 'sniper' ? 0.16 * adapt : 0),
+    );
 
     // Undodgeable attack or fresh Dodge-Catching Hydro-Sweep: Block or Cross-interrupt!
     if (opp.currentAttackUndodgeable || isFreshSweep) {
       if (
         isFreshSweep &&
         totalToHit - this.cfg.reactionMs > myCrossWindup + 20 &&
-        Math.random() < this.cfg.interruptRate
+        Math.random() < effectiveInterruptRate
       ) {
         this.plannedReaction = 'cross';
         return;
       }
       if (isFastBlockable || isSuper) {
-        const sweepDodgeMistake = 0.2 + (1 - this.getSkillFactor()) * 0.28;
+        const sweepDodgeMistake =
+          myArch === 'wall'
+            ? 0.06
+            : 0.2 + (1 - this.getSkillFactor()) * 0.28;
         if (
           isFreshSweep &&
           me.dodgeCooldownMs <= 0 &&
@@ -628,12 +702,12 @@ class StandardizedAIPlayer implements BotController {
           return;
         }
         this.plannedReaction = 'block';
-        this.planBlockTiming();
+        this.planBlockTiming(me, mode);
         return;
       }
       if (
         totalToHit - this.cfg.reactionMs > myCrossWindup + 20 &&
-        Math.random() < this.cfg.interruptRate * 1.4
+        Math.random() < effectiveInterruptRate * 1.4
       ) {
         this.plannedReaction = 'cross';
         return;
@@ -648,31 +722,45 @@ class StandardizedAIPlayer implements BotController {
       opp.action !== 'jab_windup' &&
       opp.action !== 'flurry_windup';
 
-    if (canCrossInterrupt && Math.random() < this.cfg.interruptRate) {
+    if (canCrossInterrupt && Math.random() < effectiveInterruptRate) {
       this.plannedReaction = 'cross';
       return;
     }
 
-    // Against fast jabs/crosses/sweeps, mix block and dodge (especially if guardMitigation is strong)
-    if (isFastBlockable) {
-      const preferBlock =
-        me.dodgeCooldownMs > 0 ||
-        Math.random() < (myStats.guardMitigation === 0 ? 0.72 : 0.55);
+    // Against fast jabs/crosses/sweeps (and Hooks for Shield Walls!), mix block and dodge
+    if (isFastBlockable || isWallHookParryable) {
+      const baseBlockPref =
+        myArch === 'wall'
+          ? isWallHookParryable
+            ? 0.65 * adapt
+            : 0.55 + 0.32 * adapt
+          : myArch === 'acrobat'
+            ? 0.55 - 0.38 * adapt
+            : myStats.guardMitigation === 0
+              ? 0.72
+              : 0.55;
+      const preferBlock = (isFastBlockable && me.dodgeCooldownMs > 0) || Math.random() < baseBlockPref;
       if (preferBlock) {
         this.plannedReaction = 'block';
-        this.planBlockTiming();
+        this.planBlockTiming(me, mode, isWallHookParryable);
         return;
       }
     }
 
-    // Otherwise plan a timed dodge targeting the Perfect Dodge window
+    // Otherwise plan a timed dodge targeting the Perfect Dodge window (scaled by real window!)
     if (me.dodgeCooldownMs <= 0) {
       this.plannedReaction = 'dodge';
-      if (Math.random() < this.cfg.perfectDodgeSkill) {
-        const maxWin = Math.max(45, myStats.perfectWindowMs - 15);
-        this.plannedDodgeAtRemainingMs = 35 + Math.random() * (maxWin - 35);
+      const perfectWinRatio = myStats.perfectWindowMs / 175;
+      const baseDodgeSkill = this.cfg.perfectDodgeSkill + (myArch === 'acrobat' ? 0.1 * adapt : 0);
+      const effectivePerfectSkill = Math.min(0.95, baseDodgeSkill * perfectWinRatio);
+      if (Math.random() < effectivePerfectSkill) {
+        const maxWin = Math.max(58, myStats.perfectWindowMs - 15);
+        this.plannedDodgeAtRemainingMs = 48 + Math.random() * Math.max(10, maxWin - 48);
       } else {
-        const earlyMissChance = 0.1 + (1 - this.getSkillFactor()) * 0.28;
+        const earlyMissChance = Math.min(
+          0.65,
+          (0.1 + (1 - this.getSkillFactor()) * 0.28) * (175 / Math.max(100, myStats.perfectWindowMs)),
+        );
         if (Math.random() < earlyMissChance) {
           // Too early -> dodge expires before hit (realistic human miss!)
           this.plannedDodgeAtRemainingMs = myStats.dodgeMs + 35 + Math.random() * 55;
@@ -687,7 +775,7 @@ class StandardizedAIPlayer implements BotController {
     }
 
     this.plannedReaction = isFastBlockable || isSuper ? 'block' : 'ignore';
-    if (this.plannedReaction === 'block') this.planBlockTiming();
+    if (this.plannedReaction === 'block') this.planBlockTiming(me, mode);
   }
 
   private pickBestAttack(
@@ -697,10 +785,17 @@ class StandardizedAIPlayer implements BotController {
     maxWindupMs: number,
     oppDodgesSoFar = 0,
   ): AttackButton {
-    const stats = BOT_ROSTER[me.chassisId].stats;
+    const stats = getEffectiveStats(me.chassisId);
+    const myArch = getBotArchetype(me.chassisId);
+    const adapt = this.cfg.traitAwareness;
     const oppTrait = BOT_ROSTER[opp.chassisId].trait.id;
     const oppBlocking = opp.action === 'block';
     const oppHpRatio = opp.hp / opp.maxHp;
+
+    const crossWindup = getCrossWindupMs(me.chassisId);
+    const crossRecover = getCrossRecoverMs(me.chassisId);
+    const sweepWindup = getSweepWindupMs(me.chassisId);
+    const sweepRecover = getSweepRecoverMs(me.chassisId);
 
     const candidates: Array<{ btn: AttackButton; windup: number; totalCycle: number; baseDmg: number }> = [
       {
@@ -717,15 +812,15 @@ class StandardizedAIPlayer implements BotController {
       },
       {
         btn: 'cross',
-        windup: Math.max(175, Math.round(stats.jabWindupMs * 1.18)),
-        totalCycle: Math.max(175, Math.round(stats.jabWindupMs * 1.18)) + 115 + 220,
+        windup: crossWindup,
+        totalCycle: crossWindup + 115 + crossRecover,
         baseDmg: stats.jabDamage * 1.5,
       },
       {
         btn: 'sweep',
-        windup: Math.max(255, Math.round(stats.hookWindupMs * 1.15)),
-        totalCycle: Math.max(255, Math.round(stats.hookWindupMs * 1.15)) + 130 + 255,
-        baseDmg: stats.jabDamage * 1.45,
+        windup: sweepWindup,
+        totalCycle: sweepWindup + 130 + sweepRecover,
+        baseDmg: stats.jabDamage * 1.45 * (myArch === 'blitzer' ? 1.1 : 1),
       },
       {
         btn: 'uppercut',
@@ -760,6 +855,18 @@ class StandardizedAIPlayer implements BotController {
 
       let value = c.baseDmg * perceivedMult;
 
+      // Archetype offensive synergy preferences (scaled by player skill/traitAwareness)
+      if (myArch === 'crusher' && (c.btn === 'uppercut' || c.btn === 'hammer')) {
+        value *= 1 + 0.25 * adapt;
+      } else if (myArch === 'blitzer') {
+        if (c.btn === 'hook' || c.btn === 'sweep') value *= 1 + 0.2 * adapt;
+        if (me.rapidSwingCount < 2 && me.lastAttackKind !== null && me.lastAttackKind !== c.btn) {
+          value *= 1 + 0.22 * adapt;
+        }
+      } else if (myArch === 'sniper' && c.btn === 'cross' && !isCounterWindow) {
+        value *= 0.88; // Save Snipers' Cross for reactive Interrupts rather than raw neutral spam
+      }
+
       // Factor in current Block / Dodge interaction
       if (oppBlocking) {
         if (c.btn === 'jab' || c.btn === 'cross' || c.btn === 'sweep') {
@@ -767,7 +874,7 @@ class StandardizedAIPlayer implements BotController {
         } else if (c.btn === 'hook') {
           value *= 1.4; // clean low bypass!
         } else if (c.btn === 'uppercut' || c.btn === 'hammer') {
-          value *= 1.25; // guard break + free follow-up!
+          value *= myArch === 'crusher' ? 1.65 : 1.25; // guard break + free follow-up!
         }
       } else if (c.btn === 'sweep' && opp.action === 'dodge') {
         value *= 1.6; // fresh Hydro-Sweep catches Dodges!
@@ -823,9 +930,10 @@ class StandardizedAIPlayer implements BotController {
     else if (btn === 'hammer') input.hammerPressed = true;
   }
 
-  private rollNeutralCooldown(): number {
+  private rollNeutralCooldown(arch = 'boss', adapt = 0): number {
     const [lo, hi] = this.cfg.neutralCooldownMs;
-    return lo + Math.random() * (hi - lo);
+    const scale = arch === 'acrobat' ? 1 + 0.12 * adapt : 1;
+    return (lo + Math.random() * (hi - lo)) * scale;
   }
 }
 
