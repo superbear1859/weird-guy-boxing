@@ -180,6 +180,7 @@ class WeirdGuyBoxingApp {
   private hostSyncAccumMs = 0;
   private hostSyncSeq = 0;
   private lastRecvSeq = -1;
+  private guestHasMatchSnapshot = false;
   private guestInputSendAccumMs = 0;
   private lastSentGuestBlock = false;
   private guestInputSeq = 0;
@@ -1207,6 +1208,7 @@ class WeirdGuyBoxingApp {
 
     if (status === 'joining' || status === 'idle') {
       this.receivedOnlineWelcome = false;
+      this.guestHasMatchSnapshot = false;
       this.clearGuestWelcomeCheck();
     }
 
@@ -1244,6 +1246,7 @@ class WeirdGuyBoxingApp {
 
     if (status === 'disconnected' || status === 'error') {
       this.receivedOnlineWelcome = false;
+      this.guestHasMatchSnapshot = false;
       this.clearGuestWelcomeCheck();
       sound.setEventTap(null);
       this.engine.onVfx = undefined;
@@ -1620,6 +1623,14 @@ class WeirdGuyBoxingApp {
           yourPlayerId: fromPeerId,
           room: this.onlineRoom,
         });
+        if (this.screen === 'fight' || this.screen === 'round-break' || this.screen === 'match-over') {
+          this.net.sendTo(fromPeerId, {
+            type: 'state_sync',
+            state: this.buildCompactSyncState(),
+            sfx: [],
+            seq: this.hostSyncSeq,
+          });
+        }
         break;
       }
 
@@ -1634,7 +1645,28 @@ class WeirdGuyBoxingApp {
         this.lastRecvSeq = -1;
         this.resetGuestInputTracking(true);
         this.mobileInspectTab = 'left';
-        this.engine.state.arenaId = msg.room.arenaId;
+        const isInMatchPhase =
+          msg.room.phase === 'intro' ||
+          msg.room.phase === 'fight' ||
+          msg.room.phase === 'round-break' ||
+          msg.room.phase === 'match-over';
+        const activeSlots = isInMatchPhase ? this.getOnlineActiveSlots() : null;
+        if (activeSlots) {
+          this.engine = new MatchEngine(
+            createMatch(
+              'online',
+              activeSlots[0].chassis,
+              activeSlots[0].head,
+              activeSlots[1].chassis,
+              activeSlots[1].head,
+              msg.room.arenaId,
+            ),
+          );
+        } else {
+          this.engine.state.arenaId = msg.room.arenaId;
+        }
+        this.guestHasMatchSnapshot =
+          msg.room.phase === 'lobby' || msg.room.phase === 'select' || msg.room.phase === 'intro';
         this.screen = msg.room.phase === 'lobby' ? 'online-lobby' : msg.room.phase;
         this.updateOnlinePill();
         this.renderOverlay();
@@ -1773,7 +1805,7 @@ class WeirdGuyBoxingApp {
       }
 
       case 'state_tick': {
-        if (this.net.role !== 'guest') return;
+        if (this.net.role !== 'guest' || !this.receivedOnlineWelcome) return;
         const isNewer = msg.seq > this.lastRecvSeq;
         if (isNewer) {
           this.lastRecvSeq = msg.seq;
@@ -1793,9 +1825,10 @@ class WeirdGuyBoxingApp {
       }
 
       case 'state_sync': {
-        if (this.net.role !== 'guest') return;
-        if (msg.seq <= this.lastRecvSeq) return;
-        this.lastRecvSeq = msg.seq;
+        if (this.net.role !== 'guest' || !this.receivedOnlineWelcome) return;
+        if (this.guestHasMatchSnapshot && msg.seq <= this.lastRecvSeq) return;
+        this.guestHasMatchSnapshot = true;
+        this.lastRecvSeq = Math.max(this.lastRecvSeq, msg.seq);
         this.engine.state = msg.state;
 
         for (const ev of msg.sfx) {
@@ -1837,6 +1870,7 @@ class WeirdGuyBoxingApp {
       case 'return_select': {
         this.onlineRoom = msg.room;
         this.syncLegacyFromOnlineRoom();
+        this.guestHasMatchSnapshot = false;
         sound.setEventTap(null);
         this.engine.onVfx = undefined;
         sound.startMusic('menu');
@@ -2178,6 +2212,7 @@ class WeirdGuyBoxingApp {
     this.onlineRoom = null;
     this.lastOnlineMatchPair = null;
     this.remoteInputs.clear();
+    this.guestHasMatchSnapshot = false;
     this.resetGuestInputTracking(true);
     this.onlineNotice = '';
     this.onlineJoinCode = '';
@@ -2349,6 +2384,7 @@ class WeirdGuyBoxingApp {
         ? createPracticeAi(this.practiceStyle, this.practiceSkill)
         : undefined;
     this.engine = new MatchEngine(match, aiController);
+    this.guestHasMatchSnapshot = true;
     this.engine.onRoundBreak = () => {
       this.paused = false;
       if (this.mode === 'online' && this.net.role === 'host' && this.onlineRoom) {

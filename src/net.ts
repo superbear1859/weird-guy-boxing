@@ -321,8 +321,8 @@ function getPeerOptions(): PeerOptions {
     return opts;
   }
 
-  // Fast, verified STUN servers + public TURN relay (trimmed to avoid slow ICE gathering delays
-  // on home Wi-Fi that could prematurely trip the Cloud Relay failover timer).
+  // Fast, verified STUN servers only (trimmed to avoid slow ICE gathering delays
+  // from dead/unreachable public TURN relays that could trip the Cloud Relay failover timer).
   // If NAT/firewall still blocks WebRTC, guests automatically fail over to our WSS Cloud Relay!
   return {
     pingInterval: 5000,
@@ -331,11 +331,6 @@ function getPeerOptions(): PeerOptions {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun.cloudflare.com:3478' },
-        {
-          urls: ['turn:freestun.net:3478', 'turn:freestun.net:3478?transport=tcp'],
-          username: 'free',
-          credential: 'free',
-        },
       ],
     },
   };
@@ -389,11 +384,15 @@ export class OnlineNetClient {
 
   private idRetries = 0;
   private hostReconnectAttempts = 0;
+  private hostRoomOpened = false;
+  private hostUsedCustomCode = false;
   private guestRelayClientId = '';
   private guestRelayConnected = false;
   private guestLastHostSeen = 0;
   private guestUsingRelay = false;
   private guestWelcomeReceived = false;
+  private guestHelloAttempts = 0;
+  private guestTriedAltBroker = false;
   private hostPeerOpen = false;
   private hostRelayOpen = false;
 
@@ -494,7 +493,10 @@ export class OnlineNetClient {
     this.maxPlayers = maxPlayers;
     this.idRetries = 0;
     this.hostReconnectAttempts = 0;
-    this.startHostServices(customCode ? normalizeRoomCode(customCode) : generateRoomCode());
+    this.hostRoomOpened = false;
+    const normalizedCustom = customCode ? normalizeRoomCode(customCode) : '';
+    this.hostUsedCustomCode = normalizedCustom.length > 0;
+    this.startHostServices(normalizedCustom || generateRoomCode());
   }
 
   private startHostServices(code: string): void {
@@ -523,6 +525,7 @@ export class OnlineNetClient {
 
   private markHostReadyIfNeeded(code: string): void {
     if (this.role !== 'host' || this.roomCode !== code) return;
+    this.hostRoomOpened = true;
     this.updateHostTransportBadge();
     if (this.status === 'creating') {
       this.clearConnectTimeout();
@@ -685,7 +688,16 @@ export class OnlineNetClient {
       // Only count actually open guests (never ghost half-open connections!)
       const alreadyHere = this.guestConns.has(peerId) || this.relayGuests.has(peerId);
       if (!alreadyHere && 1 + this.getOpenGuestCount() >= this.maxPlayers) {
+        const rejectTimer = window.setTimeout(() => {
+          try {
+            incoming.close();
+          } catch {
+            // Ignore
+          }
+        }, 15_000);
+        const clearRejectTimer = () => window.clearTimeout(rejectTimer);
         incoming.on('open', () => {
+          clearRejectTimer();
           try {
             incoming.send({ type: 'room_full', maxPlayers: this.maxPlayers } satisfies NetMessage);
           } catch {
@@ -699,6 +711,8 @@ export class OnlineNetClient {
             }
           }, 200);
         });
+        incoming.on('close', clearRejectTimer);
+        incoming.on('error', clearRejectTimer);
         return;
       }
       if (!this.isConnected()) {
@@ -709,13 +723,37 @@ export class OnlineNetClient {
 
     peer.on('error', (err) => {
       if (this.peer !== peer) return;
-      if (err.type === 'unavailable-id' && this.idRetries < 4 && !this.isConnected()) {
+      if (
+        err.type === 'unavailable-id' &&
+        !this.hostRoomOpened &&
+        !this.hostUsedCustomCode &&
+        this.idRetries < 4 &&
+        !this.isConnected()
+      ) {
         this.idRetries += 1;
         this.startHostServices(generateRoomCode());
         return;
       }
-      // If Cloud Relay is already open, keep the room alive silently without erroring!
-      if (this.hostRelayOpen || this.isConnected()) {
+      // If Cloud Relay is already open, still coming up during initial room creation
+      // (e.g. firewall blocks PeerJS signaling), or guests are connected, keep the room alive silently!
+      if (
+        this.hostRelayOpen ||
+        this.isConnected() ||
+        (err.type !== 'unavailable-id' && this.status === 'creating' && this.relay !== null)
+      ) {
+        this.hostPeerOpen = false;
+        this.updateHostTransportBadge();
+        return;
+      }
+      // PeerJS emits 'network'/'socket-error'/'server-error' BEFORE 'disconnected'.
+      // When the room is already open in 'waiting' (even if Cloud Relay is blocked),
+      // let peer.on('disconnected') run its backoff reconnect instead of killing the room.
+      if (
+        this.hostRoomOpened &&
+        this.status === 'waiting' &&
+        !peer.destroyed &&
+        (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error')
+      ) {
         this.hostPeerOpen = false;
         this.updateHostTransportBadge();
         return;
@@ -814,6 +852,8 @@ export class OnlineNetClient {
     this.guestUsingRelay = true;
     this.guestRelayConnected = false;
     this.guestWelcomeReceived = false;
+    this.guestHelloAttempts = 0;
+    this.guestTriedAltBroker = false;
     this.guestRelayClientId = randomRelayClientId('wgbg');
     this.transport = 'relay';
     this.setStatus('joining', statusMsg);
@@ -830,13 +870,16 @@ export class OnlineNetClient {
           `Room "${code}" did not respond. Make sure the Host still has room ${code} open on screen, then tap Join again.`,
         );
       }
-    }, 12_000);
+    }, 14_000);
 
     const relay = new MqttWssRelay(this.guestRelayClientId, [myTopic, allTopic], {
       onReady: () => {
         if (this.relay !== relay) return;
-        this.setStatus('joining', `Cloud Relay connected — joining room ${code}...`);
-        this.startGuestHelloLoop();
+        this.guestHelloAttempts = 0;
+        if (!this.guestWelcomeReceived) {
+          this.setStatus('joining', `Cloud Relay connected — joining room ${code}...`);
+          this.startGuestHelloLoop();
+        }
       },
       onMessage: (_topic, payloadText) => {
         if (this.relay !== relay) return;
@@ -845,6 +888,9 @@ export class OnlineNetClient {
       onDisconnected: () => {
         if (this.relay !== relay) return;
         if (this.guestRelayConnected && this.status === 'connected') {
+          this.clearAllTimers();
+          this.guestRelayConnected = false;
+          this.cleanupPeerAndRelay();
           this.setStatus('disconnected', 'Cloud Relay connection dropped. Tap Join to reconnect.');
         }
       },
@@ -935,6 +981,23 @@ export class OnlineNetClient {
         return;
       }
       if (this.guestUsingRelay) {
+        if (
+          !this.guestTriedAltBroker &&
+          this.guestHelloAttempts >= 3 &&
+          this.relay &&
+          this.relay.getBrokerCount() > 1
+        ) {
+          this.guestTriedAltBroker = true;
+          this.guestHelloAttempts = 0;
+          this.clearHelloTimer();
+          this.setStatus(
+            'joining',
+            `Checking backup Cloud Relay for room ${this.roomCode}...`,
+          );
+          this.relay.switchBroker();
+          return;
+        }
+        this.guestHelloAttempts += 1;
         this.publishRelayToHost({ type: 'join_hello' });
       } else if (this.hostConn && this.hostConn.open) {
         try {
@@ -945,7 +1008,9 @@ export class OnlineNetClient {
       }
     };
     sendHello();
-    this.helloTimer = window.setInterval(sendHello, 1100);
+    if (this.role === 'guest' && !this.guestWelcomeReceived) {
+      this.helloTimer = window.setInterval(sendHello, 1100);
+    }
   }
 
   private attachHostGuestConnection(conn: DataConnection): void {
@@ -1211,6 +1276,8 @@ export class OnlineNetClient {
       if (this.status === 'joining') {
         this.startGuestRelay(this.roomCode, `Switching to Cloud Relay for room ${this.roomCode}...`);
       } else if (this.status === 'connected') {
+        this.clearAllTimers();
+        this.cleanupPeerAndRelay();
         this.setStatus('disconnected', 'Host closed the room or disconnected.');
       }
     });
@@ -1220,6 +1287,8 @@ export class OnlineNetClient {
       if (this.status === 'joining') {
         this.startGuestRelay(this.roomCode, `Switching to Cloud Relay for room ${this.roomCode}...`);
       } else if (this.status === 'connected') {
+        this.clearAllTimers();
+        this.cleanupPeerAndRelay();
         this.setStatus('disconnected', 'Connection interrupted.');
       }
     });
@@ -1350,11 +1419,15 @@ export class OnlineNetClient {
     this.pingMs = null;
     this.transport = null;
     this.hostReconnectAttempts = 0;
+    this.hostRoomOpened = false;
+    this.hostUsedCustomCode = false;
     this.hostPeerOpen = false;
     this.hostRelayOpen = false;
     this.guestRelayConnected = false;
     this.guestUsingRelay = false;
     this.guestWelcomeReceived = false;
+    this.guestHelloAttempts = 0;
+    this.guestTriedAltBroker = false;
     if (notifyIdle) {
       this.setStatus('idle', '');
     }

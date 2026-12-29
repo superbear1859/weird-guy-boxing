@@ -102,6 +102,8 @@ export class MqttWssRelay {
   private brokerIdx = 0;
   private closed = false;
   private ready = false;
+  private hasBeenReadyOnCurrentBroker = false;
+  private consecutiveFailuresOnBroker = 0;
   private packetId = 1;
   private rxBuf: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
   private pingTimer: number | null = null;
@@ -119,6 +121,14 @@ export class MqttWssRelay {
     return this.ready && this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
+  public getBrokerCount(): number {
+    return RELAY_BROKERS.length;
+  }
+
+  public getCurrentBrokerUrl(): string {
+    return RELAY_BROKERS[this.brokerIdx % RELAY_BROKERS.length];
+  }
+
   public getBufferedAmount(): number {
     return this.ws ? this.ws.bufferedAmount : 0;
   }
@@ -133,7 +143,19 @@ export class MqttWssRelay {
     if (this.isReady()) return;
     this.clearReconnectTimer();
     this.reconnectAttempt = 0;
+    this.consecutiveFailuresOnBroker = 0;
     this.openBroker(this.brokerIdx);
+  }
+
+  /** Explicitly advance to the next backup broker (used by guests probing for a host on another broker). */
+  public switchBroker(): boolean {
+    if (this.closed || RELAY_BROKERS.length <= 1) return false;
+    this.brokerIdx = (this.brokerIdx + 1) % RELAY_BROKERS.length;
+    this.hasBeenReadyOnCurrentBroker = false;
+    this.consecutiveFailuresOnBroker = 0;
+    this.reconnectAttempt = 0;
+    this.openBroker(this.brokerIdx);
+    return true;
   }
 
   public publish(topic: string, payloadText: string): boolean {
@@ -149,10 +171,16 @@ export class MqttWssRelay {
   public close(): void {
     this.closed = true;
     this.ready = false;
+    this.hasBeenReadyOnCurrentBroker = false;
+    this.consecutiveFailuresOnBroker = 0;
     this.clearTimers();
     if (this.ws) {
       const sock = this.ws;
       this.ws = null;
+      sock.onopen = null;
+      sock.onmessage = null;
+      sock.onerror = null;
+      sock.onclose = null;
       try {
         if (sock.readyState === WebSocket.OPEN) {
           sock.send(buildDisconnectPacket());
@@ -164,31 +192,34 @@ export class MqttWssRelay {
     }
   }
 
+  private detachAndCloseSocket(): void {
+    if (!this.ws) return;
+    const sock = this.ws;
+    this.ws = null;
+    sock.onopen = null;
+    sock.onmessage = null;
+    sock.onerror = null;
+    sock.onclose = null;
+    try {
+      sock.close();
+    } catch {
+      // Ignore
+    }
+  }
+
   private openBroker(index: number): void {
     if (this.closed) return;
     this.clearTimers();
     this.ready = false;
     this.rxBuf = new Uint8Array(0);
-
-    if (this.ws) {
-      try {
-        this.ws.onopen = null;
-        this.ws.onmessage = null;
-        this.ws.onerror = null;
-        this.ws.onclose = null;
-        this.ws.close();
-      } catch {
-        // Ignore
-      }
-      this.ws = null;
-    }
+    this.detachAndCloseSocket();
 
     const url = RELAY_BROKERS[index % RELAY_BROKERS.length];
     let ws: WebSocket;
     try {
       ws = new WebSocket(url, 'mqtt');
     } catch {
-      this.scheduleNextBroker();
+      this.scheduleReconnect();
       return;
     }
     ws.binaryType = 'arraybuffer';
@@ -196,12 +227,8 @@ export class MqttWssRelay {
 
     this.connectTimer = window.setTimeout(() => {
       if (this.ws === ws && !this.ready && !this.closed) {
-        try {
-          ws.close();
-        } catch {
-          // Ignore
-        }
-        this.scheduleNextBroker();
+        this.detachAndCloseSocket();
+        this.scheduleReconnect();
       }
     }, 5500);
 
@@ -210,7 +237,8 @@ export class MqttWssRelay {
       try {
         ws.send(buildConnectPacket(this.clientId, 45));
       } catch {
-        this.scheduleNextBroker();
+        this.detachAndCloseSocket();
+        this.scheduleReconnect();
       }
     };
 
@@ -244,15 +272,36 @@ export class MqttWssRelay {
       if (wasReady) {
         this.callbacks.onDisconnected();
       }
-      this.scheduleNextBroker();
+      if (this.closed) return;
+      this.scheduleReconnect();
     };
   }
 
-  private scheduleNextBroker(): void {
+  private scheduleReconnect(): void {
     if (this.closed) return;
-    this.brokerIdx = (this.brokerIdx + 1) % RELAY_BROKERS.length;
+    this.consecutiveFailuresOnBroker += 1;
     this.reconnectAttempt += 1;
-    const delay = this.reconnectAttempt <= 2 ? 400 : Math.min(4000, 750 * this.reconnectAttempt);
+
+    // Stay pinned to a previously working broker across transient drops (up to 3 attempts)
+    // so hosts and guests don't split onto separate, non-bridged MQTT brokers.
+    const stayOnSameBroker =
+      this.hasBeenReadyOnCurrentBroker && this.consecutiveFailuresOnBroker <= 3;
+
+    let delay: number;
+    if (stayOnSameBroker) {
+      delay =
+        this.consecutiveFailuresOnBroker === 1
+          ? 400
+          : this.consecutiveFailuresOnBroker === 2
+            ? 1000
+            : 2000;
+    } else {
+      this.brokerIdx = (this.brokerIdx + 1) % RELAY_BROKERS.length;
+      this.hasBeenReadyOnCurrentBroker = false;
+      this.consecutiveFailuresOnBroker = 0;
+      delay = this.reconnectAttempt <= 2 ? 400 : Math.min(4000, 750 * this.reconnectAttempt);
+    }
+
     this.clearReconnectTimer();
     this.reconnectTimer = window.setTimeout(() => {
       if (!this.closed) {
@@ -320,7 +369,8 @@ export class MqttWssRelay {
           this.markReady(brokerUrl);
         }
       } else {
-        this.scheduleNextBroker();
+        this.detachAndCloseSocket();
+        this.scheduleReconnect();
       }
       return;
     }
@@ -350,6 +400,8 @@ export class MqttWssRelay {
 
   private markReady(brokerUrl: string): void {
     this.ready = true;
+    this.hasBeenReadyOnCurrentBroker = true;
+    this.consecutiveFailuresOnBroker = 0;
     this.reconnectAttempt = 0;
     this.clearConnectTimer();
     this.startPingLoop();
