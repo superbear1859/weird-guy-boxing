@@ -33,7 +33,12 @@ export interface PlaystyleConfig {
   neutralBlockDurMs: [number, number];
   moveBias: Record<AttackButton, number>;
   temperature: number;
+  /** Probability of proactively arming a Block-Cancel Feint on Hook/Sweep/Uppercut/Hammer windups */
   feintRate?: number;
+  /** Probability of attempting a late-timed Parry vs a safe early Block when blocking fast moves */
+  parrySkill?: number;
+  /** Baseline rate (per second) of nervous/anticipation dodges in open neutral */
+  neutralDodgeRate?: number;
 }
 
 export interface PracticeStyleMeta {
@@ -185,6 +190,8 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     moveBias: { jab: 1.45, hook: 1.25, cross: 1.15, sweep: 0.9, uppercut: 0.6, hammer: 0.45 },
     temperature: 0.4,
     feintRate: 0,
+    parrySkill: 0.22,
+    neutralDodgeRate: 0.16,
   },
   counter: {
     key: 'counter',
@@ -194,14 +201,16 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     perfectDodgeSkill: 0.82,
     preferBlockRate: 0.15,
     interruptRate: 0.18,
-    perfectPunishRate: 0.96,
+    perfectPunishRate: 0.94,
     traitAwareness: 0.9,
     neutralCooldownMs: [280, 520],
     neutralBlockRate: 0.08,
     neutralBlockDurMs: [180, 260],
     moveBias: { jab: 1.0, hook: 1.1, cross: 1.05, sweep: 1.0, uppercut: 0.9, hammer: 0.85 },
     temperature: 0.38,
-    feintRate: 0.1,
+    feintRate: 0.06,
+    parrySkill: 0.38,
+    neutralDodgeRate: 0.44,
   },
   slugger: {
     key: 'slugger',
@@ -211,14 +220,16 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     perfectDodgeSkill: 0.55,
     preferBlockRate: 0.45,
     interruptRate: 0.12,
-    perfectPunishRate: 0.85,
+    perfectPunishRate: 0.82,
     traitAwareness: 0.75,
     neutralCooldownMs: [110, 240],
     neutralBlockRate: 0.1,
     neutralBlockDurMs: [180, 280],
     moveBias: { jab: 0.55, hook: 1.1, cross: 0.85, sweep: 1.25, uppercut: 1.4, hammer: 1.55 },
     temperature: 0.45,
-    feintRate: 0.65,
+    feintRate: 0.24,
+    parrySkill: 0.26,
+    neutralDodgeRate: 0.12,
   },
   turtle: {
     key: 'turtle',
@@ -235,7 +246,9 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     neutralBlockDurMs: [320, 560],
     moveBias: { jab: 1.05, hook: 1.15, cross: 1.0, sweep: 1.0, uppercut: 1.0, hammer: 0.95 },
     temperature: 0.42,
-    feintRate: 0.2,
+    feintRate: 0.1,
+    parrySkill: 0.62,
+    neutralDodgeRate: 0.1,
   },
   sniper: {
     key: 'sniper',
@@ -252,7 +265,9 @@ export const PLAYSTYLES: Record<StyleKey, PlaystyleConfig> = {
     neutralBlockDurMs: [180, 300],
     moveBias: { jab: 0.9, hook: 1.4, cross: 1.45, sweep: 1.25, uppercut: 0.75, hammer: 0.7 },
     temperature: 0.38,
-    feintRate: 0.45,
+    feintRate: 0.2,
+    parrySkill: 0.42,
+    neutralDodgeRate: 0.18,
   },
 };
 
@@ -423,9 +438,17 @@ export class StyleAIController implements AiController {
   private holdBlockMs = 0;
   private plannedReaction: 'none' | 'dodge' | 'block' | 'cross' | 'ignore' = 'none';
   private plannedDodgeAtRemainingMs = 0;
+  private plannedDodgeFireInMs = 0;
+  private plannedBlockAtRemainingMs = 0;
   private lastTrackedOppAction = '';
   private lastTrackedOppTimer = -1;
   private feintArmed = false;
+  private feintTargetFrac = 0.64;
+  private timeSinceOppFeintMs = 9999;
+  private lastOppFeintTimerMs = 0;
+  private lastPerfectTimerMs = 0;
+  private flurryPlan: 'none' | 'wait' | 'skip' = 'none';
+  private flurryDelayMs = 0;
 
   constructor(cfg: PlaystyleConfig) {
     this.cfg = cfg;
@@ -438,9 +461,21 @@ export class StyleAIController implements AiController {
     this.holdBlockMs = 0;
     this.plannedReaction = 'none';
     this.plannedDodgeAtRemainingMs = 0;
+    this.plannedDodgeFireInMs = 0;
+    this.plannedBlockAtRemainingMs = 0;
     this.lastTrackedOppAction = '';
     this.lastTrackedOppTimer = -1;
     this.feintArmed = false;
+    this.feintTargetFrac = 0.64;
+    this.timeSinceOppFeintMs = 9999;
+    this.lastOppFeintTimerMs = 0;
+    this.lastPerfectTimerMs = 0;
+    this.flurryPlan = 'none';
+    this.flurryDelayMs = 0;
+  }
+
+  private getSkillFactor(): number {
+    return Math.max(0.35, Math.min(1, 1 - (this.cfg.reactionMs - 125) / 220));
   }
 
   public update(dtMs: number, me: FighterState, opp: FighterState, match: MatchState): FighterInput {
@@ -449,27 +484,42 @@ export class StyleAIController implements AiController {
 
     this.neutralCooldownMs = Math.max(0, this.neutralCooldownMs - dtMs);
     this.holdBlockMs = Math.max(0, this.holdBlockMs - dtMs);
+    const skillFactor = this.getSkillFactor();
 
     const myStats = BOT_ROSTER[me.chassisId].stats;
     const myCrossWindup = Math.max(175, Math.round(myStats.jabWindupMs * 1.18));
 
-    // 0. Block-Cancel Feint: if we armed a feint on a medium/heavy windup and the opponent
-    // commits to Dodge inside our feint window, pull the punch back to BAIT them!
+    // Track opponent Feint onset using feintBaitTimerMs (persists past the 115ms taunt recovery!)
+    if (opp.feintBaitTimerMs > this.lastOppFeintTimerMs + 50) {
+      this.timeSinceOppFeintMs = 0;
+    } else if (opp.feintBaitTimerMs > 0) {
+      this.timeSinceOppFeintMs += dtMs;
+    } else {
+      this.timeSinceOppFeintMs = 9999;
+    }
+    this.lastOppFeintTimerMs = opp.feintBaitTimerMs;
+
+    // 0. Proactive Block-Cancel Feint: real humans feint partway/late through a
+    // medium/heavy windup (56%–76%) to fool a defender's dodge timing, risking -6 PSI.
     const inFeintableWindup =
       me.action === 'hook_windup' ||
       me.action === 'sweep_windup' ||
       me.action === 'uppercut_windup' ||
       me.action === 'hammer_windup';
     if (inFeintableWindup && this.feintArmed) {
-      if (
+      const targetMs = Math.max(60, me.actionDurationMs * this.feintTargetFrac);
+      const reachedProactiveCancel =
+        me.actionTimerMs >= targetMs && me.actionTimerMs <= me.actionDurationMs * 0.8;
+      const spottedEarlyDodge =
         opp.action === 'dodge' &&
+        opp.actionTimerMs >= this.cfg.reactionMs * 0.65 &&
         me.actionTimerMs >= 55 &&
-        me.actionTimerMs <= me.actionDurationMs * 0.82 &&
-        me.pressure >= 6
-      ) {
+        me.actionTimerMs <= me.actionDurationMs * 0.8;
+      if ((reachedProactiveCancel || spottedEarlyDodge) && me.pressure >= 14) {
         input.blockHeld = true;
         this.feintArmed = false;
-        this.neutralCooldownMs = 0;
+        // Brief bait watch pause (real humans wait to see if opponent bites instead of punching into their dodge!)
+        this.neutralCooldownMs = 220;
         return input;
       }
     } else if (!inFeintableWindup) {
@@ -477,6 +527,7 @@ export class StyleAIController implements AiController {
     }
 
     const oppInWindup = opp.action.endsWith('_windup');
+    const oppRecentlyFeinted = opp.feintBaitTimerMs > 0 && this.timeSinceOppFeintMs <= this.cfg.reactionMs;
     const isNewOppAttack =
       oppInWindup &&
       (opp.action !== this.lastTrackedOppAction || opp.actionTimerMs < this.lastTrackedOppTimer);
@@ -484,36 +535,62 @@ export class StyleAIController implements AiController {
     if (isNewOppAttack) {
       this.planDefense(me, opp, myCrossWindup);
     }
-    if (!oppInWindup) {
+    if (oppInWindup && this.plannedReaction === 'dodge') {
+      const remainingToHit = Math.max(0, opp.actionDurationMs - opp.actionTimerMs) + 16;
+      this.plannedDodgeFireInMs = Math.max(0, remainingToHit - this.plannedDodgeAtRemainingMs);
+    } else if (oppRecentlyFeinted && this.plannedReaction === 'dodge') {
+      // Human Feint-Commit Lag: defenders can't abort a planned dodge until reactionMs after the Feint!
+      this.plannedDodgeFireInMs = Math.max(0, this.plannedDodgeFireInMs - dtMs);
+    } else if (!oppInWindup) {
       this.plannedReaction = 'none';
     }
     this.lastTrackedOppAction = opp.action;
     this.lastTrackedOppTimer = opp.actionTimerMs;
 
     // 1. Perfect-Dodge / Parry / Baited-Dodge Flurry Punish
-    if (
-      me.perfectDodgeTimerMs > 0 &&
-      (me.action === 'dodge' || me.action === 'idle' || me.action === 'block')
-    ) {
-      if (Math.random() < this.cfg.perfectPunishRate) {
-        const oppRemainingBusy =
-          opp.action.endsWith('_active') || opp.action.endsWith('_recover')
-            ? Math.max(0, opp.actionDurationMs - opp.actionTimerMs)
-            : 0;
-        if (me.pressure >= 100 && !canOppSurviveSuperPop(opp) && oppRemainingBusy >= 260) {
-          input.uppercutPressed = true;
-          this.neutralCooldownMs = 220;
+    // Roll ONCE per fresh Flurry window + realistic human confirmation delay (no 60Hz re-rolls!).
+    if (me.perfectDodgeTimerMs > 0) {
+      if (me.perfectDodgeTimerMs > this.lastPerfectTimerMs + 40) {
+        if (Math.random() < this.cfg.perfectPunishRate) {
+          this.flurryPlan = 'wait';
+          this.flurryDelayMs =
+            this.cfg.reactionMs * 0.55 + Math.random() * (this.cfg.reactionMs * 0.5);
+        } else {
+          this.flurryPlan = 'skip';
+          this.flurryDelayMs = 0;
+        }
+      }
+      this.lastPerfectTimerMs = me.perfectDodgeTimerMs;
+      if (this.flurryPlan === 'wait') {
+        this.flurryDelayMs = Math.max(0, this.flurryDelayMs - dtMs);
+        if (
+          this.flurryDelayMs <= 0 &&
+          (me.action === 'dodge' || me.action === 'idle' || me.action === 'block')
+        ) {
+          this.flurryPlan = 'none';
+          const oppRemainingBusy =
+            opp.action.endsWith('_active') || opp.action.endsWith('_recover')
+              ? Math.max(0, opp.actionDurationMs - opp.actionTimerMs)
+              : 0;
+          if (me.pressure >= 100 && !canOppSurviveSuperPop(opp) && oppRemainingBusy >= 260) {
+            input.uppercutPressed = true;
+            this.neutralCooldownMs = 220;
+            return input;
+          }
+          // Sluggers occasionally slam an undodgeable Hammer after Perfect Dodge
+          if (this.cfg.key === 'slugger' && Math.random() < 0.35) {
+            input.hammerPressed = true;
+          } else {
+            input.jabPressed = true; // 3-hit undodgeable Piston Flurry
+          }
+          this.neutralCooldownMs = 180;
           return input;
         }
-        // Sluggers occasionally slam an undodgeable Hammer after Perfect Dodge
-        if (this.cfg.key === 'slugger' && Math.random() < 0.35) {
-          input.hammerPressed = true;
-        } else {
-          input.jabPressed = true; // 3-hit undodgeable Piston Flurry
-        }
-        this.neutralCooldownMs = 180;
-        return input;
       }
+    } else {
+      this.lastPerfectTimerMs = 0;
+      this.flurryPlan = 'none';
+      this.flurryDelayMs = 0;
     }
 
     const inLateHitstun =
@@ -524,6 +601,19 @@ export class StyleAIController implements AiController {
       !inLateHitstun &&
       !(me.action === 'dodge' && me.whiffDodgeTimerMs > 0)
     ) {
+      return input;
+    }
+
+    // 1b. Biting on an opponent Feint within human reaction lag -> triggers BAITED!
+    if (
+      oppRecentlyFeinted &&
+      this.plannedReaction === 'dodge' &&
+      me.dodgeCooldownMs <= 0 &&
+      this.plannedDodgeFireInMs <= 0
+    ) {
+      input.dodgePressed = true;
+      this.plannedReaction = 'none';
+      this.neutralCooldownMs = 150;
       return input;
     }
 
@@ -549,12 +639,21 @@ export class StyleAIController implements AiController {
           return input;
         }
       } else if (this.plannedReaction === 'block') {
-        input.blockHeld = true;
+        // Safe early block (plannedBlockAtRemainingMs === 999) OR late-timed Parry attempt
+        if (remainingToHit <= this.plannedBlockAtRemainingMs) {
+          input.blockHeld = true;
+        }
         return input;
       }
     }
 
+    // 2b. Post-Feint Bait Patience: if opponent bit on our Feint and is mid-dodge, WAIT for BAITED!
+    if (me.feintBaitTimerMs > 0 && opp.action === 'dodge') {
+      return input;
+    }
+
     // 3. Punish Guard Break or Open Counter Window
+    const oppDodgesSoFar = match.boutStats[opp.side].dodges;
     if (opp.action === 'guard_break' || opp.counterWindowMs > 0) {
       const oppOpenMs =
         opp.action === 'guard_break'
@@ -565,17 +664,16 @@ export class StyleAIController implements AiController {
         this.neutralCooldownMs = 240;
         return input;
       }
-      const punish = this.pickBestAttack(me, opp, true, oppOpenMs);
+      const punish = this.pickBestAttack(me, opp, true, oppOpenMs, oppDodgesSoFar);
       this.pressAttack(input, punish);
       this.neutralCooldownMs = 160;
       return input;
     }
 
-    // 4. Neutral Guard Hold (Turtle holds block longer and doesn't always drop instantly)
+    // 4. Neutral Guard Hold (Turtle holds block longer; Block stops Jabs, Crosses & Sweeps!)
     if (this.holdBlockMs > 0) {
       const incomingBreakOrBypass =
         opp.action === 'hook_windup' ||
-        opp.action === 'sweep_windup' ||
         opp.action === 'uppercut_windup' ||
         opp.action === 'hammer_windup' ||
         opp.action === 'super_windup';
@@ -600,6 +698,24 @@ export class StyleAIController implements AiController {
       }
     }
 
+    // 5b. Occasional human anticipation / nervous dodge in neutral or end of opp recovery (-> WHIFF DODGE!)
+    const oppOpenForAnticipation =
+      opp.action === 'idle' ||
+      opp.action === 'block' ||
+      (opp.action.endsWith('_recover') && opp.actionDurationMs - opp.actionTimerMs <= 160);
+    const neutralDodgePerSec =
+      (this.cfg.neutralDodgeRate ?? 0.14) * (1 + (1 - skillFactor) * 2.2);
+    if (
+      me.action === 'idle' &&
+      oppOpenForAnticipation &&
+      me.dodgeCooldownMs <= 0 &&
+      Math.random() < (neutralDodgePerSec * dtMs) / 1000
+    ) {
+      input.dodgePressed = true;
+      this.neutralCooldownMs = 180;
+      return input;
+    }
+
     // 6. Neutral Offense / Guard Mix
     if (this.neutralCooldownMs <= 0) {
       if (opp.action !== 'block' && Math.random() < this.cfg.neutralBlockRate) {
@@ -609,11 +725,23 @@ export class StyleAIController implements AiController {
         input.blockHeld = true;
         return input;
       }
-      const move = this.pickBestAttack(me, opp, false, 999);
+      const move = this.pickBestAttack(me, opp, false, 999, oppDodgesSoFar);
       this.pressAttack(input, move);
+      // Humans feint more when facing a dodgy opponent and skip feinting against pure blockers
+      const baseFeint = this.cfg.feintRate ?? 0;
+      const adaptiveFeint =
+        opp.action === 'block'
+          ? baseFeint * 0.2
+          : oppDodgesSoFar >= 2
+            ? Math.min(0.45, baseFeint * 1.55)
+            : baseFeint * 0.6;
       this.feintArmed =
         (move === 'hook' || move === 'sweep' || move === 'uppercut' || move === 'hammer') &&
-        Math.random() < (this.cfg.feintRate ?? 0);
+        me.pressure >= 18 &&
+        Math.random() < adaptiveFeint;
+      if (this.feintArmed) {
+        this.feintTargetFrac = 0.64 + Math.random() * 0.14;
+      }
       this.neutralCooldownMs = this.rollCooldown();
       return input;
     }
@@ -621,8 +749,27 @@ export class StyleAIController implements AiController {
     return input;
   }
 
+  private planBlockTiming(): void {
+    const skillFactor = this.getSkillFactor();
+    const effectiveParrySkill =
+      (this.cfg.parrySkill ?? 0.35) * (0.45 + 0.55 * skillFactor);
+    if (Math.random() < effectiveParrySkill) {
+      // Intentional late-timed Parry attempt (with a small realistic chance of being too late!)
+      const lateMissChance = 0.06 + (1 - skillFactor) * 0.16;
+      if (Math.random() < lateMissChance) {
+        this.plannedBlockAtRemainingMs = 8; // Slightly late -> eats the hit
+      } else {
+        this.plannedBlockAtRemainingMs = 45 + Math.random() * 110;
+      }
+    } else {
+      // Safe early Block (raises guard immediately -> normal block on slow moves, fewer accidental Parries)
+      this.plannedBlockAtRemainingMs = 999;
+    }
+  }
+
   private planDefense(me: FighterState, opp: FighterState, myCrossWindup: number): void {
     const myStats = BOT_ROSTER[me.chassisId].stats;
+    const skillFactor = this.getSkillFactor();
     const totalToHit = opp.actionDurationMs + 16;
 
     if (totalToHit <= this.cfg.reactionMs + 16) {
@@ -656,16 +803,16 @@ export class StyleAIController implements AiController {
         return;
       }
       if (isFastBlockable || isSuper) {
-        if (
-          isFreshSweep &&
-          me.dodgeCooldownMs <= 0 &&
-          Math.random() < (1 - this.cfg.preferBlockRate) * 0.45
-        ) {
+        // Dodge-heavy human players often reflexively try to dodge a fresh Sweep and get DODGE CAUGHT!
+        const sweepDodgeMistake =
+          (1 - this.cfg.preferBlockRate) * (0.42 + (1 - skillFactor) * 0.35);
+        if (isFreshSweep && me.dodgeCooldownMs <= 0 && Math.random() < sweepDodgeMistake) {
           this.plannedReaction = 'dodge';
           this.plannedDodgeAtRemainingMs = 55 + Math.random() * 75;
           return;
         }
         this.plannedReaction = 'block';
+        this.planBlockTiming();
         return;
       }
       if (
@@ -696,6 +843,7 @@ export class StyleAIController implements AiController {
           : this.cfg.preferBlockRate;
       if (me.dodgeCooldownMs > 0 || Math.random() < blockProb) {
         this.plannedReaction = 'block';
+        this.planBlockTiming();
         return;
       }
     }
@@ -706,15 +854,22 @@ export class StyleAIController implements AiController {
         const maxWin = Math.max(45, myStats.perfectWindowMs - 15);
         this.plannedDodgeAtRemainingMs = 35 + Math.random() * (maxWin - 35);
       } else {
-        this.plannedDodgeAtRemainingMs =
-          myStats.perfectWindowMs +
-          10 +
-          Math.random() * Math.max(20, myStats.dodgeMs - myStats.perfectWindowMs - 15);
+        // Realistic human timing error: sometimes dodges slightly early -> WHIFF DODGE!
+        const earlyMissChance = 0.09 + (1 - skillFactor) * 0.3;
+        if (Math.random() < earlyMissChance) {
+          this.plannedDodgeAtRemainingMs = myStats.dodgeMs + 30 + Math.random() * 65;
+        } else {
+          this.plannedDodgeAtRemainingMs =
+            myStats.perfectWindowMs +
+            10 +
+            Math.random() * Math.max(20, myStats.dodgeMs - myStats.perfectWindowMs - 15);
+        }
       }
       return;
     }
 
     this.plannedReaction = isFastBlockable || isSuper ? 'block' : 'ignore';
+    if (this.plannedReaction === 'block') this.planBlockTiming();
   }
 
   private pickBestAttack(
@@ -722,6 +877,7 @@ export class StyleAIController implements AiController {
     opp: FighterState,
     isCounterWindow: boolean,
     maxWindupMs: number,
+    oppDodgesSoFar = 0,
   ): AttackButton {
     const stats = BOT_ROSTER[me.chassisId].stats;
     const oppTrait = BOT_ROSTER[opp.chassisId].trait.id;
@@ -790,7 +946,10 @@ export class StyleAIController implements AiController {
         else if (c.btn === 'hook') val *= 1.45;
         else val *= 1.3;
       } else if (c.btn === 'sweep' && opp.action === 'dodge') {
-        val *= 1.6;
+        val *= 1.65;
+      } else if (c.btn === 'sweep' && !isCounterWindow && oppDodgesSoFar >= 2 && me.lastAttackKind !== 'sweep') {
+        // Real players mix in fresh Hydro-Sweeps more often once they notice a dodgy opponent!
+        val *= oppDodgesSoFar >= 4 ? 1.9 : 1.65;
       }
       if (c.btn === 'hook' && opp.pressure >= 40) {
         val += stats.hookPressureDrain * 0.22 * perceivedMult;

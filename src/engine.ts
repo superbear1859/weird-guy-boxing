@@ -503,6 +503,7 @@ export class MatchEngine {
   public state: MatchState;
   private ai: AiController;
   private lastCountdownSec = 11;
+  private feintNeedsBlockRelease: [boolean, boolean] = [false, false];
   public onRoundBreak?: (state: MatchState) => void;
   public onMatchEnd?: (state: MatchState) => void;
 
@@ -523,6 +524,7 @@ export class MatchEngine {
   public startNextRound(): void {
     const s = this.state;
     this.lastCountdownSec = 11;
+    this.feintNeedsBlockRelease = [false, false];
     const isTiedAfter3 =
       s.round >= s.maxRounds && s.fighters[0].headPopsScored === s.fighters[1].headPopsScored;
 
@@ -567,7 +569,10 @@ export class MatchEngine {
       f.rapidSwingDecayMs = 0;
       f.currentAttackOverheat = 0;
       f.blockHeldMs = 0;
+      f.dodgeCooldownMs = 0;
       f.parryCooldownMs = 0;
+      f.telegraphKind = 'none';
+      f.telegraphFlashMs = 0;
       f.extraRecoverMs = 0;
       f.consecutiveHitsTaken = 0;
       f.hitstunDecayMs = 0;
@@ -677,7 +682,11 @@ export class MatchEngine {
     const f = this.state.fighters[side];
 
     f.dodgeCooldownMs = Math.max(0, f.dodgeCooldownMs - dt);
+    const hadPerfectWindow = f.perfectDodgeTimerMs > 0;
     f.perfectDodgeTimerMs = Math.max(0, f.perfectDodgeTimerMs - dt);
+    if (hadPerfectWindow && f.perfectDodgeTimerMs === 0) {
+      f.nextAttackUndodgeable = false;
+    }
     f.whiffDodgeTimerMs = Math.max(0, f.whiffDodgeTimerMs - dt);
     f.feintBaitTimerMs = Math.max(0, f.feintBaitTimerMs - dt);
     f.counterWindowMs = Math.max(0, f.counterWindowMs - dt);
@@ -686,6 +695,10 @@ export class MatchEngine {
     f.resistFlashMs = Math.max(0, f.resistFlashMs - dt);
     f.telegraphFlashMs = Math.max(0, f.telegraphFlashMs - dt);
     f.gagTimerMs = Math.max(0, f.gagTimerMs - dt);
+
+    if (!input.blockHeld) {
+      this.feintNeedsBlockRelease[side] = false;
+    }
 
     if (f.comboDecayMs > 0) {
       f.comboDecayMs = Math.max(0, f.comboDecayMs - dt);
@@ -776,12 +789,14 @@ export class MatchEngine {
     }
 
     // Block-Cancel Feint (Pump-Fake): tap Block (S) mid-windup on Hook/Sweep/Uppercut/Hammer to bait Dodges!
+    // Requires a fresh Block press if the player was still holding Block when launching the attack.
     const canFeintCancel =
       (f.action === 'hook_windup' ||
         f.action === 'sweep_windup' ||
         f.action === 'uppercut_windup' ||
         f.action === 'hammer_windup') &&
       input.blockHeld &&
+      !this.feintNeedsBlockRelease[side] &&
       f.actionTimerMs >= 55 &&
       f.actionTimerMs <= f.actionDurationMs * 0.82 &&
       f.pressure >= 6 &&
@@ -824,11 +839,13 @@ export class MatchEngine {
     }
 
     if (input.hammerPressed) {
+      this.feintNeedsBlockRelease[side] = input.blockHeld;
       this.startHammerSlam(f);
       return;
     }
 
     if (input.uppercutPressed) {
+      this.feintNeedsBlockRelease[side] = input.blockHeld;
       if (f.pressure >= 100) {
         this.startSuperUppercut(f);
       } else {
@@ -838,6 +855,7 @@ export class MatchEngine {
     }
 
     if (input.sweepPressed) {
+      this.feintNeedsBlockRelease[side] = input.blockHeld;
       this.startHydroSweep(f);
       return;
     }
@@ -848,6 +866,7 @@ export class MatchEngine {
     }
 
     if (input.hookPressed) {
+      this.feintNeedsBlockRelease[side] = input.blockHeld;
       this.startBodyHook(f);
       return;
     }
@@ -919,6 +938,7 @@ export class MatchEngine {
     this.state.boutStats[f.side].thrownByKind[kind] += 1;
     const isDodgeCounter = f.perfectDodgeTimerMs > 0 || f.whiffDodgeTimerMs > 0;
     this.exitBlock(f);
+    f.perfectDodgeTimerMs = 0;
     f.whiffDodgeTimerMs = 0;
     f.currentAttackUndodgeable = f.nextAttackUndodgeable;
     f.nextAttackUndodgeable = false;
@@ -1015,6 +1035,26 @@ export class MatchEngine {
   }
 
   private startFeintCancel(f: FighterState): void {
+    const cancelledKind: PunchKind | null =
+      f.action === 'hook_windup'
+        ? 'hook'
+        : f.action === 'sweep_windup'
+          ? 'sweep'
+          : f.action === 'uppercut_windup'
+            ? 'uppercut'
+            : f.action === 'hammer_windup'
+              ? 'hammer'
+              : null;
+    if (cancelledKind) {
+      const thrown = this.state.boutStats[f.side].thrownByKind;
+      thrown[cancelledKind] = Math.max(0, thrown[cancelledKind] - 1);
+    }
+    // Undo the cancelled windup's swing/stale mark so Feint -> Sweep/Hook stays fresh
+    f.rapidSwingCount = Math.max(0, f.rapidSwingCount - 1);
+    f.repeatAttackCount = 0;
+    f.lastAttackKind = null;
+    f.repeatDecayMs = 0;
+
     this.state.boutStats[f.side].feints += 1;
     f.action = 'taunt';
     f.actionTimerMs = 0;
@@ -1513,7 +1553,7 @@ export class MatchEngine {
 
         // Perfect Block (Parry): tapping Block right before impact shuts down mashers!
         const parryWindowMs = defender.isAi
-          ? BOT_ROSTER[defender.chassisId].difficulty >= 3
+          ? this.state.mode === 'practice' || BOT_ROSTER[defender.chassisId].difficulty >= 3
             ? 95
             : 0
           : 180;
@@ -1622,6 +1662,9 @@ export class MatchEngine {
           (traitEval.outcome === 'weak' ? 140 : 0);
         defender.counterWindowMs = kind === 'hammer' ? 600 : 540;
         defender.currentAttackUndodgeable = false;
+        defender.nextAttackUndodgeable = false;
+        defender.perfectDodgeTimerMs = 0;
+        defender.feintBaitTimerMs = 0;
         defender.consecutiveHitsTaken = 0;
         defender.hurtFlashMs = 240;
         if (kind !== 'super') this.addPressure(attacker, 14);
@@ -1682,7 +1725,10 @@ export class MatchEngine {
     const interrupted = kind === 'cross' && defenderInWindup;
 
     const isPerfectDodgeCounter =
-      undodgeableStrike || kind === 'flurry' || attacker.perfectDodgeTimerMs > 0;
+      undodgeableStrike ||
+      attacker.currentAttackUndodgeable ||
+      kind === 'flurry' ||
+      attacker.perfectDodgeTimerMs > 0;
     const isCounter =
       interrupted ||
       isPerfectDodgeCounter ||
@@ -1797,7 +1843,7 @@ export class MatchEngine {
       pressureDrained = Math.min(Math.round(defender.pressure), drainAmt);
       defender.pressure = Math.max(0, defender.pressure - drainAmt);
     } else if (isWeirdMech && kind === 'sweep') {
-      const drainAmt = 10 + (bypassedBlock ? 4 : 0);
+      const drainAmt = 10 + (dodgeCaught || bypassedBlock ? 4 : 0);
       pressureDrained = Math.min(Math.round(defender.pressure), drainAmt);
       defender.pressure = Math.max(0, defender.pressure - drainAmt);
     }
@@ -1882,7 +1928,7 @@ export class MatchEngine {
                 ? '#94A3B8'
                 : '#FEF08A',
       kind === 'jab' ? 8 : kind === 'hammer' ? 20 : 14,
-      interrupted || bypassedBlock || (kind === 'flurry' && flurryHitIndex === 3)
+      interrupted || bypassedBlock || dodgeCaught || (kind === 'flurry' && flurryHitIndex === 3)
         ? 'star'
         : 'spark',
     );
@@ -1948,6 +1994,10 @@ export class MatchEngine {
       defender.action = 'hitstun';
       defender.actionTimerMs = 0;
       defender.actionDurationMs = 380;
+      defender.currentAttackUndodgeable = false;
+      defender.nextAttackUndodgeable = false;
+      defender.perfectDodgeTimerMs = 0;
+      defender.feintBaitTimerMs = 0;
       defender.telegraphKind = 'none';
       s.hitStopMs = 110;
       s.shakeMs = 220;
@@ -1987,6 +2037,9 @@ export class MatchEngine {
       defender.action = 'hitstun';
       defender.actionTimerMs = 0;
       defender.currentAttackUndodgeable = false;
+      defender.nextAttackUndodgeable = false;
+      defender.perfectDodgeTimerMs = 0;
+      defender.feintBaitTimerMs = 0;
       defender.hitstunDecayMs = 1500;
       if (kind !== 'flurry' || flurryHitIndex === 1) {
         defender.consecutiveHitsTaken += 1;
@@ -2003,7 +2056,7 @@ export class MatchEngine {
                 : kind === 'uppercut'
                   ? 350
                   : kind === 'sweep'
-                    ? bypassedBlock
+                    ? dodgeCaught || bypassedBlock
                       ? 310
                       : 240
                     : kind === 'cross'
@@ -2043,7 +2096,10 @@ export class MatchEngine {
     defender.headSpringVel =
       kind === 'hammer'
         ? 0.014
-        : kind === 'uppercut' || interrupted || undodgeableStrike || (kind === 'sweep' && bypassedBlock)
+        : kind === 'uppercut' ||
+            interrupted ||
+            undodgeableStrike ||
+            (kind === 'sweep' && (dodgeCaught || bypassedBlock))
           ? 0.011
           : kind === 'flurry' && flurryHitIndex === 3
             ? 0.011
@@ -2053,7 +2109,7 @@ export class MatchEngine {
       this.spawnBurst(impactX, impactY - 10, '#38BDF8', 14, 'star');
       this.spawnCallout(
         'UNDODGEABLE!',
-        'LOCKED ON FROM PERFECT DODGE!',
+        'LOCKED ON!',
         impactX,
         172,
         '#7DD3FC',
@@ -2425,6 +2481,7 @@ export class MatchEngine {
       return;
     }
 
+    this.feintNeedsBlockRelease = [false, false];
     for (const f of s.fighters) {
       if (f.action === 'head_popped') {
         f.hp = Math.round(f.maxHp * 0.78);
@@ -2453,7 +2510,10 @@ export class MatchEngine {
       f.rapidSwingDecayMs = 0;
       f.currentAttackOverheat = 0;
       f.blockHeldMs = 0;
+      f.dodgeCooldownMs = 0;
       f.parryCooldownMs = 0;
+      f.telegraphKind = 'none';
+      f.telegraphFlashMs = 0;
       f.extraRecoverMs = 0;
       f.consecutiveHitsTaken = 0;
       f.hitstunDecayMs = 0;

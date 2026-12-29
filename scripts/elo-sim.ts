@@ -187,7 +187,7 @@ interface StandardizedPlayerConfig {
   perfectDodgeSkill: number;
   /** Probability of going for a Piston Cross interrupt when window permits */
   interruptRate: number;
-  /** Probability of converting a Perfect Dodge immediately */
+  /** Probability of converting a Perfect Dodge / Parry / Baited Dodge into a Flurry */
   perfectPunishRate: number;
   /** How strongly the player weights opponent trait weaknesses/resistances (0 = blind, 1 = full) */
   traitAwareness: number;
@@ -197,32 +197,44 @@ interface StandardizedPlayerConfig {
   neutralBlockRate: number;
   /** Softmax temperature (lower = greedier optimal pick, higher = more varied mix) */
   temperature: number;
+  /** Probability of proactively arming a Block-Cancel Feint on Hook/Sweep/Uppercut/Hammer */
+  feintRate: number;
+  /** Probability of attempting a late-timed Parry vs safe early Block */
+  parrySkill: number;
+  /** Baseline rate (per second) of nervous/anticipation dodges in open neutral */
+  neutralDodgeRate: number;
 }
 
 const STANDARD_PROFILES: Record<'competitive' | 'intermediate', StandardizedPlayerConfig> = {
   competitive: {
     name: 'Competitive (Trait-Aware)',
-    reactionMs: 115,
+    reactionMs: 120,
     defenseRate: 0.72,
-    perfectDodgeSkill: 0.78,
-    interruptRate: 0.30,
-    perfectPunishRate: 0.92,
+    perfectDodgeSkill: 0.76,
+    interruptRate: 0.3,
+    perfectPunishRate: 0.9,
     traitAwareness: 1.0,
     neutralCooldownMs: [140, 310],
     neutralBlockRate: 0.14,
     temperature: 0.35,
+    feintRate: 0.2,
+    parrySkill: 0.48,
+    neutralDodgeRate: 0.12,
   },
   intermediate: {
     name: 'Intermediate (Generalist)',
-    reactionMs: 160,
-    defenseRate: 0.44,
-    perfectDodgeSkill: 0.48,
+    reactionMs: 185,
+    defenseRate: 0.48,
+    perfectDodgeSkill: 0.46,
     interruptRate: 0.14,
-    perfectPunishRate: 0.65,
-    traitAwareness: 0.35,
+    perfectPunishRate: 0.72,
+    traitAwareness: 0.4,
     neutralCooldownMs: [210, 440],
     neutralBlockRate: 0.18,
-    temperature: 0.75,
+    temperature: 0.72,
+    feintRate: 0.12,
+    parrySkill: 0.28,
+    neutralDodgeRate: 0.28,
   },
 };
 
@@ -232,8 +244,17 @@ class StandardizedAIPlayer implements BotController {
   private holdBlockMs = 0;
   private plannedReaction: 'none' | 'dodge' | 'block' | 'cross' | 'ignore' = 'none';
   private plannedDodgeAtRemainingMs = 0;
+  private plannedDodgeFireInMs = 0;
+  private plannedBlockAtRemainingMs = 999;
   private lastTrackedOppAction = '';
   private lastTrackedOppTimer = -1;
+  private feintArmed = false;
+  private feintTargetFrac = 0.64;
+  private timeSinceOppFeintMs = 9999;
+  private lastOppFeintTimerMs = 0;
+  private lastPerfectTimerMs = 0;
+  private flurryPlan: 'none' | 'wait' | 'skip' = 'none';
+  private flurryDelayMs = 0;
 
   constructor(cfg: StandardizedPlayerConfig) {
     this.cfg = cfg;
@@ -245,8 +266,21 @@ class StandardizedAIPlayer implements BotController {
     this.holdBlockMs = 0;
     this.plannedReaction = 'none';
     this.plannedDodgeAtRemainingMs = 0;
+    this.plannedDodgeFireInMs = 0;
+    this.plannedBlockAtRemainingMs = 999;
     this.lastTrackedOppAction = '';
     this.lastTrackedOppTimer = -1;
+    this.feintArmed = false;
+    this.feintTargetFrac = 0.64;
+    this.timeSinceOppFeintMs = 9999;
+    this.lastOppFeintTimerMs = 0;
+    this.lastPerfectTimerMs = 0;
+    this.flurryPlan = 'none';
+    this.flurryDelayMs = 0;
+  }
+
+  private getSkillFactor(): number {
+    return Math.max(0.35, Math.min(1, 1 - (this.cfg.reactionMs - 120) / 200));
   }
 
   public update(
@@ -260,13 +294,50 @@ class StandardizedAIPlayer implements BotController {
 
     this.neutralCooldownMs = Math.max(0, this.neutralCooldownMs - dtMs);
     this.holdBlockMs = Math.max(0, this.holdBlockMs - dtMs);
+    const skillFactor = this.getSkillFactor();
 
     const myStats = BOT_ROSTER[me.chassisId].stats;
     const oppTrait = BOT_ROSTER[opp.chassisId].trait.id;
     const myCrossWindup = Math.max(175, Math.round(myStats.jabWindupMs * 1.18));
 
+    // Track opponent Feint onset via feintBaitTimerMs (persists past the 115ms taunt recovery!)
+    if (opp.feintBaitTimerMs > this.lastOppFeintTimerMs + 50) {
+      this.timeSinceOppFeintMs = 0;
+    } else if (opp.feintBaitTimerMs > 0) {
+      this.timeSinceOppFeintMs += dtMs;
+    } else {
+      this.timeSinceOppFeintMs = 9999;
+    }
+    this.lastOppFeintTimerMs = opp.feintBaitTimerMs;
+
+    // 0. Proactive Block-Cancel Feint on medium/heavy windups (56%–76%)
+    const inFeintableWindup =
+      me.action === 'hook_windup' ||
+      me.action === 'sweep_windup' ||
+      me.action === 'uppercut_windup' ||
+      me.action === 'hammer_windup';
+    if (inFeintableWindup && this.feintArmed) {
+      const targetMs = Math.max(60, me.actionDurationMs * this.feintTargetFrac);
+      const reachedProactiveCancel =
+        me.actionTimerMs >= targetMs && me.actionTimerMs <= me.actionDurationMs * 0.8;
+      const spottedEarlyDodge =
+        opp.action === 'dodge' &&
+        opp.actionTimerMs >= this.cfg.reactionMs * 0.65 &&
+        me.actionTimerMs >= 55 &&
+        me.actionTimerMs <= me.actionDurationMs * 0.8;
+      if ((reachedProactiveCancel || spottedEarlyDodge) && me.pressure >= 14) {
+        input.blockHeld = true;
+        this.feintArmed = false;
+        this.neutralCooldownMs = 220;
+        return input;
+      }
+    } else if (!inFeintableWindup) {
+      this.feintArmed = false;
+    }
+
     // Track new opponent attack windup so we commit to one human-like decision per attack
     const oppInWindup = opp.action.endsWith('_windup');
+    const oppRecentlyFeinted = opp.feintBaitTimerMs > 0 && this.timeSinceOppFeintMs <= this.cfg.reactionMs;
     const isNewOppAttack =
       oppInWindup &&
       (opp.action !== this.lastTrackedOppAction || opp.actionTimerMs < this.lastTrackedOppTimer);
@@ -274,62 +345,100 @@ class StandardizedAIPlayer implements BotController {
     if (isNewOppAttack) {
       this.planDefense(me, opp, myCrossWindup);
     }
-    if (!oppInWindup) {
+    if (oppInWindup && this.plannedReaction === 'dodge') {
+      const remainingToHit = Math.max(0, opp.actionDurationMs - opp.actionTimerMs) + 16;
+      this.plannedDodgeFireInMs = Math.max(0, remainingToHit - this.plannedDodgeAtRemainingMs);
+    } else if (oppRecentlyFeinted && this.plannedReaction === 'dodge') {
+      // Human Feint-Commit Lag: defenders can't abort a planned dodge until reactionMs after the Feint!
+      this.plannedDodgeFireInMs = Math.max(0, this.plannedDodgeFireInMs - dtMs);
+    } else if (!oppInWindup) {
       this.plannedReaction = 'none';
     }
     this.lastTrackedOppAction = opp.action;
     this.lastTrackedOppTimer = opp.actionTimerMs;
 
-    // 1. Immediate Perfect-Dodge Cancel Punish
-    if (me.perfectDodgeTimerMs > 0 && (me.action === 'dodge' || me.action === 'idle')) {
-      if (Math.random() < this.cfg.perfectPunishRate) {
-        const oppRemainingBusy =
-          opp.action.endsWith('_active') || opp.action.endsWith('_recover')
-            ? Math.max(0, opp.actionDurationMs - opp.actionTimerMs)
-            : 0;
-        // If we have Super and opp won't survive instant pop and can't block it in time
+    // 1. Perfect-Dodge / Parry / Baited-Dodge Flurry Punish (single roll + human confirmation delay)
+    if (me.perfectDodgeTimerMs > 0) {
+      if (me.perfectDodgeTimerMs > this.lastPerfectTimerMs + 40) {
+        if (Math.random() < this.cfg.perfectPunishRate) {
+          this.flurryPlan = 'wait';
+          this.flurryDelayMs =
+            this.cfg.reactionMs * 0.55 + Math.random() * (this.cfg.reactionMs * 0.5);
+        } else {
+          this.flurryPlan = 'skip';
+          this.flurryDelayMs = 0;
+        }
+      }
+      this.lastPerfectTimerMs = me.perfectDodgeTimerMs;
+      if (this.flurryPlan === 'wait') {
+        this.flurryDelayMs = Math.max(0, this.flurryDelayMs - dtMs);
         if (
-          me.pressure >= 100 &&
-          !canOppSurviveSuperPop(opp) &&
-          oppRemainingBusy >= 260
+          this.flurryDelayMs <= 0 &&
+          (me.action === 'dodge' || me.action === 'idle' || me.action === 'block')
         ) {
-          input.uppercutPressed = true;
-          this.neutralCooldownMs = 240;
+          this.flurryPlan = 'none';
+          const oppRemainingBusy =
+            opp.action.endsWith('_active') || opp.action.endsWith('_recover')
+              ? Math.max(0, opp.actionDurationMs - opp.actionTimerMs)
+              : 0;
+          if (me.pressure >= 100 && !canOppSurviveSuperPop(opp) && oppRemainingBusy >= 260) {
+            input.uppercutPressed = true;
+            this.neutralCooldownMs = 240;
+            return input;
+          }
+          const flurryMult = estimateTraitMultiplier(
+            oppTrait,
+            'flurry',
+            true,
+            false,
+            opp.hp / opp.maxHp,
+            me.comboCount,
+          );
+          const flurryExpected = myStats.jabDamage * 2.69 * 1.45 * flurryMult;
+          const hookMult = estimateTraitMultiplier(
+            oppTrait,
+            'hook',
+            true,
+            false,
+            opp.hp / opp.maxHp,
+            me.comboCount,
+          );
+          const hookExpected = myStats.hookDamage * 1.45 * hookMult;
+
+          if (hookExpected > flurryExpected * 1.05 && opp.pressure >= 45) {
+            input.hookPressed = true;
+          } else {
+            input.jabPressed = true;
+          }
+          this.neutralCooldownMs = 200;
           return input;
         }
-        // Otherwise check if 3-hit undodgeable Piston Flurry beats single counter attack
-        const flurryMult = estimateTraitMultiplier(
-          oppTrait,
-          'flurry',
-          true,
-          false,
-          opp.hp / opp.maxHp,
-          me.comboCount,
-        );
-        const flurryExpected = myStats.jabDamage * 2.69 * 1.45 * flurryMult;
-
-        const hookMult = estimateTraitMultiplier(
-          oppTrait,
-          'hook',
-          true,
-          false,
-          opp.hp / opp.maxHp,
-          me.comboCount,
-        );
-        const hookExpected = myStats.hookDamage * 1.45 * hookMult;
-
-        if (hookExpected > flurryExpected * 1.05 && opp.pressure >= 45) {
-          input.hookPressed = true;
-        } else {
-          input.jabPressed = true; // triggers 3-hit undodgeable Piston Flurry
-        }
-        this.neutralCooldownMs = 200;
-        return input;
       }
+    } else {
+      this.lastPerfectTimerMs = 0;
+      this.flurryPlan = 'none';
+      this.flurryDelayMs = 0;
     }
 
-    // Cannot act while committed to an animation
-    if (me.action !== 'idle' && me.action !== 'block') {
+    // Cannot act while committed to an animation (except counter-canceling out of a normal dodge)
+    if (
+      me.action !== 'idle' &&
+      me.action !== 'block' &&
+      !(me.action === 'dodge' && me.whiffDodgeTimerMs > 0)
+    ) {
+      return input;
+    }
+
+    // 1b. Biting on an opponent Feint within human reaction lag -> triggers BAITED!
+    if (
+      oppRecentlyFeinted &&
+      this.plannedReaction === 'dodge' &&
+      me.dodgeCooldownMs <= 0 &&
+      this.plannedDodgeFireInMs <= 0
+    ) {
+      input.dodgePressed = true;
+      this.plannedReaction = 'none';
+      this.neutralCooldownMs = 150;
       return input;
     }
 
@@ -351,17 +460,24 @@ class StandardizedAIPlayer implements BotController {
           this.neutralCooldownMs = 150;
           return input;
         }
-        // Wait briefly to time the dodge instead of pressing an attack into it
         if (remainingToHit <= myStats.dodgeMs + 140) {
           return input;
         }
       } else if (this.plannedReaction === 'block') {
-        input.blockHeld = true;
+        if (remainingToHit <= this.plannedBlockAtRemainingMs) {
+          input.blockHeld = true;
+        }
         return input;
       }
     }
 
-    // 3. Punish Guard Break or Open Counter Window (e.g. after whiff or cross interrupt)
+    // 2b. Post-Feint Bait Patience: if opponent bit on our Feint and is mid-dodge, WAIT for BAITED!
+    if (me.feintBaitTimerMs > 0 && opp.action === 'dodge') {
+      return input;
+    }
+
+    // 3. Punish Guard Break or Open Counter Window
+    const oppDodgesSoFar = match.boutStats[opp.side].dodges;
     if (opp.action === 'guard_break' || opp.counterWindowMs > 0) {
       const oppOpenMs =
         opp.action === 'guard_break'
@@ -372,18 +488,16 @@ class StandardizedAIPlayer implements BotController {
         this.neutralCooldownMs = 260;
         return input;
       }
-      const punish = this.pickBestAttack(me, opp, true, oppOpenMs);
+      const punish = this.pickBestAttack(me, opp, true, oppOpenMs, oppDodgesSoFar);
       this.pressAttack(input, punish);
       this.neutralCooldownMs = 180;
       return input;
     }
 
-    // 4. Neutral Guard Hold
+    // 4. Neutral Guard Hold (Block stops Jabs, Crosses & Hydro-Sweeps!)
     if (this.holdBlockMs > 0) {
-      // Drop block immediately if opponent winds up a guard-bypassing hook/sweep or guard-breaking heavy
       if (
         opp.action === 'hook_windup' ||
-        opp.action === 'sweep_windup' ||
         opp.action === 'uppercut_windup' ||
         opp.action === 'hammer_windup' ||
         opp.action === 'super_windup'
@@ -405,6 +519,23 @@ class StandardizedAIPlayer implements BotController {
       }
     }
 
+    // 5b. Occasional human anticipation / nervous dodge in neutral or end of opp recovery (-> WHIFF DODGE!)
+    const oppOpenForAnticipation =
+      opp.action === 'idle' ||
+      opp.action === 'block' ||
+      (opp.action.endsWith('_recover') && opp.actionDurationMs - opp.actionTimerMs <= 160);
+    const neutralDodgePerSec = this.cfg.neutralDodgeRate * (1 + (1 - skillFactor) * 1.8);
+    if (
+      me.action === 'idle' &&
+      oppOpenForAnticipation &&
+      me.dodgeCooldownMs <= 0 &&
+      Math.random() < (neutralDodgePerSec * dtMs) / 1000
+    ) {
+      input.dodgePressed = true;
+      this.neutralCooldownMs = 180;
+      return input;
+    }
+
     // 6. Neutral Offense / Guard Mix
     if (this.neutralCooldownMs <= 0) {
       if (opp.action !== 'block' && Math.random() < this.cfg.neutralBlockRate) {
@@ -414,13 +545,38 @@ class StandardizedAIPlayer implements BotController {
         return input;
       }
 
-      const move = this.pickBestAttack(me, opp, false, 999);
+      const move = this.pickBestAttack(me, opp, false, 999, oppDodgesSoFar);
       this.pressAttack(input, move);
+      // Humans feint more when facing a dodgy opponent and skip feinting against pure blockers
+      const adaptiveFeint =
+        opp.action === 'block'
+          ? this.cfg.feintRate * 0.2
+          : oppDodgesSoFar >= 2
+            ? Math.min(0.45, this.cfg.feintRate * 1.55)
+            : this.cfg.feintRate * 0.6;
+      this.feintArmed =
+        (move === 'hook' || move === 'sweep' || move === 'uppercut' || move === 'hammer') &&
+        me.pressure >= 18 &&
+        Math.random() < adaptiveFeint;
+      if (this.feintArmed) {
+        this.feintTargetFrac = 0.64 + Math.random() * 0.14;
+      }
       this.neutralCooldownMs = this.rollNeutralCooldown();
       return input;
     }
 
     return input;
+  }
+
+  private planBlockTiming(): void {
+    const skillFactor = this.getSkillFactor();
+    if (Math.random() < this.cfg.parrySkill) {
+      const lateMissChance = 0.06 + (1 - skillFactor) * 0.16;
+      this.plannedBlockAtRemainingMs =
+        Math.random() < lateMissChance ? 8 : 45 + Math.random() * 110;
+    } else {
+      this.plannedBlockAtRemainingMs = 999;
+    }
   }
 
   private planDefense(me: FighterState, opp: FighterState, myCrossWindup: number): void {
@@ -441,18 +597,38 @@ class StandardizedAIPlayer implements BotController {
     const isFastBlockable =
       opp.action === 'jab_windup' ||
       opp.action === 'cross_windup' ||
-      opp.action === 'flurry_windup';
+      opp.action === 'flurry_windup' ||
+      opp.action === 'sweep_windup';
     const isSuper = opp.action === 'super_windup';
+    const isFreshSweep =
+      opp.action === 'sweep_windup' &&
+      opp.currentAttackOverheat === 0 &&
+      opp.currentAttackStale === 0;
 
-    // Undodgeable attack: cannot dodge!
-    if (opp.currentAttackUndodgeable) {
-      if (isFastBlockable) {
-        this.plannedReaction = 'block';
+    // Undodgeable attack or fresh Dodge-Catching Hydro-Sweep: Block or Cross-interrupt!
+    if (opp.currentAttackUndodgeable || isFreshSweep) {
+      if (
+        isFreshSweep &&
+        totalToHit - this.cfg.reactionMs > myCrossWindup + 20 &&
+        Math.random() < this.cfg.interruptRate
+      ) {
+        this.plannedReaction = 'cross';
         return;
       }
-      // Blocking an undodgeable Super prevents instant Head-Pop!
-      if (isSuper) {
+      if (isFastBlockable || isSuper) {
+        const sweepDodgeMistake = 0.2 + (1 - this.getSkillFactor()) * 0.28;
+        if (
+          isFreshSweep &&
+          me.dodgeCooldownMs <= 0 &&
+          Math.random() < sweepDodgeMistake
+        ) {
+          // Occasional human mistake: reflexively trying to dodge a fresh Hydro-Sweep!
+          this.plannedReaction = 'dodge';
+          this.plannedDodgeAtRemainingMs = 55 + Math.random() * 75;
+          return;
+        }
         this.plannedReaction = 'block';
+        this.planBlockTiming();
         return;
       }
       if (
@@ -477,13 +653,14 @@ class StandardizedAIPlayer implements BotController {
       return;
     }
 
-    // Against fast jabs/crosses, mix block and dodge (especially if guardMitigation is strong)
+    // Against fast jabs/crosses/sweeps, mix block and dodge (especially if guardMitigation is strong)
     if (isFastBlockable) {
       const preferBlock =
         me.dodgeCooldownMs > 0 ||
         Math.random() < (myStats.guardMitigation === 0 ? 0.72 : 0.55);
       if (preferBlock) {
         this.plannedReaction = 'block';
+        this.planBlockTiming();
         return;
       }
     }
@@ -492,26 +669,25 @@ class StandardizedAIPlayer implements BotController {
     if (me.dodgeCooldownMs <= 0) {
       this.plannedReaction = 'dodge';
       if (Math.random() < this.cfg.perfectDodgeSkill) {
-        // Aim inside perfectWindowMs (leaving 20ms margin before impact)
         const maxWin = Math.max(45, myStats.perfectWindowMs - 15);
         this.plannedDodgeAtRemainingMs = 35 + Math.random() * (maxWin - 35);
       } else {
-        // Slightly early (normal whiff dodge) or occasionally slightly late
-        const jitter = Math.random();
-        if (jitter < 0.75) {
+        const earlyMissChance = 0.1 + (1 - this.getSkillFactor()) * 0.28;
+        if (Math.random() < earlyMissChance) {
+          // Too early -> dodge expires before hit (realistic human miss!)
+          this.plannedDodgeAtRemainingMs = myStats.dodgeMs + 35 + Math.random() * 55;
+        } else {
           this.plannedDodgeAtRemainingMs =
             myStats.perfectWindowMs +
             10 +
             Math.random() * Math.max(20, myStats.dodgeMs - myStats.perfectWindowMs - 20);
-        } else {
-          // Too early -> dodge expires before hit (realistic human miss!)
-          this.plannedDodgeAtRemainingMs = myStats.dodgeMs + 35 + Math.random() * 55;
         }
       }
       return;
     }
 
     this.plannedReaction = isFastBlockable || isSuper ? 'block' : 'ignore';
+    if (this.plannedReaction === 'block') this.planBlockTiming();
   }
 
   private pickBestAttack(
@@ -519,6 +695,7 @@ class StandardizedAIPlayer implements BotController {
     opp: FighterState,
     isCounterWindow: boolean,
     maxWindupMs: number,
+    oppDodgesSoFar = 0,
   ): AttackButton {
     const stats = BOT_ROSTER[me.chassisId].stats;
     const oppTrait = BOT_ROSTER[opp.chassisId].trait.id;
@@ -548,7 +725,7 @@ class StandardizedAIPlayer implements BotController {
         btn: 'sweep',
         windup: Math.max(255, Math.round(stats.hookWindupMs * 1.15)),
         totalCycle: Math.max(255, Math.round(stats.hookWindupMs * 1.15)) + 130 + 255,
-        baseDmg: stats.jabDamage * 1.45 * (oppBlocking ? 1.2 : 1),
+        baseDmg: stats.jabDamage * 1.45,
       },
       {
         btn: 'uppercut',
@@ -583,15 +760,25 @@ class StandardizedAIPlayer implements BotController {
 
       let value = c.baseDmg * perceivedMult;
 
-      // Factor in block interaction if opponent is currently blocking
+      // Factor in current Block / Dodge interaction
       if (oppBlocking) {
-        if (c.btn === 'jab' || c.btn === 'cross') {
-          value *= 0.15; // blocked for chip
-        } else if (c.btn === 'hook' || c.btn === 'sweep') {
-          value *= 1.35; // clean bypass!
+        if (c.btn === 'jab' || c.btn === 'cross' || c.btn === 'sweep') {
+          value *= 0.15; // blocked for chip (or Parried!)
+        } else if (c.btn === 'hook') {
+          value *= 1.4; // clean low bypass!
         } else if (c.btn === 'uppercut' || c.btn === 'hammer') {
           value *= 1.25; // guard break + free follow-up!
         }
+      } else if (c.btn === 'sweep' && opp.action === 'dodge') {
+        value *= 1.6; // fresh Hydro-Sweep catches Dodges!
+      } else if (
+        c.btn === 'sweep' &&
+        !isCounterWindow &&
+        oppDodgesSoFar >= 2 &&
+        me.lastAttackKind !== 'sweep'
+      ) {
+        // Real players mix in fresh Hydro-Sweeps more often against dodgy opponents
+        value *= oppDodgesSoFar >= 4 ? 1.9 : 1.65;
       }
 
       // Hook PSI drain utility when opponent has meaningful meter

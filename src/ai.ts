@@ -267,21 +267,14 @@ export class PunchOutAI {
 
     if (opp.action === 'block' && id !== 'toast-o-tron' && Math.random() < 0.68) {
       const roll = Math.random();
-      if (roll < 0.35 || opp.pressure >= 65) {
+      if (roll < 0.5 || opp.pressure >= 65) {
         return [
           { kind: 'wait', durationMs: s(200) },
           { kind: 'hook', durationMs: 120 },
           { kind: 'wait', durationMs: s(460) },
         ];
       }
-      if (roll < 0.62) {
-        return [
-          { kind: 'wait', durationMs: s(190) },
-          { kind: 'sweep', durationMs: 120 },
-          { kind: 'wait', durationMs: s(470) },
-        ];
-      }
-      if (roll < 0.82) {
+      if (roll < 0.76) {
         return [
           { kind: 'wait', durationMs: s(230) },
           { kind: 'uppercut', durationMs: 120 },

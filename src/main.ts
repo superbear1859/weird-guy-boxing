@@ -1243,6 +1243,8 @@ class WeirdGuyBoxingApp {
       actionTimerMs: Math.round(f.actionTimerMs),
       dodgeCooldownMs: Math.round(f.dodgeCooldownMs),
       perfectDodgeTimerMs: Math.round(f.perfectDodgeTimerMs),
+      whiffDodgeTimerMs: Math.round(f.whiffDodgeTimerMs),
+      feintBaitTimerMs: Math.round(f.feintBaitTimerMs),
       counterWindowMs: Math.round(f.counterWindowMs),
       comboDecayMs: Math.round(f.comboDecayMs),
       hurtFlashMs: Math.round(f.hurtFlashMs),
