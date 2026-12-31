@@ -113,6 +113,8 @@ export class PunchOutAI {
             me.chassisId === 'pressure-king' ||
             me.chassisId === 'microwave-mike' ||
             me.chassisId === 'fridge-freezer' ||
+            me.chassisId === 'washing-whirl' ||
+            me.chassisId === 'anvil-tron' ||
             me.chassisId === 'weird-guy-mech' ||
             me.chassisId === 'mega-hydron') &&
           Math.random() < 0.34
@@ -226,6 +228,11 @@ export class PunchOutAI {
       'gumball-bot': 0.38,
       'microwave-mike': 0.34,
       'fridge-freezer': 0.32,
+      'vacuum-vortex': 0.42,
+      'popcorn-popper': 0.5,
+      'arcade-cabinet': 0.5,
+      'washing-whirl': 0.28,
+      'anvil-tron': 0.34,
       'weird-guy-mech': 0.58,
       'robo-boxer': 0.48,
       'kangaroo-bot': 0.56,
@@ -252,6 +259,11 @@ export class PunchOutAI {
       'gumball-bot': 0.56,
       'microwave-mike': 0.58,
       'fridge-freezer': 0.64,
+      'vacuum-vortex': 0.36,
+      'popcorn-popper': 0.28,
+      'arcade-cabinet': 0.48,
+      'washing-whirl': 0.62,
+      'anvil-tron': 0.6,
       'weird-guy-mech': 0.62,
       'robo-boxer': 0.52,
       'kangaroo-bot': 0.38,
@@ -1000,6 +1012,231 @@ export class PunchOutAI {
           { kind: 'sweep', durationMs: 115 },
           { kind: 'wait', durationMs: s(200) },
           { kind: 'hook', durationMs: 115 },
+          { kind: 'wait', durationMs: s(500) },
+        ];
+      }
+
+      case 'vacuum-vortex': {
+        // Blitzer suction cyclone: relentless Jab-Jab-Cross pressure + sweeping suction pull-ins!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'wait', durationMs: s(210) },
+            { kind: 'jab', durationMs: 100 },
+            { kind: 'wait', durationMs: s(125) },
+            { kind: 'jab', durationMs: 100 },
+            { kind: 'wait', durationMs: s(150) },
+            { kind: 'cross', durationMs: 105 },
+            { kind: 'wait', durationMs: s(430) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'taunt', durationMs: 210 },
+            { kind: 'wait', durationMs: s(130) },
+            { kind: 'sweep', durationMs: 110 },
+            { kind: 'wait', durationMs: s(175) },
+            { kind: 'jab', durationMs: 100 },
+            { kind: 'wait', durationMs: s(450) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'dodge', durationMs: 230 },
+            { kind: 'wait', durationMs: s(120) },
+            { kind: 'cross', durationMs: 105 },
+            { kind: 'wait', durationMs: s(160) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(440) },
+          ];
+        }
+        return [
+          { kind: 'wait', durationMs: s(230) },
+          { kind: 'jab', durationMs: 100 },
+          { kind: 'wait', durationMs: s(140) },
+          { kind: 'sweep', durationMs: 110 },
+          { kind: 'wait', durationMs: s(170) },
+          { kind: 'uppercut', durationMs: 110 },
+          { kind: 'wait', durationMs: s(480) },
+        ];
+      }
+
+      case 'popcorn-popper': {
+        // Bouncy carnival acrobat: dodge-hop feints, double-pop jabs into explosive uppercuts!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'dodge', durationMs: 235 },
+            { kind: 'wait', durationMs: s(115) },
+            { kind: 'jab', durationMs: 100 },
+            { kind: 'wait', durationMs: s(150) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(440) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'taunt', durationMs: 205 },
+            { kind: 'wait', durationMs: s(110) },
+            { kind: 'cross', durationMs: 105 },
+            { kind: 'wait', durationMs: s(150) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(460) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'wait', durationMs: s(220) },
+            { kind: 'jab', durationMs: 100 },
+            { kind: 'wait', durationMs: s(130) },
+            { kind: 'dodge', durationMs: 220 },
+            { kind: 'wait', durationMs: s(120) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(450) },
+          ];
+        }
+        return [
+          { kind: 'wait', durationMs: s(240) },
+          { kind: 'uppercut', durationMs: 110 },
+          { kind: 'wait', durationMs: s(180) },
+          { kind: 'jab', durationMs: 100 },
+          { kind: 'wait', durationMs: s(145) },
+          { kind: 'cross', durationMs: 105 },
+          { kind: 'wait', durationMs: s(470) },
+        ];
+      }
+
+      case 'arcade-cabinet': {
+        // Pixel-perfect sniper: frame-trap jab-cross-uppercuts, crisp dodge punishes & 1UP taunt baits!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'wait', durationMs: s(225) },
+            { kind: 'jab', durationMs: 100 },
+            { kind: 'wait', durationMs: s(150) },
+            { kind: 'cross', durationMs: 105 },
+            { kind: 'wait', durationMs: s(170) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(470) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'dodge', durationMs: 230 },
+            { kind: 'wait', durationMs: s(110) },
+            { kind: 'cross', durationMs: 105 },
+            { kind: 'wait', durationMs: s(165) },
+            { kind: 'sweep', durationMs: 110 },
+            { kind: 'wait', durationMs: s(480) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'block', durationMs: s(340) },
+            { kind: 'wait', durationMs: s(115) },
+            { kind: 'hook', durationMs: 110 },
+            { kind: 'wait', durationMs: s(175) },
+            { kind: 'uppercut', durationMs: 110 },
+            { kind: 'wait', durationMs: s(490) },
+          ];
+        }
+        return [
+          { kind: 'taunt', durationMs: 215 },
+          { kind: 'wait', durationMs: s(120) },
+          { kind: 'hammer', durationMs: 115 },
+          { kind: 'wait', durationMs: s(185) },
+          { kind: 'cross', durationMs: 105 },
+          { kind: 'wait', durationMs: s(490) },
+        ];
+      }
+
+      case 'washing-whirl': {
+        // Spin-cycle wall: heavy soaking blocks, swirling Sweep-Hook tumbles & heavy Hammer rinses!
+        const pick = p % 4;
+        if (pick === 0) {
+          return [
+            { kind: 'block', durationMs: s(440) },
+            { kind: 'sweep', durationMs: 115 },
+            { kind: 'wait', durationMs: s(195) },
+            { kind: 'hook', durationMs: 115 },
+            { kind: 'wait', durationMs: s(520) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'wait', durationMs: s(280) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(220) },
+            { kind: 'sweep', durationMs: 115 },
+            { kind: 'wait', durationMs: s(530) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'taunt', durationMs: 230 },
+            { kind: 'wait', durationMs: s(150) },
+            { kind: 'hook', durationMs: 115 },
+            { kind: 'wait', durationMs: s(190) },
+            { kind: 'uppercut', durationMs: 115 },
+            { kind: 'wait', durationMs: s(520) },
+          ];
+        }
+        return [
+          { kind: 'block', durationMs: s(380) },
+          { kind: 'cross', durationMs: 110 },
+          { kind: 'wait', durationMs: s(195) },
+          { kind: 'hammer', durationMs: 115 },
+          { kind: 'wait', durationMs: s(530) },
+        ];
+      }
+
+      case 'anvil-tron': {
+        // World-tier Forged-Iron Crusher: relentless Hammer Slams, iron-guard counters & molten Sweep-Uppercuts!
+        const pick = p % 5;
+        if (pick === 0) {
+          return [
+            { kind: 'block', durationMs: s(380) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(200) },
+            { kind: 'cross', durationMs: 110 },
+            { kind: 'wait', durationMs: s(490) },
+          ];
+        }
+        if (pick === 1) {
+          return [
+            { kind: 'taunt', durationMs: 220 },
+            { kind: 'wait', durationMs: s(130) },
+            { kind: 'sweep', durationMs: 115 },
+            { kind: 'wait', durationMs: s(185) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(510) },
+          ];
+        }
+        if (pick === 2) {
+          return [
+            { kind: 'wait', durationMs: s(240) },
+            { kind: 'hook', durationMs: 115 },
+            { kind: 'wait', durationMs: s(180) },
+            { kind: 'uppercut', durationMs: 115 },
+            { kind: 'wait', durationMs: s(490) },
+          ];
+        }
+        if (pick === 3) {
+          return [
+            { kind: 'wait', durationMs: s(250) },
+            { kind: 'cross', durationMs: 110 },
+            { kind: 'wait', durationMs: s(165) },
+            { kind: 'hook', durationMs: 115 },
+            { kind: 'wait', durationMs: s(185) },
+            { kind: 'hammer', durationMs: 115 },
+            { kind: 'wait', durationMs: s(520) },
+          ];
+        }
+        return [
+          { kind: 'block', durationMs: s(340) },
+          { kind: 'uppercut', durationMs: 115 },
+          { kind: 'wait', durationMs: s(190) },
+          { kind: 'sweep', durationMs: 115 },
           { kind: 'wait', durationMs: s(500) },
         ];
       }

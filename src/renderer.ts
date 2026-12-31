@@ -1431,6 +1431,8 @@ function drawTorsoChassis(
     f.chassisId === 'weird-guy-mech' ||
     f.chassisId === 'microwave-mike' ||
     f.chassisId === 'fridge-freezer' ||
+    f.chassisId === 'washing-whirl' ||
+    f.chassisId === 'anvil-tron' ||
     f.chassisId === 'mega-hydron'
   ) {
     ctx.beginPath();
@@ -1610,6 +1612,81 @@ function drawTorsoChassis(
     ctx.fillRect(-14, -24, 8, 6);
     ctx.fillRect(-3, -24, 8, 6);
     ctx.fillRect(8, -24, 8, 6);
+  } else if (f.chassisId === 'vacuum-vortex') {
+    // HEPA pleated intake grille & suction port collar
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    roundRect(ctx, -22, -27, 44, 11, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1.8;
+    for (let gx = -16; gx <= 16; gx += 6) {
+      ctx.beginPath();
+      ctx.moveTo(gx, -25);
+      ctx.lineTo(gx, -18);
+      ctx.stroke();
+    }
+  } else if (f.chassisId === 'popcorn-popper') {
+    // Red-and-white carnival stripe trim & brass butter spout
+    ctx.fillStyle = '#FFFBEB';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    roundRect(ctx, -22, -27, 44, 11, 3);
+    ctx.fill();
+    ctx.fillStyle = '#EF4444';
+    for (let sx = -18; sx <= 14; sx += 10) {
+      ctx.fillRect(sx, -26, 5, 9);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.arc(16, -21, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (f.chassisId === 'arcade-cabinet') {
+    // Retro black coin-door plate with glowing 25¢ return slots
+    ctx.fillStyle = '#0F172A';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    roundRect(ctx, -22, -27, 44, 12, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F97316';
+    roundRect(ctx, -14, -24, 9, 6, 1.5);
+    ctx.fill();
+    roundRect(ctx, 5, -24, 9, 6, 1.5);
+    ctx.fill();
+  } else if (f.chassisId === 'washing-whirl') {
+    // Sudsy spin-vent panel & detergent drawer strip
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    roundRect(ctx, -24, -27, 48, 11, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#38BDF8';
+    roundRect(ctx, -18, -24, 20, 5, 2);
+    ctx.fill();
+    ctx.fillStyle = '#22C55E';
+    ctx.beginPath();
+    ctx.arc(14, -21.5, 3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (f.chassisId === 'anvil-tron') {
+    // Riveted forged-iron furnace belt with glowing ember vents
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    roundRect(ctx, -26, -28, 52, 12, 3);
+    ctx.fill();
+    ctx.stroke();
+    const ember = Math.sin(timeMs * 0.014) > 0 ? '#FB923C' : '#F97316';
+    ctx.fillStyle = ember;
+    for (const ex of [-16, -4, 8]) {
+      roundRect(ctx, ex, -25, 8, 6, 1.5);
+      ctx.fill();
+    }
   } else if (f.chassisId === 'mega-hydron') {
     // 500-PSI APEX FINAL BOSS: Twin pressurized shoulder turbine stacks + golden reactor belt!
     const pulse = 0.65 + 0.35 * Math.sin(timeMs * 0.018);
@@ -3771,6 +3848,494 @@ function drawInterchangeableHead(
       roundRect(ctx, -14, -15, 24, 7, 3);
       ctx.fill();
       ctx.stroke();
+      break;
+    }
+
+    case 'vacuum-vortex': {
+      // Shop-vac cyclone canister head with clear spinning dust chamber, ribbed suction hose snout & glowing power-LED eyes!
+      const swirlAngle = timeMs * (isPopped ? 0.025 : 0.011);
+      const lidTilt = isPopped ? -0.28 : 0;
+
+      // Clear glass cyclone dust canister body
+      const canGrad = ctx.createLinearGradient(-22, -46, 22, -4);
+      canGrad.addColorStop(0, '#E2E8F0');
+      canGrad.addColorStop(0.5, '#CBD5E1');
+      canGrad.addColorStop(1, '#94A3B8');
+      ctx.fillStyle = canGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      roundRect(ctx, -22, -46, 44, 42, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner dark cyclone chamber window
+      ctx.save();
+      roundRect(ctx, -17, -34, 34, 24, 6);
+      ctx.fillStyle = '#1E293B';
+      ctx.fill();
+      ctx.clip();
+
+      // Spinning purple-gray vortex funnel rings
+      ctx.strokeStyle = '#A78BFA';
+      ctx.lineWidth = 2.2;
+      for (let r = 0; r < 3; r++) {
+        const y = -29 + r * 7;
+        const w = 13 - r * 3 + Math.sin(swirlAngle + r * 1.4) * 2.5;
+        ctx.beginPath();
+        ctx.ellipse(0, y, Math.max(3, w), 3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Swirling dust specks
+      ctx.fillStyle = '#FDE047';
+      for (let d = 0; d < 5; d++) {
+        const a = swirlAngle * 1.5 + d * 1.25;
+        const dx = Math.cos(a) * (10 - d * 1.3);
+        const dy = -28 + d * 3.8 + Math.sin(a) * 2;
+        ctx.beginPath();
+        ctx.arc(dx, dy, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      roundRect(ctx, -17, -34, 34, 24, 6);
+      ctx.stroke();
+
+      // Flexible ribbed suction hose snout curling forward!
+      const hoseWiggle = Math.sin(timeMs * 0.015) * (isPopped ? 5 : 1.8);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(18, -22);
+      ctx.quadraticCurveTo(32, -26 + hoseWiggle, 34, -14 + hoseWiggle);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(34, -13 + hoseWiggle, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#0F172A';
+      ctx.fill();
+      ctx.stroke();
+
+      // Corner-colored motor dome lid + carry handle (pops crooked on Head-Pop!)
+      ctx.save();
+      if (lidTilt !== 0) {
+        ctx.translate(-18, -44);
+        ctx.rotate(lidTilt);
+        ctx.translate(18, 44);
+      }
+      ctx.fillStyle = cornerPal.primary;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-25, -42);
+      ctx.quadraticCurveTo(-24, -60, 0, -60);
+      ctx.quadraticCurveTo(24, -60, 25, -42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Top carry handle
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-10, -59);
+      ctx.lineTo(-8, -66);
+      ctx.lineTo(8, -66);
+      ctx.lineTo(10, -59);
+      ctx.stroke();
+
+      // Fierce power-LED eyes on the motor hood
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, -14, -52, 28, 9, 4);
+      ctx.fill();
+      ctx.fillStyle = isPopped ? '#EF4444' : isHurt ? '#FEF08A' : '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(-5, -47.5, 3.3, 0, Math.PI * 2);
+      ctx.arc(8, -47.5, 3.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+
+    case 'popcorn-popper': {
+      // Carnival glass popcorn kettle dome with red-and-white striped canopy & bouncing buttered kernels!
+      const popSpeed = isPopped ? 0.028 : 0.012;
+
+      // Clear glass cabinet frame
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.85)';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      roundRect(ctx, -24, -50, 48, 46, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Corner-colored vertical frame struts
+      ctx.fillStyle = cornerPal.primary;
+      ctx.fillRect(-24, -50, 6, 46);
+      ctx.fillRect(18, -50, 6, 46);
+
+      // Bouncing golden-white popcorn kernels inside the glass chamber!
+      const kernels: Array<[number, number, number]> = [
+        [-11, -14, 0],
+        [-3, -16, 1.3],
+        [6, -13, 2.5],
+        [12, -16, 3.7],
+        [-7, -23, 0.8],
+        [3, -24, 2.1],
+      ];
+      for (const [kx, ky, phase] of kernels) {
+        const bounce = Math.abs(Math.sin(timeMs * popSpeed + phase)) * (isPopped ? 18 : 7);
+        const py = ky - bounce;
+        ctx.fillStyle = '#FEF9C3';
+        ctx.strokeStyle = '#CA8A04';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(kx, py, 4.5, 0, Math.PI * 2);
+        ctx.arc(kx + 3, py - 2, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Inner shiny brass kettle rim & popping lid
+      const lidKick = isPopped ? -0.45 : Math.sin(timeMs * 0.016) * 0.1;
+      ctx.save();
+      ctx.translate(0, -10);
+      ctx.rotate(lidKick);
+      ctx.fillStyle = '#F59E0B';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      roundRect(ctx, -14, -4, 28, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Striped red-and-white carnival canopy roof!
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-28, -48);
+      ctx.lineTo(-22, -64);
+      ctx.lineTo(22, -64);
+      ctx.lineTo(28, -48);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = '#EF4444';
+      for (let sx = -26; sx <= 22; sx += 12) {
+        ctx.fillRect(sx, -66, 6, 20);
+      }
+      ctx.restore();
+      ctx.stroke();
+
+      // Gold canopy finial knob
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, -66, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Expressive arcade eyes right on the front glass panel!
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(-5, -35, 5.5, 0, Math.PI * 2);
+      ctx.arc(10, -35, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPopped ? '#EF4444' : INK;
+      ctx.beginPath();
+      ctx.arc(-3.5, -35, 2.5, 0, Math.PI * 2);
+      ctx.arc(11.5, -35, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'arcade-cabinet': {
+      // Retro CRT arcade cabinet head with glowing 1UP marquee, scanline pixel visor & mini button chin deck!
+      const glitch = isPopped ? Math.sin(timeMs * 0.06) * 3 : 0;
+
+      // Angled arcade cabinet head shell (corner-colored side panels!)
+      ctx.fillStyle = cornerPal.primary;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-24, -4);
+      ctx.lineTo(-26, -54);
+      ctx.lineTo(-18, -64);
+      ctx.lineTo(24, -64);
+      ctx.lineTo(26, -48);
+      ctx.lineTo(22, -16);
+      ctx.lineTo(28, -10);
+      ctx.lineTo(26, -4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing backlit neon 1UP marquee top strip
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, -20, -61, 41, 11, 3);
+      ctx.fill();
+      ctx.stroke();
+      const marqueeGlow = Math.sin(timeMs * 0.014) > 0 ? '#FDE047' : '#38BDF8';
+      ctx.fillStyle = marqueeGlow;
+      ctx.fillRect(-15, -58, 5, 5);
+      ctx.fillRect(-7, -58, 12, 5);
+      ctx.fillStyle = '#F43F5E';
+      ctx.fillRect(8, -58, 9, 5);
+
+      // Curved recessed CRT bezel & screen
+      ctx.fillStyle = '#020617';
+      roundRect(ctx, -19, -46, 38, 30, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // CRT scanlines
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+      ctx.lineWidth = 1;
+      for (let sy = -42; sy <= -19; sy += 4) {
+        ctx.beginPath();
+        ctx.moveTo(-17, sy);
+        ctx.lineTo(17, sy);
+        ctx.stroke();
+      }
+
+      // Pixel-art fighter visor eyes & mouth!
+      if (isPopped) {
+        // Glitching red X X pixel eyes on Head-Pop!
+        ctx.strokeStyle = '#EF4444';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(-11 + glitch, -38);
+        ctx.lineTo(-3 + glitch, -30);
+        ctx.moveTo(-3 + glitch, -38);
+        ctx.lineTo(-11 + glitch, -30);
+        ctx.moveTo(4 - glitch, -38);
+        ctx.lineTo(12 - glitch, -30);
+        ctx.moveTo(12 - glitch, -38);
+        ctx.lineTo(4 - glitch, -30);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = isHurt ? '#FEF08A' : '#4ADE80';
+        ctx.fillRect(-11, -38, 8, 7);
+        ctx.fillRect(5, -38, 8, 7);
+        // Bright pixel shine dots
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(-9, -37, 2.5, 2.5);
+        ctx.fillRect(7, -37, 2.5, 2.5);
+        // Pixel grin
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(-7, -25, 16, 3);
+      }
+
+      // Mini chin control deck with tiny red & yellow buttons!
+      ctx.fillStyle = '#1E293B';
+      roundRect(ctx, -16, -13, 38, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.arc(4, -9, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(12, -9, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'washing-whirl': {
+      // Front-loading washing machine head with big chrome glass porthole, sloshing blue suds & tumbling sock!
+      const spinAngle = timeMs * (isPopped ? 0.032 : 0.01);
+
+      // Sturdy white-enamel washer cabinet
+      const wGrad = ctx.createLinearGradient(-27, -56, 27, -2);
+      wGrad.addColorStop(0, '#FFFFFF');
+      wGrad.addColorStop(0.6, '#E2E8F0');
+      wGrad.addColorStop(1, '#CBD5E1');
+      ctx.fillStyle = wGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      roundRect(ctx, -27, -56, 54, 54, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Corner-colored top control console bar
+      ctx.fillStyle = cornerPal.primary;
+      roundRect(ctx, -27, -56, 54, 13, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Top cycle dial + indicator LEDs
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.arc(14, -49.5, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPopped ? '#EF4444' : '#4ADE80';
+      ctx.beginPath();
+      ctx.arc(-16, -49.5, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(-8, -49.5, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Big circular chrome glass porthole door!
+      ctx.fillStyle = '#94A3B8';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(2, -23, 18.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inside porthole: sloshing soapy cyan water, tumbling sock & suds bubbles!
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(2, -23, 14, 0, Math.PI * 2);
+      ctx.fillStyle = '#0F172A';
+      ctx.fill();
+      ctx.clip();
+
+      // Sloshing water wave
+      const slosh = Math.sin(spinAngle) * 4;
+      ctx.fillStyle = '#0284C7';
+      ctx.beginPath();
+      ctx.moveTo(-14, -22 + slosh);
+      ctx.quadraticCurveTo(2, -28 - slosh, 18, -21 + slosh);
+      ctx.lineTo(18, -6);
+      ctx.lineTo(-14, -6);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tumbling red-striped sock spinning inside!
+      ctx.save();
+      ctx.translate(2, -23);
+      ctx.rotate(spinAngle);
+      ctx.fillStyle = '#F43F5E';
+      roundRect(ctx, 4, -3, 7, 5, 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-5, 5, 3.2, 0, Math.PI * 2);
+      ctx.arc(-1, -7, 2.6, 0, Math.PI * 2);
+      ctx.arc(7, 6, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.restore();
+
+      // Determined squinting washer eyes peering along the upper porthole glass!
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(-4, -27, 4.4, 0, Math.PI * 2);
+      ctx.arc(9, -27, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPopped ? '#EF4444' : INK;
+      ctx.beginPath();
+      ctx.arc(-2.5, -27, 2, 0, Math.PI * 2);
+      ctx.arc(10.5, -27, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Extra overflowing foam bubbles when Head-Popped!
+      if (isPopped) {
+        ctx.fillStyle = '#E0F2FE';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 1.6;
+        for (const [bx, by, br] of [
+          [-16, -34, 5],
+          [18, -32, 6],
+          [6, -42, 4.5],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      break;
+    }
+
+    case 'anvil-tron': {
+      // Heavy forged-iron blacksmith anvil head with jutting front horn, molten orange furnace visor & glowing exhaust embers!
+      const furnacePulse = 0.72 + 0.28 * Math.sin(timeMs * 0.02);
+
+      // Rear mini forge exhaust chimney puffing glowing embers
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      roundRect(ctx, -28, -62, 10, 18, 2);
+      ctx.fill();
+      ctx.stroke();
+      const emberY = -66 - ((timeMs * 0.02) % 10);
+      ctx.fillStyle = isPopped ? '#FEF08A' : '#FB923C';
+      ctx.beginPath();
+      ctx.arc(-23, emberY, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Iconic blacksmith anvil silhouette (wide hardened top, tapering waist, jutting pointed horn forward!)
+      const ironGrad = ctx.createLinearGradient(-28, -56, 34, -4);
+      ironGrad.addColorStop(0, '#64748B');
+      ironGrad.addColorStop(0.5, '#334155');
+      ironGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = ironGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-26, -54);
+      ctx.lineTo(18, -54);
+      // Pointed anvil horn jutting forward!
+      ctx.quadraticCurveTo(32, -52, 38, -42);
+      ctx.quadraticCurveTo(28, -32, 16, -32);
+      ctx.lineTo(14, -14);
+      ctx.lineTo(22, -4);
+      ctx.lineTo(-24, -4);
+      ctx.lineTo(-18, -16);
+      ctx.lineTo(-26, -36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Corner-colored hardened top crest armor strip
+      ctx.fillStyle = cornerPal.primary;
+      roundRect(ctx, -24, -55, 40, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing molten-orange furnace visor slit!
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, -16, -39, 30, 12, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isPopped ? '#FEF08A' : isHurt ? '#FFFFFF' : '#F97316';
+      ctx.globalAlpha = furnacePulse;
+      roundRect(ctx, -13, -36, 24, 6, 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Fierce burning white-gold ember eyes inside the forge slit
+      ctx.fillStyle = isPopped ? '#EF4444' : '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(-5, -33, 2.8, 0, Math.PI * 2);
+      ctx.arc(7, -33, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Forged iron rivets along the jaw base
+      ctx.fillStyle = '#94A3B8';
+      for (const rx of [-14, -4, 6, 14]) {
+        ctx.beginPath();
+        ctx.arc(rx, -10, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
 

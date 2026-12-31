@@ -83,31 +83,36 @@ export const ARCHETYPE_META: Record<BotArchetypeId, BotArchetypeMeta> = {
 };
 
 export const BOT_ARCHETYPE: Record<BotId, BotArchetypeId> = {
-  // Heavy Crushers (4)
+  // Heavy Crushers (5)
   'drill-bit': 'crusher',
   'claw-cruncher': 'crusher',
   'fridge-freezer': 'crusher',
+  'anvil-tron': 'crusher',
   'pressure-king': 'crusher',
 
-  // Mix-Up Blitzers (3)
+  // Mix-Up Blitzers (4)
   'toast-o-tron': 'blitzer',
+  'vacuum-vortex': 'blitzer',
   'blender-bruiser': 'blitzer',
   'espresso-bot': 'blitzer',
 
-  // Sharp Snipers (4)
+  // Sharp Snipers (5)
   'fan-fury': 'sniper',
   'lamp-champ': 'sniper',
   'clock-knocker': 'sniper',
+  'arcade-cabinet': 'sniper',
   'robo-boxer': 'sniper',
 
-  // Shield Walls (3)
+  // Shield Walls (4)
   'sponge-slinger': 'wall',
+  'washing-whirl': 'wall',
   'gumball-bot': 'wall',
   'microwave-mike': 'wall',
 
-  // Dodge Acrobats (4)
+  // Dodge Acrobats (5)
   'plunger-pal': 'acrobat',
   'cactus-jack': 'acrobat',
+  'popcorn-popper': 'acrobat',
   'magnet-head': 'acrobat',
   'kangaroo-bot': 'acrobat',
 

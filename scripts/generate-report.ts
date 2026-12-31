@@ -711,7 +711,9 @@ const html = `<!DOCTYPE html>
       'fridge-freezer': '🧊', 'microwave-mike': '🍿', 'claw-cruncher': '🦀', 'blender-bruiser': '🥤',
       'kangaroo-bot': '🦘', 'fan-fury': '🌀', 'robo-boxer': '🥊', 'gumball-bot': '🍬',
       'lamp-champ': '💡', 'drill-bit': '🪛', 'clock-knocker': '⏰', 'magnet-head': '🧲',
-      'sponge-slinger': '🧽', 'toast-o-tron': '🍞', 'plunger-pal': '🪠', 'cactus-jack': '🌵'
+      'sponge-slinger': '🧽', 'toast-o-tron': '🍞', 'plunger-pal': '🪠', 'cactus-jack': '🌵',
+      'vacuum-vortex': '🌪️', 'popcorn-popper': '🍿', 'arcade-cabinet': '🕹️', 'washing-whirl': '🫧',
+      'anvil-tron': '⚒️'
     };
     const BOTS = ${JSON.stringify(botsPayload)};
     const ARCHETYPES = ${JSON.stringify(archetypesPayload)};

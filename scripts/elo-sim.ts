@@ -161,6 +161,26 @@ function estimateTraitMultiplier(
       if ((kind === 'hook' || kind === 'uppercut') && !isCounter && !wasGuarding) return 0.58;
       if (kind === 'sweep' || kind === 'hammer' || kind === 'super') return 1.32;
       return 1;
+    case 'suction-vortex':
+      if ((kind === 'jab' || kind === 'cross') && !isCounter && !wasGuarding) return 0.68;
+      if (kind === 'hook' || kind === 'uppercut') return 1.28;
+      return 1;
+    case 'kernel-pop':
+      if ((kind === 'hammer' || kind === 'uppercut') && !isCounter && !wasGuarding) return 0.66;
+      if (kind === 'sweep' || kind === 'jab') return 1.26;
+      return 1;
+    case 'pixel-read':
+      if ((kind === 'hook' || kind === 'sweep') && !isCounter && !wasGuarding) return 0.64;
+      if (kind === 'cross' || isCounter || kind === 'flurry') return 1.28;
+      return 1;
+    case 'spin-drum':
+      if ((kind === 'jab' || kind === 'cross' || kind === 'flurry') && !isCounter && !wasGuarding) return 0.65;
+      if (kind === 'hook' || kind === 'hammer' || kind === 'super') return 1.28;
+      return 1;
+    case 'forged-iron':
+      if ((kind === 'jab' || kind === 'sweep' || kind === 'hook') && !isCounter && !wasGuarding) return 0.62;
+      if (isCounter || kind === 'cross' || kind === 'uppercut') return 1.3;
+      return 1;
     case 'apex-overdrive':
       if (kind === 'super') return defenderHpRatio > 0.35 ? 0.65 : 1.15;
       if (isCounter) return 1.4;

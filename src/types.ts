@@ -7,15 +7,20 @@ export type BotId =
   | 'sponge-slinger'
   | 'drill-bit'
   | 'fan-fury'
+  | 'vacuum-vortex'
+  | 'popcorn-popper'
   | 'blender-bruiser'
   | 'lamp-champ'
   | 'claw-cruncher'
   | 'magnet-head'
   | 'espresso-bot'
   | 'clock-knocker'
+  | 'arcade-cabinet'
+  | 'washing-whirl'
   | 'gumball-bot'
   | 'microwave-mike'
   | 'fridge-freezer'
+  | 'anvil-tron'
   | 'weird-guy-mech'
   | 'pressure-king'
   | 'mega-hydron';
@@ -99,6 +104,11 @@ export type BotTraitId =
   | 'turbo-draft'
   | 'clockwork-spring'
   | 'cryo-armor'
+  | 'suction-vortex'
+  | 'kernel-pop'
+  | 'pixel-read'
+  | 'spin-drum'
+  | 'forged-iron'
   | 'apex-overdrive';
 
 export interface BotTrait {

@@ -593,6 +593,33 @@ class SoundEngine {
         this.playTone(110, 85, 0.18, 'sawtooth', 0.2, 0);
         this.playTone(1980, 2420, 0.12, 'sine', 0.18, 0.06);
         break;
+      case 'vacuum-vortex':
+        // Shop-vac turbine rev-up suction whine!
+        this.playTone(210, 760, 0.22, 'sawtooth', 0.18, 0);
+        this.playNoise(0.2, 1600, 3800, 2.2, 0.22, 0.02);
+        break;
+      case 'popcorn-popper':
+        // Rapid buttered kernel POP-POP-POP!
+        this.playTone(360, 820, 0.045, 'triangle', 0.24, 0);
+        this.playTone(440, 960, 0.045, 'triangle', 0.24, 0.07);
+        this.playTone(520, 1140, 0.055, 'triangle', 0.24, 0.14);
+        break;
+      case 'arcade-cabinet':
+        // Classic 8-bit quarter-drop + 1UP chiptune arpeggio!
+        this.playTone(988, 988, 0.055, 'square', 0.16, 0);
+        this.playTone(1319, 1319, 0.08, 'square', 0.16, 0.06);
+        this.playTone(1976, 1976, 0.12, 'square', 0.16, 0.14);
+        break;
+      case 'washing-whirl':
+        // Sloshing drum spin-up + bubbly chime!
+        this.playNoise(0.22, 900, 2200, 1.8, 0.22, 0);
+        this.playTone(280, 560, 0.14, 'sine', 0.2, 0.04);
+        break;
+      case 'anvil-tron':
+        // Heavy blacksmith hammer CLANG on an iron anvil!
+        this.playTone(1180, 1120, 0.24, 'triangle', 0.28, 0);
+        this.playTone(2360, 2290, 0.18, 'sine', 0.2, 0);
+        break;
       case 'mega-hydron':
         // 500-PSI apex boss klaxon + twin turbine roar!
         this.playTone(180, 95, 0.24, 'sawtooth', 0.28, 0);
@@ -643,6 +670,17 @@ class SoundEngine {
         this.playNoise(0.32, 3600, 700, 1.6, 0.3, 0.05);
         this.playTone(880, 190, 0.28, 'triangle', 0.24, 0.06);
         break;
+      case 'vacuum-vortex':
+        // Vacuum dust-bag blowout + motor power-down whine!
+        this.playTone(940, 160, 0.34, 'sawtooth', 0.24, 0.04);
+        this.playNoise(0.28, 4200, 900, 1.5, 0.32, 0.08);
+        break;
+      case 'popcorn-popper':
+        // Rapid cascading popcorn kettle eruption!
+        for (let i = 0; i < 5; i++) {
+          this.playTone(380 + i * 95, 920 + i * 110, 0.05, 'triangle', 0.26, 0.05 + i * 0.055);
+        }
+        break;
       case 'blender-bruiser':
         this.playTone(760, 180, 0.28, 'sawtooth', 0.22, 0.06);
         this.playNoise(0.2, 2600, 600, 1.2, 0.32, 0.12);
@@ -672,6 +710,20 @@ class SoundEngine {
           this.playTone(i % 2 === 0 ? 1860 : 2240, i % 2 === 0 ? 1860 : 2240, 0.045, 'sine', 0.26, 0.05 + i * 0.05);
         }
         break;
+      case 'arcade-cabinet':
+        // Retro 8-bit GAME OVER descending bleeps + coin spill!
+        this.playTone(880, 880, 0.06, 'square', 0.2, 0.05);
+        this.playTone(659, 659, 0.06, 'square', 0.2, 0.12);
+        this.playTone(523, 523, 0.07, 'square', 0.2, 0.19);
+        this.playTone(392, 220, 0.18, 'square', 0.22, 0.27);
+        break;
+      case 'washing-whirl':
+        // Soapy bubble burst + cycle-complete ding-dong!
+        this.playTone(340, 860, 0.08, 'sine', 0.26, 0.05);
+        this.playTone(460, 1080, 0.08, 'sine', 0.26, 0.13);
+        this.playTone(1320, 1320, 0.16, 'sine', 0.26, 0.22);
+        this.playTone(1046, 1046, 0.26, 'sine', 0.26, 0.34);
+        break;
       case 'gumball-bot':
         this.playTone(1568, 2093, 0.08, 'sine', 0.28, 0.05);
         this.playTone(2637, 2637, 0.22, 'sine', 0.26, 0.12);
@@ -691,6 +743,12 @@ class SoundEngine {
         this.playTone(2950, 1900, 0.09, 'sine', 0.24, 0.11);
         this.playTone(2150, 1200, 0.12, 'triangle', 0.22, 0.19);
         this.playNoise(0.28, 5600, 2200, 2.2, 0.28, 0.06);
+        break;
+      case 'anvil-tron':
+        // Loud ringing blacksmith anvil CLAAAANG + sizzling embers!
+        this.playTone(1140, 1110, 0.44, 'triangle', 0.32, 0.04);
+        this.playTone(2280, 2240, 0.32, 'sine', 0.22, 0.04);
+        this.playNoise(0.26, 5200, 1800, 2.0, 0.24, 0.12);
         break;
       case 'weird-guy-mech':
         // Glass canopy latch POP + comical cartoon "ZOING!" + angry comic "WHAAAT?!" pitch-slide!

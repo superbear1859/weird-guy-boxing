@@ -497,6 +497,56 @@ function evaluateBotTrait(
       }
       return { multiplier: 1, outcome: 'normal' };
 
+    case 'suction-vortex': // Vacuum-Vortex: Strong vs Raw Jabs & Crosses; Weak vs Body Hooks & Uppercuts
+      if ((kind === 'jab' || kind === 'cross') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.68, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'hook' || kind === 'uppercut') {
+        return { multiplier: 1.28, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'kernel-pop': // Popcorn-Popper: Strong vs Hammers & Uppercuts; Weak vs Hydro-Sweeps & Jabs
+      if ((kind === 'hammer' || kind === 'uppercut') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.66, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'sweep' || kind === 'jab') {
+        return { multiplier: 1.26, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'pixel-read': // Arcade-Ace: Strong vs Raw Hooks & Sweeps; Weak vs Crosses, Counters & Flurries
+      if ((kind === 'hook' || kind === 'sweep') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.64, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'cross' || isCounter || kind === 'flurry') {
+        return { multiplier: 1.28, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'spin-drum': // Wash-Whirl: Strong vs Jabs, Crosses & Flurries; Weak vs Hooks, Hammers & Supers
+      if ((kind === 'jab' || kind === 'cross' || kind === 'flurry') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.65, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (kind === 'hook' || kind === 'hammer' || kind === 'super') {
+        return {
+          multiplier: 1.28,
+          outcome: 'weak',
+          callout: trait.weakCallout,
+          pierced: kind === 'hammer',
+        };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
+    case 'forged-iron': // Anvil-Tron: Strong vs Raw Jabs, Sweeps & Hooks; Weak vs Counters, Crosses & Uppercuts
+      if ((kind === 'jab' || kind === 'sweep' || kind === 'hook') && !isCounter && !wasGuarding) {
+        return { multiplier: 0.62, outcome: 'resist', callout: trait.resistCallout };
+      }
+      if (isCounter || kind === 'cross' || kind === 'uppercut') {
+        return { multiplier: 1.3, outcome: 'weak', callout: trait.weakCallout };
+      }
+      return { multiplier: 1, outcome: 'normal' };
+
     case 'apex-overdrive': // Mega-Hydron (Final Boss): Strong vs Raw Jabs/Crosses/Hooks & High-HP Supers; Weak vs Counters, Sweeps & Hammers
       if (kind === 'super') {
         const survivesInstantPop = defender.hp > defender.maxHp * 0.35;
@@ -2239,6 +2289,20 @@ export class MatchEngine {
     } else if (defender.headId === 'fridge-freezer' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
       this.spawnBurst(defHeadX, 215, '#BAE6FD', 10, 'droplet');
       this.spawnPuff(defHeadX, 205, '#E0F2FE');
+    } else if (defender.headId === 'vacuum-vortex' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnPuff(defHeadX, 215, '#CBD5E1');
+      this.spawnBurst(defHeadX, 215, '#94A3B8', 7, 'spark');
+    } else if (defender.headId === 'popcorn-popper' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnBurst(defHeadX, 210, '#FEF08A', 9, 'star');
+      this.spawnBurst(defHeadX, 215, '#FFFFFF', 6, 'droplet');
+    } else if (defender.headId === 'arcade-cabinet' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnBurst(defHeadX, 215, '#22D3EE', 8, 'spark');
+      this.spawnBurst(defHeadX, 210, '#FACC15', 6, 'star');
+    } else if (defender.headId === 'washing-whirl' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnBubbles(defHeadX, 220, 9);
+    } else if (defender.headId === 'anvil-tron' && (kind !== 'jab' || traitEval.outcome !== 'normal')) {
+      this.spawnBurst(defHeadX, 215, '#F97316', 11, 'spark');
+      this.spawnBurst(defHeadX, 210, '#FACC15', 6, 'star');
     } else if (
       defender.headId === 'mega-hydron' &&
       (traitEval.outcome === 'weak' || kind === 'hammer' || kind === 'sweep')
@@ -2731,6 +2795,26 @@ export class MatchEngine {
       this.spawnBurst(popX, 195, '#E0F2FE', 26, 'droplet');
       this.spawnBurst(popX, 185, '#38BDF8', 18, 'star');
       this.spawnPuff(popX, 175, '#FFFFFF');
+    } else if (defender.headId === 'vacuum-vortex') {
+      this.spawnPuff(popX, 180, '#CBD5E1');
+      this.spawnPuff(popX, 165, '#94A3B8');
+      this.spawnBurst(popX, 195, '#E2E8F0', 22, 'star');
+    } else if (defender.headId === 'popcorn-popper') {
+      this.spawnBurst(popX, 190, '#FEF08A', 26, 'star');
+      this.spawnBurst(popX, 185, '#FFFFFF', 20, 'droplet');
+      this.spawnPuff(popX, 170, '#FEF9C3');
+    } else if (defender.headId === 'arcade-cabinet') {
+      this.spawnBurst(popX, 190, '#FACC15', 24, 'star');
+      this.spawnBurst(popX, 195, '#22D3EE', 18, 'spark');
+      this.spawnBurst(popX, 195, '#F472B6', 16, 'spark');
+    } else if (defender.headId === 'washing-whirl') {
+      this.spawnBubbles(popX, 195, 24);
+      this.spawnBurst(popX, 190, '#E0F2FE', 20, 'droplet');
+      this.spawnPuff(popX, 175, '#FFFFFF');
+    } else if (defender.headId === 'anvil-tron') {
+      this.spawnBurst(popX, 190, '#F97316', 28, 'spark');
+      this.spawnBurst(popX, 185, '#FACC15', 20, 'star');
+      this.spawnPuff(popX, 175, '#475569');
     } else if (defender.headId === 'mega-hydron') {
       this.spawnPuff(popX, 180, '#FEF08A');
       this.spawnPuff(popX, 160, '#E0F2FE');
