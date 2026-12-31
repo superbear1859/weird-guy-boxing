@@ -1701,7 +1701,7 @@ function drawTorsoChassis(
     roundRect(ctx, -22, -28, 44, 12, 3);
     ctx.fill();
     ctx.stroke();
-    const blink = Math.floor(timeMs / (lavaRage ? 120 : 240)) % 3;
+    const blink = Math.floor(timeMs / (lavaRage ? 80 : 125)) % 3;
     const leds = lavaRage ? ['#EF4444', '#F97316', '#FACC15'] : ['#EF4444', '#22D3EE', '#22C55E'];
     for (let i = 0; i < 3; i++) {
       ctx.fillStyle = leds[i];
@@ -2848,9 +2848,18 @@ function drawInterchangeableHead(
     }
 
     case 'weird-guy-mech': {
-      // The Weird Guy (from weird-guy-comics) piloting inside a clear glass hydraulic mech cockpit!
+      // The Weird Guy (from weird-guy-comics) frantically spamming the controls inside a glass mech cockpit!
       const isLavaRage =
         f.chassisId === 'weird-guy-mech' && f.hp > 0 && f.hp <= f.maxHp * 0.4;
+      const isAttacking =
+        f.action.endsWith('_windup') ||
+        f.action.endsWith('_active') ||
+        f.armJabExt > 0.12 ||
+        f.armHookExt > 0.12 ||
+        f.armCrossExt > 0.12 ||
+        f.armSweepExt > 0.12 ||
+        f.armUpperExt > 0.12 ||
+        f.armHammerExt > 0.12;
       const isRaging =
         isPopped ||
         isLavaRage ||
@@ -2868,11 +2877,20 @@ function drawInterchangeableHead(
           Math.abs(f.armUpperExt),
           Math.abs(f.armHammerExt),
         ) * 5.5;
+
+      // High-frequency frantic button/joystick mashing oscillation!
+      const spamRate = isRaging ? 0.056 : isAttacking ? 0.048 : 0.036;
+      const spamA = Math.sin(timeMs * spamRate);
+      const spamB = Math.cos(timeMs * spamRate * 1.31);
+      const mashStep = Math.floor(timeMs / (isRaging ? 55 : isAttacking ? 68 : 85));
+      const activeBtn = mashStep % 3;
+
       const pilotBob = isPopped
         ? -12 + Math.sin(timeMs * 0.04) * 2.5
         : isHurt
           ? Math.sin(timeMs * 0.05) * 3
-          : Math.sin(f.bobPhase * 1.4) * 1.5;
+          : Math.sin(timeMs * spamRate * 0.52) * 1.7 - 0.6;
+      const pilotJitterX = isPopped || isHurt ? 0 : Math.sin(timeMs * spamRate * 0.73) * 1.25;
 
       // Cockpit interior dark steel seat backplate
       ctx.fillStyle = '#334155';
@@ -2895,7 +2913,7 @@ function drawInterchangeableHead(
         ctx.fill();
       }
 
-      // Armored steel cockpit base tub & instrument lip
+      // Armored steel cockpit base tub & flashing control dashboard
       ctx.fillStyle = '#475569';
       roundRect(ctx, -27, -15, 56, 15, 5);
       ctx.fill();
@@ -2907,51 +2925,179 @@ function drawInterchangeableHead(
       roundRect(ctx, 8, -11, 14, 5, 2);
       ctx.fill();
 
-      // Dual miniature hydraulic control joysticks inside cockpit
-      const joy1X = 11 + stickPull * 0.8;
-      const joy2X = 19 - stickPull * 0.4;
+      // Raised arcade button console on right rim of cockpit
+      ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.8;
+      roundRect(ctx, 4, -18, 22, 6, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 3 rapidly mashed arcade buttons (Red, Yellow, Cyan) that physically depress & flash!
+      const btnSpecs: Array<{ x: number; base: string; lit: string }> = [
+        { x: 8, base: '#DC2626', lit: '#FCA5A5' },
+        { x: 15, base: '#EAB308', lit: '#FEF08A' },
+        { x: 22, base: '#06B6D4', lit: '#A5F3FC' },
+      ];
+      for (let bi = 0; bi < btnSpecs.length; bi++) {
+        const b = btnSpecs[bi];
+        const pressed = !isPopped && (activeBtn === bi || (isRaging && (mashStep + 1) % 3 === bi));
+        const by = pressed ? -17.3 : -19.2;
+        const bh = pressed ? 1.8 : 3.4;
+        ctx.fillStyle = pressed ? b.lit : b.base;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.3;
+        roundRect(ctx, b.x - 2.6, by, 5.2, bh, 1.5);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Dual miniature hydraulic control joysticks whipping back & forth frantically!
+      const joy1X = 11.5 + (isPopped ? 1.5 : spamA * 6.2 + stickPull * 0.45);
+      const joy1Y = -26.5 - (isPopped ? 0 : Math.abs(spamB) * 2.2);
+      const joy2X = 20.5 + (isPopped ? -1.5 : -spamB * 5.6 - stickPull * 0.35);
+      const joy2Y = -25.2 - (isPopped ? 0 : Math.abs(spamA) * 2.2);
+
+      // Motion-blur ghost sticks behind the whipping joysticks
+      if (!isPopped) {
+        ctx.save();
+        ctx.globalAlpha = 0.28;
+        ctx.strokeStyle = '#1E293B';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(11, -17);
+        ctx.lineTo(11.5 - spamA * 5.4, -26);
+        ctx.moveTo(20, -17);
+        ctx.lineTo(20.5 + spamB * 4.8, -25);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.strokeStyle = '#1E293B';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(9, -14);
-      ctx.lineTo(joy1X, -24);
-      ctx.moveTo(17, -14);
-      ctx.lineTo(joy2X, -23);
+      ctx.moveTo(11, -17);
+      ctx.lineTo(joy1X, joy1Y);
+      ctx.moveTo(20, -17);
+      ctx.lineTo(joy2X, joy2Y);
       ctx.stroke();
       ctx.fillStyle = '#EF4444';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.arc(joy1X, -25, 2.7, 0, Math.PI * 2);
-      ctx.arc(joy2X, -24, 2.7, 0, Math.PI * 2);
+      ctx.arc(joy1X, joy1Y - 0.8, 2.7, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(joy2X, joy2Y - 0.8, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
       // === THE WEIRD GUY PILOT (faithful to weird-guy-comics!) ===
       ctx.save();
-      ctx.translate(0, pilotBob);
+      ctx.translate(pilotJitterX, pilotBob);
 
-      // Narrow vertical white oval stick-torso
+      // Narrow vertical white oval stick-torso (slightly hunched over the controls!)
       ctx.fillStyle = '#FFFFFF';
       ctx.strokeStyle = '#1E1B24';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.ellipse(-3, -20, 4.5, 8.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(-4.5, -20.5, 4.5, 8.5, 0.14, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Stick arms gripping the dual hydraulic joysticks!
+      // Frantically mashing stick arms! Alternates slamming arcade buttons & whipping joysticks!
       ctx.strokeStyle = '#1E1B24';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.3;
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-1, -22);
-      ctx.lineTo(joy1X - 1, -24 - pilotBob * 0.4);
-      ctx.moveTo(1, -20);
-      ctx.lineTo(joy2X - 1, -23 - pilotBob * 0.4);
-      ctx.stroke();
+      ctx.lineJoin = 'round';
+
+      if (isPopped) {
+        // Flailing arms in comic panic when Head-Popped!
+        const flail = Math.sin(timeMs * 0.06) * 5;
+        ctx.beginPath();
+        ctx.moveTo(-2, -23);
+        ctx.lineTo(-14, -31 + flail);
+        ctx.moveTo(0, -22);
+        ctx.lineTo(14, -32 - flail);
+        ctx.stroke();
+      } else {
+        // Arm 1 rapidly slams down on the active arcade button & whips stick 1
+        const mashArm1Down = spamA > 0;
+        const btnTargetX = btnSpecs[activeBtn].x;
+        const hand1X = mashArm1Down ? btnTargetX - pilotJitterX : joy1X - pilotJitterX;
+        const hand1Y = mashArm1Down ? -17.5 - pilotBob * 0.55 : joy1Y - pilotBob * 0.55;
+        const elbow1X = (hand1X - 2) * 0.45;
+        const elbow1Y = mashArm1Down ? -27.5 : -23.5 + spamB * 2.5;
+
+        // Arm 2 furiously yanks joystick 2 & slams the alternate button out of phase
+        const mashArm2Down = spamB > 0.15;
+        const altBtnX = btnSpecs[(activeBtn + 1) % 3].x;
+        const hand2X = mashArm2Down ? altBtnX - pilotJitterX : joy2X - pilotJitterX;
+        const hand2Y = mashArm2Down ? -17.5 - pilotBob * 0.55 : joy2Y - pilotBob * 0.55;
+        const elbow2X = (hand2X + 1) * 0.5;
+        const elbow2Y = mashArm2Down ? -26.5 : -21.5 - spamA * 2.5;
+
+        // Faint speed-blur ghost arms for unmistakable turbo button-mashing!
+        ctx.save();
+        ctx.globalAlpha = 0.34;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-2.5, -22.5);
+        ctx.lineTo(elbow1X, elbow1Y - 4.5);
+        ctx.lineTo(hand1X, hand1Y - 5);
+        ctx.moveTo(-1, -20.5);
+        ctx.lineTo(elbow2X, elbow2Y - 4);
+        ctx.lineTo(hand2X, hand2Y - 4.5);
+        ctx.stroke();
+        ctx.restore();
+
+        // Main frantic stick arms
+        ctx.beginPath();
+        ctx.moveTo(-2.5, -22.5);
+        ctx.lineTo(elbow1X, elbow1Y);
+        ctx.lineTo(hand1X, hand1Y);
+        ctx.moveTo(-1, -20.5);
+        ctx.lineTo(elbow2X, elbow2Y);
+        ctx.lineTo(hand2X, hand2Y);
+        ctx.stroke();
+
+        // Little white comic fists hammering the controls
+        ctx.fillStyle = '#FFFFFF';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(hand1X, hand1Y, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(hand2X, hand2Y, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Flickering comic tap-sparks ("*tap* *tap* *tap*!") popping off the buttons & sticks!
+        ctx.save();
+        ctx.strokeStyle = isLavaRage ? '#F97316' : '#FACC15';
+        ctx.lineWidth = 1.7;
+        const sparkX = mashArm1Down ? hand1X : hand2X;
+        const sparkY = (mashArm1Down ? hand1Y : hand2Y) - 2;
+        for (const [dx1, dy1, dx2, dy2] of [
+          [-4.5, -3.5, -2, -1.5],
+          [0, -6, 0, -2.5],
+          [4.5, -3.5, 2, -1.5],
+        ]) {
+          ctx.beginPath();
+          ctx.moveTo(sparkX + dx1, sparkY + dy1);
+          ctx.lineTo(sparkX + dx2, sparkY + dy2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       // Oversized hand-drawn pure white round head (swells in Vol. #14 giant-head rage!)
-      const headR = isRaging ? 18 : 15.5;
-      const headCx = 0;
-      const headCy = -39;
+      const headR = isRaging ? 17.5 : 15;
+      const headCx = -1.5;
+      const headCy = -39.5;
       ctx.fillStyle = '#FFFFFF';
       ctx.strokeStyle = '#1E1B24';
       ctx.lineWidth = 2.6;
@@ -2960,30 +3106,49 @@ function drawInterchangeableHead(
       ctx.fill();
       ctx.stroke();
 
-      // Two vertical ink-dash eyes (| |) shifted slightly forward toward opponent
+      // Tiny flying comic sweat drop off the back of his head from furiously spamming controls!
+      if (!isPopped) {
+        const sweatPhase = (timeMs * 0.0055) % 1;
+        const swX = headCx - headR - 1 - sweatPhase * 7;
+        const swY = headCy - 6 - Math.sin(sweatPhase * Math.PI) * 7 + sweatPhase * 4;
+        ctx.save();
+        ctx.globalAlpha = 1 - sweatPhase * 0.75;
+        ctx.fillStyle = '#38BDF8';
+        ctx.strokeStyle = '#0369A1';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(swX, swY, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Two vertical ink-dash eyes (| |) locked intensely on the controls / opponent
+      const eyeLookY = isPopped ? 0 : 1.2 + Math.abs(spamA) * 0.6;
       ctx.strokeStyle = '#1E1B24';
       ctx.lineWidth = 2.3;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(headCx - 0.5, headCy - 7.5);
-      ctx.lineTo(headCx - 0.5, headCy - 2.5);
-      ctx.moveTo(headCx + 8.5, headCy - 7.5);
-      ctx.lineTo(headCx + 8.5, headCy - 2.5);
+      ctx.moveTo(headCx - 0.5, headCy - 7.5 + eyeLookY);
+      ctx.lineTo(headCx - 0.5, headCy - 2.5 + eyeLookY);
+      ctx.moveTo(headCx + 8.5, headCy - 7.5 + eyeLookY);
+      ctx.lineTo(headCx + 8.5, headCy - 2.5 + eyeLookY);
       ctx.stroke();
 
-      // Signature GIANT protruding V-shaped unibrow (\/) poking ABOVE the top of his head!
+      // Signature GIANT protruding V-shaped unibrow (\/) vibrating with intense focus!
+      const browJitter = isPopped ? 0 : spamB * 1.1;
       ctx.strokeStyle = '#1E1B24';
       ctx.lineWidth = 2.7;
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(headCx - 6.5, headCy - headR - 6.5);
-      ctx.lineTo(headCx + 4, headCy - 9);
-      ctx.lineTo(headCx + 14.5, headCy - headR - 6.5);
+      ctx.moveTo(headCx - 6.5, headCy - headR - 6.5 + browJitter);
+      ctx.lineTo(headCx + 4, headCy - 8.5 + browJitter * 0.5);
+      ctx.lineTo(headCx + 14.5, headCy - headR - 6.5 - browJitter);
       ctx.stroke();
 
-      // Iconic large vertical-oval open shouting mouth with red tongue!
-      const mouthRx = isRaging ? 5.6 : 4.2;
-      const mouthRy = isRaging ? 7.8 : 5.6;
+      // Iconic large vertical-oval open shouting mouth with red tongue (jitters as he spams!)
+      const mouthRx = (isRaging ? 5.6 : 4.2) + (isPopped ? 0 : Math.abs(spamA) * 0.6);
+      const mouthRy = (isRaging ? 7.6 : 5.4) + (isPopped ? 0 : Math.abs(spamB) * 0.9);
       const mouthCx = headCx + 4;
       const mouthCy = headCy + 6.5;
       ctx.fillStyle = '#1E1B24';
