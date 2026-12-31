@@ -16,6 +16,18 @@ const DEFAULT_SAVE: SavedStats = {
   activeBoutIndex: 0,
 };
 
+export function getMaxUnlockedBoutIndex(
+  defeatedBouts: number[],
+  totalBouts = ALL_BOT_IDS.length - 1,
+): number {
+  const cleared = new Set(defeatedBouts);
+  let maxIdx = 0;
+  while (maxIdx < totalBouts - 1 && cleared.has(maxIdx)) {
+    maxIdx += 1;
+  }
+  return maxIdx;
+}
+
 export function loadStats(): SavedStats {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -37,9 +49,10 @@ export function loadStats(): SavedStats {
           ),
         ).sort((a, b) => a - b)
       : [];
+    const maxUnlocked = getMaxUnlockedBoutIndex(defeatedBouts);
     const activeBoutIndex =
       typeof parsed.activeBoutIndex === 'number'
-        ? Math.max(0, Math.min(MAX_BOUT_INDEX, parsed.activeBoutIndex))
+        ? Math.max(0, Math.min(maxUnlocked, parsed.activeBoutIndex))
         : 0;
     return {
       muted: Boolean(parsed.muted),
@@ -99,7 +112,7 @@ export function recordBoutCleared(
   const defeated = stats.defeatedBouts.includes(boutIndex)
     ? stats.defeatedBouts
     : [...stats.defeatedBouts, boutIndex].sort((a, b) => a - b);
-  const nextBout = Math.min(totalBouts - 1, boutIndex + 1);
+  const nextBout = getMaxUnlockedBoutIndex(defeated, totalBouts);
   const next: SavedStats = {
     ...stats,
     defeatedBouts: defeated,
@@ -110,7 +123,8 @@ export function recordBoutCleared(
 }
 
 export function setActiveBout(stats: SavedStats, boutIndex: number): SavedStats {
-  const clamped = Math.max(0, Math.min(MAX_BOUT_INDEX, boutIndex));
+  const maxUnlocked = getMaxUnlockedBoutIndex(stats.defeatedBouts);
+  const clamped = Math.max(0, Math.min(maxUnlocked, boutIndex));
   if (stats.activeBoutIndex === clamped) return stats;
   const next: SavedStats = {
     ...stats,
@@ -134,6 +148,8 @@ export function resetCharactersSave(stats: SavedStats): SavedStats {
   const next: SavedStats = {
     ...stats,
     unlockedBots: ['robo-boxer', 'kangaroo-bot'],
+    defeatedBouts: [],
+    activeBoutIndex: 0,
   };
   saveStats(next);
   return next;

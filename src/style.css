@@ -972,8 +972,17 @@ a.btn {
   transition: transform 0.08s ease;
 }
 
-.ladder-node:hover {
+.ladder-node:hover:not(.locked) {
   transform: translateY(-1px);
+}
+
+.ladder-node.locked {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+  color: #64748b;
+  opacity: 0.62;
+  cursor: not-allowed;
+  filter: grayscale(0.55);
 }
 
 .ladder-node.current {
@@ -995,6 +1004,11 @@ a.btn {
   align-items: center;
   gap: 12px;
   padding: 6px 12px;
+}
+
+.ladder-node.final-boss-node.locked {
+  background: linear-gradient(90deg, #e2e8f0 0%, #cbd5e1 100%);
+  border-color: #94a3b8;
 }
 
 .ladder-node.final-boss-node.current {

@@ -37,6 +37,7 @@ import {
   getCornerPalettes,
 } from './roster';
 import {
+  getMaxUnlockedBoutIndex,
   loadStats,
   recordBoutCleared,
   recordCircuitWin,
@@ -744,7 +745,10 @@ class WeirdGuyBoxingApp {
       this.circuit.starterId = 'robo-boxer';
       this.circuit.headId = 'robo-boxer';
       this.circuit.bouts = bouts;
-      this.engine.state.arenaId = bouts[this.circuit.currentBoutIndex].arenaId;
+      this.circuit.completedBouts = [];
+      this.circuit.currentBoutIndex = 0;
+      this.circuit.totalTimeSec = 0;
+      this.engine.state.arenaId = bouts[0].arenaId;
     }
 
     this.renderOverlay();
@@ -2319,13 +2323,14 @@ class WeirdGuyBoxingApp {
     this.confirmResetChars = false;
     if (this.mode === 'arcade') {
       const bouts = getCircuitBouts(this.p1Chassis);
-      const preservedIdx = Math.max(
-        0,
-        Math.min(bouts.length - 1, this.circuit?.currentBoutIndex ?? this.stats.activeBoutIndex),
-      );
       const preservedDone = this.circuit
         ? [...this.circuit.completedBouts]
         : [...this.stats.defeatedBouts];
+      const maxUnlocked = getMaxUnlockedBoutIndex(preservedDone, bouts.length);
+      const preservedIdx = Math.max(
+        0,
+        Math.min(maxUnlocked, this.circuit?.currentBoutIndex ?? this.stats.activeBoutIndex),
+      );
       const preservedTime = this.circuit?.totalTimeSec ?? 0;
 
       this.circuit = {
@@ -2510,10 +2515,14 @@ class WeirdGuyBoxingApp {
             (a, b) => a - b,
           );
         }
-        const upToBoutIds = Array.from(
-          new Set(this.circuit.bouts.slice(0, boutIdx + 1).map((b) => b.opponentId)),
+        const clearedBoutIds = Array.from(
+          new Set(
+            this.circuit.bouts
+              .filter((_, i) => i === boutIdx || this.circuit!.completedBouts.includes(i))
+              .map((b) => b.opponentId),
+          ),
         );
-        const newlyUnlocked = upToBoutIds.filter((id) => !this.stats.unlockedBots.includes(id));
+        const newlyUnlocked = clearedBoutIds.filter((id) => !this.stats.unlockedBots.includes(id));
         this.lastNewlyUnlockedBots = newlyUnlocked;
         if (newlyUnlocked.length > 0) {
           this.stats = unlockBots(this.stats, newlyUnlocked);
@@ -4421,6 +4430,11 @@ class WeirdGuyBoxingApp {
   private renderLadderOverlay(): void {
     if (!this.circuit) return;
     const c = this.circuit;
+    const maxUnlockedIdx = getMaxUnlockedBoutIndex(c.completedBouts, c.bouts.length);
+    if (c.currentBoutIndex > maxUnlockedIdx) {
+      c.currentBoutIndex = maxUnlockedIdx;
+      this.stats = setActiveBout(this.stats, maxUnlockedIdx);
+    }
     const currentBout = c.bouts[c.currentBoutIndex];
     const currentOpp = BOT_ROSTER[currentBout.opponentId];
     const currentArena = ARENAS[currentBout.arenaId];
@@ -4429,13 +4443,19 @@ class WeirdGuyBoxingApp {
       .map((bout, idx) => {
         const bot = BOT_ROSTER[bout.opponentId];
         const isDone = c.completedBouts.includes(idx);
+        const isLocked = idx > maxUnlockedIdx;
         const isCurrent = idx === c.currentBoutIndex;
         const isFinalBoss = bout.opponentId === 'mega-hydron';
         const status =
-          `${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''} ${isFinalBoss ? 'final-boss-node' : ''}`.trim();
+          `${isDone ? 'done' : ''} ${isLocked ? 'locked' : ''} ${isCurrent ? 'current' : ''} ${isFinalBoss ? 'final-boss-node' : ''}`.trim();
+        const prevOppName = idx > 0 ? BOT_ROSTER[c.bouts[idx - 1].opponentId].name : '';
+        const nodeTitle = isLocked
+          ? `🔒 Beat Bout ${idx} (${prevOppName}) first to unlock!`
+          : `Click to select Bout ${idx + 1}`;
+        const prefix = isDone ? '✓ ' : isLocked ? '🔒 ' : '';
         return `
-          <div class="ladder-node ${status}" data-bout-idx="${idx}" title="Click to select Bout ${idx + 1}">
-            <span class="ladder-bout-num">${isDone ? '✓ ' : ''}${bout.label}</span>
+          <div class="ladder-node ${status}" data-bout-idx="${idx}" title="${nodeTitle}" ${isLocked ? 'aria-disabled="true"' : ''}>
+            <span class="ladder-bout-num">${prefix}${bout.label}</span>
             <span class="ladder-bout-name">${bot.name}</span>
             <span class="ladder-bout-sub">🛡 ${bot.trait.strongAgainst}</span>
           </div>
@@ -4475,7 +4495,7 @@ class WeirdGuyBoxingApp {
           }
           ${
             this.stats.unlockedBots.length > 2
-              ? `<button id="btn-ladder-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
+              ? `<button id="btn-ladder-reset-chars" class="btn btn-sm ${this.confirmResetChars ? 'btn-danger' : ''}" title="Lock unlocked bots back to the 2 starter bots and reset circuit to Bout 1">${this.confirmResetChars ? 'Confirm Reset Characters?' : 'Reset Characters'}</button>`
               : ''
           }
         </div>
@@ -4486,6 +4506,11 @@ class WeirdGuyBoxingApp {
       node.addEventListener('click', () => {
         const idx = Number(node.dataset.boutIdx);
         if (!Number.isNaN(idx) && this.circuit) {
+          const allowedMax = getMaxUnlockedBoutIndex(
+            this.circuit.completedBouts,
+            this.circuit.bouts.length,
+          );
+          if (idx > allowedMax) return;
           sound.playUiClick();
           this.confirmResetChars = false;
           this.circuit.currentBoutIndex = idx;
