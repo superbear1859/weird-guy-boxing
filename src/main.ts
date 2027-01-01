@@ -232,6 +232,7 @@ class WeirdGuyBoxingApp {
   private heldKeys = new Set<string>();
   private blockPointerIds = new Set<number>();
   private touchBlockHeld = false;
+  private lastOverlayKey = '';
 
   private lastFrameTime = performance.now();
 
@@ -452,7 +453,8 @@ class WeirdGuyBoxingApp {
   }
 
   private isPortraitViewport(): boolean {
-    return window.innerWidth <= 780 && window.innerHeight > window.innerWidth;
+    if (window.innerHeight <= window.innerWidth) return false;
+    return window.innerWidth <= 780 || (this.isTouchDevice() && window.innerWidth <= 1024);
   }
 
   private isTouchDevice(): boolean {
@@ -545,6 +547,7 @@ class WeirdGuyBoxingApp {
     );
     this.menuBtn.textContent = window.innerWidth <= 560 ? 'Menu' : 'Main Menu';
     this.updateMuteLabel();
+    this.updateOnlinePill();
   }
 
   private setupCanvasResolution(): void {
@@ -839,6 +842,7 @@ class WeirdGuyBoxingApp {
         pingEl.className = 'online-pill-ping';
         this.onlinePill.append(metaEl, pingEl);
       }
+      const compact = window.innerWidth <= 560;
       const transportTag =
         this.net.transport === 'relay'
           ? ' • ☁️'
@@ -847,20 +851,25 @@ class WeirdGuyBoxingApp {
             : this.net.transport === 'p2p'
               ? ' • P2P'
               : '';
-      metaEl.textContent = `🌐 ${this.net.roomCode} (${countText} • ${seatTag}${transportTag}) •`;
+      metaEl.textContent = compact
+        ? `🌐 ${this.net.roomCode} • ${countText} •`
+        : `🌐 ${this.net.roomCode} (${countText} • ${seatTag}${transportTag}) •`;
       pingEl.textContent = pingText;
     } else if (
       this.net.status === 'waiting' ||
       this.net.status === 'creating' ||
       this.net.status === 'joining'
     ) {
+      const compact = window.innerWidth <= 560;
       this.onlinePill.classList.add('warn');
       this.onlinePill.textContent = this.net.roomCode
-        ? `🌐 ${this.net.roomCode} (1/${this.onlineMaxPlayers}P) • Waiting...`
+        ? compact
+          ? `🌐 ${this.net.roomCode} • Wait...`
+          : `🌐 ${this.net.roomCode} (1/${this.onlineMaxPlayers}P) • Waiting...`
         : '🌐 Connecting...';
     } else {
       this.onlinePill.classList.add('err');
-      this.onlinePill.textContent = '🌐 Disconnected';
+      this.onlinePill.textContent = '🌐 Offline';
     }
   }
 
@@ -2579,6 +2588,26 @@ class WeirdGuyBoxingApp {
 
     const inFight = this.screen === 'fight';
     const activeFight = inFight && !this.paused && !this.showHelpModal;
+    const overlayKey = activeFight
+      ? 'fight-active'
+      : `${this.screen}:${this.showHelpModal ? 'help' : 'main'}:${this.paused ? 'paused' : 'live'}`;
+    const sameScreen = overlayKey === this.lastOverlayKey;
+    this.lastOverlayKey = overlayKey;
+
+    const prevWinScrollY = sameScreen ? window.scrollY : 0;
+    const prevOverlayScrollTop = sameScreen ? this.overlay.scrollTop : 0;
+    const prevInnerScrollEl = sameScreen
+      ? (this.overlay.querySelector('.select-scroll-body, .smash-scroll-body') as HTMLElement | null)
+      : null;
+    const prevInnerScrollTop = prevInnerScrollEl ? prevInnerScrollEl.scrollTop : 0;
+    const activeEl = document.activeElement as HTMLInputElement | null;
+    const restoreRoomInput =
+      sameScreen &&
+      activeEl?.id === 'input-room-code' &&
+      this.screen === 'online-lobby';
+    const roomSelStart = restoreRoomInput ? activeEl.selectionStart : null;
+    const roomSelEnd = restoreRoomInput ? activeEl.selectionEnd : null;
+
     this.stageShell.classList.toggle('in-fight', activeFight);
     this.stageShell.classList.toggle('has-overlay', !activeFight);
     this.stageShell.classList.toggle('spectating-fight', activeFight && this.isOnlineSpectating());
@@ -2591,6 +2620,7 @@ class WeirdGuyBoxingApp {
     if (activeFight) {
       this.overlay.className = 'overlay-layer';
       this.overlay.innerHTML = '';
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
       return;
     }
 
@@ -2599,36 +2629,63 @@ class WeirdGuyBoxingApp {
 
     if (this.showHelpModal) {
       this.renderHelpOverlay();
-      return;
-    }
-
-    if (inFight && this.paused) {
+    } else if (inFight && this.paused) {
       this.renderPauseOverlay();
-      return;
+    } else {
+      switch (this.screen) {
+        case 'title':
+          this.renderTitleOverlay();
+          break;
+        case 'online-lobby':
+          this.renderOnlineLobbyOverlay();
+          break;
+        case 'select':
+          this.renderSelectOverlay();
+          break;
+        case 'ladder':
+          this.renderLadderOverlay();
+          break;
+        case 'intro':
+          this.renderIntroOverlay();
+          break;
+        case 'round-break':
+          this.renderRoundBreakOverlay();
+          break;
+        case 'match-over':
+          this.renderMatchOverOverlay();
+          break;
+      }
     }
 
-    switch (this.screen) {
-      case 'title':
-        this.renderTitleOverlay();
-        break;
-      case 'online-lobby':
-        this.renderOnlineLobbyOverlay();
-        break;
-      case 'select':
-        this.renderSelectOverlay();
-        break;
-      case 'ladder':
-        this.renderLadderOverlay();
-        break;
-      case 'intro':
-        this.renderIntroOverlay();
-        break;
-      case 'round-break':
-        this.renderRoundBreakOverlay();
-        break;
-      case 'match-over':
-        this.renderMatchOverOverlay();
-        break;
+    if (sameScreen) {
+      const nextInnerScrollEl = this.overlay.querySelector(
+        '.select-scroll-body, .smash-scroll-body',
+      ) as HTMLElement | null;
+      if (nextInnerScrollEl && prevInnerScrollTop > 0) {
+        nextInnerScrollEl.scrollTop = prevInnerScrollTop;
+      }
+      if (prevOverlayScrollTop > 0) {
+        this.overlay.scrollTop = prevOverlayScrollTop;
+      }
+      if (prevWinScrollY > 0 && Math.abs(window.scrollY - prevWinScrollY) > 1) {
+        window.scrollTo(0, prevWinScrollY);
+      }
+      if (restoreRoomInput) {
+        const nextInput = document.getElementById('input-room-code') as HTMLInputElement | null;
+        if (nextInput) {
+          nextInput.focus({ preventScroll: true });
+          if (roomSelStart !== null && roomSelEnd !== null) {
+            try {
+              nextInput.setSelectionRange(roomSelStart, roomSelEnd);
+            } catch {
+              // Ignore selection range errors
+            }
+          }
+        }
+      }
+    } else {
+      this.overlay.scrollTop = 0;
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
     }
   }
 
@@ -3728,13 +3785,14 @@ class WeirdGuyBoxingApp {
                 `
                 : ''
             }
-            <button type="button" id="btn-back-title" class="btn btn-sm smash-leave-btn">${isOnline ? 'Leave' : 'Back'}</button>
           </div>
+          <button type="button" id="btn-back-title" class="btn btn-sm smash-leave-btn">${isOnline ? 'Leave' : 'Back'}</button>
         </div>
 
-        ${onlineQueueBarHtml}
+        <div class="smash-scroll-body">
+          ${onlineQueueBarHtml}
 
-        <div class="smash-wings-stage">
+          <div class="smash-wings-stage">
           <!-- LEFT WING: YOU / ACTIVE FIGHTER 0 (BLUE) -->
           ${this.buildSmashWingCardHtml({
             wing: 'left',
@@ -3834,9 +3892,10 @@ class WeirdGuyBoxingApp {
             isFocusedLocal: !isOnline && this.localActiveSide === 1,
             statusLabel: isPractice ? this.getPracticeShortBadgeText() : undefined,
           })}
-        </div>
+          </div>
 
-        ${practiceBarHtml}
+          ${practiceBarHtml}
+        </div>
 
         <div class="smash-footer">
           ${footerCtaHtml}

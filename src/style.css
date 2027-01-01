@@ -25,6 +25,10 @@
   -webkit-user-select: none;
 }
 
+html {
+  scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+
 html,
 body {
   margin: 0;
@@ -36,6 +40,7 @@ body {
   color: var(--ink);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   overflow-wrap: break-word;
+  overscroll-behavior-y: contain;
 }
 
 body.in-fight-lock {
@@ -1755,6 +1760,9 @@ a.btn {
   .touch-deck.auto-touch {
     display: grid;
   }
+  .stage-shell.has-overlay .touch-deck.auto-touch:not(.visible) {
+    display: none;
+  }
   .touch-toggle-btn {
     display: none;
   }
@@ -1769,23 +1777,31 @@ a.btn {
 }
 
 /* =====================================================================
-   PORTRAIT MODE (Phones & Vertical Viewports <= 780px)
-   - Menus expand to full 100dvh with smooth scroll (never trapped in 16:9!)
-   - Fights switch to zoomed 600:490 Portrait Camera + bottom two-thumb pad
+   PORTRAIT MODE (Phones & Vertical Touch Viewports)
+   - Menus use native document scrolling (never trapped in 16:9 or nested 100dvh overflow!)
+   - Fights lock to 100dvh with zoomed 600:490 Portrait Camera + bottom two-thumb pad
    ===================================================================== */
 #app:has(.stage-shell.portrait-mode) {
-  height: 100vh;
-  height: 100dvh;
+  height: auto;
+  min-height: 100vh;
   min-height: 100dvh;
   padding: 0;
   justify-content: flex-start;
+  overflow: visible;
+}
+
+#app:has(.stage-shell.portrait-mode.in-fight) {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 100dvh;
   overflow: hidden;
 }
 
 .stage-shell.portrait-mode {
   width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
   gap: 6px;
   padding:
     max(6px, env(safe-area-inset-top, 0px))
@@ -1794,9 +1810,14 @@ a.btn {
     max(8px, env(safe-area-inset-left, 0px));
 }
 
+.stage-shell.portrait-mode.in-fight {
+  height: 100vh;
+  height: 100dvh;
+}
+
 .stage-shell.portrait-mode .topbar {
-  padding: 6px 10px;
-  gap: 6px;
+  padding: 5px 9px;
+  gap: 4px 6px;
   border-radius: 12px;
   border-width: 2.5px;
   flex-shrink: 0;
@@ -1811,49 +1832,82 @@ a.btn {
 }
 
 .stage-shell.portrait-mode .brand-mini-title {
-  font-size: clamp(0.74rem, 3.5vw, 0.94rem);
+  font-size: clamp(0.72rem, 3.3vw, 0.92rem);
+}
+
+.stage-shell.portrait-mode .topbar-actions {
+  gap: 4px;
 }
 
 .stage-shell.portrait-mode .online-pill {
-  font-size: 0.66rem;
-  padding: 3px 8px;
+  font-size: 0.62rem;
+  padding: 2px 7px;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .stage-shell.portrait-mode .topbar-actions .btn-sm {
-  font-size: 0.72rem;
-  padding: 5px 9px;
+  font-size: 0.7rem;
+  padding: 4px 8px;
+  min-block-size: 32px;
 }
 
 .stage-shell.portrait-mode .play-stage {
-  flex: 1;
+  flex: 1 0 auto;
   min-height: 0;
   gap: 6px;
 }
 
-/* Portrait Menus: full remaining viewport height, hide boxing touch buttons */
+.stage-shell.portrait-mode.in-fight .play-stage {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* Portrait Menus: native document scroll (smooth on Chrome Mobile, collapses URL bar) */
 .stage-shell.portrait-mode.has-overlay .touch-deck {
   display: none !important;
 }
 
 .stage-shell.portrait-mode.has-overlay .canvas-frame {
-  flex: 1;
+  flex: 1 0 auto;
   min-height: 0;
+  height: auto;
   aspect-ratio: auto;
   width: 100%;
   border-width: 3px;
   border-radius: 14px;
   box-shadow: 0 6px 0 rgba(10, 20, 30, 0.55);
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
 }
 
 .stage-shell.portrait-mode.has-overlay #game-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
+  border-radius: 11px;
+  pointer-events: none;
 }
 
 .stage-shell.portrait-mode.has-overlay .overlay-layer.active {
-  padding: 8px;
-  align-items: flex-start;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  position: relative;
+  inset: auto;
+  z-index: 1;
+  width: 100%;
+  flex: 1 0 auto;
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  overflow: visible;
+  background: rgba(12, 24, 34, 0.34);
+  backdrop-filter: none;
+  border-radius: 11px;
 }
 
 .stage-shell.portrait-mode.has-overlay .panel {
@@ -1861,18 +1915,41 @@ a.btn {
   margin: auto 0;
   max-height: none;
   overflow: visible;
-  padding: 12px;
-  border-radius: 14px;
+  padding: 10px;
+  border-radius: 13px;
   box-shadow: 0 5px 0 var(--ink);
+}
+
+.stage-shell.portrait-mode.has-overlay .online-lobby-panel {
+  gap: 8px;
+  padding: 10px;
+}
+
+.stage-shell.portrait-mode.has-overlay .online-lobby-grid {
+  gap: 8px;
+}
+
+.stage-shell.portrait-mode.has-overlay .online-card {
+  padding: 10px;
+  gap: 7px;
+}
+
+.stage-shell.portrait-mode.has-overlay .online-card p {
+  font-size: 0.76rem;
+  line-height: 1.3;
 }
 
 /* Portrait Active Fight: zoomed 600:490 ring + ergonomic bottom thumb pad */
 .stage-shell.portrait-mode.in-fight .play-stage {
   justify-content: space-between;
+  align-items: center;
 }
 
 .stage-shell.portrait-mode.in-fight .canvas-frame {
-  width: min(100%, calc((100dvh - 226px) * 600 / 490));
+  flex: 0 1 auto;
+  min-height: 0;
+  width: min(100%, calc((100dvh - 236px) * 600 / 490));
+  max-height: 100%;
   height: auto;
   aspect-ratio: 600 / 490;
   margin: auto;
@@ -1883,6 +1960,7 @@ a.btn {
 
 .stage-shell.portrait-mode.in-fight .touch-deck.auto-touch {
   display: grid;
+  width: 100%;
   flex-shrink: 0;
   gap: 6px;
   padding: 6px;
@@ -1895,7 +1973,7 @@ a.btn {
 }
 
 .stage-shell.portrait-mode.in-fight .touch-btn {
-  min-block-size: clamp(54px, 8.6dvh, 74px);
+  min-block-size: clamp(50px, 8.2dvh, 72px);
   min-inline-size: 0;
   padding: 6px 3px;
   border-width: 2.5px;
@@ -1910,22 +1988,30 @@ a.btn {
 
 /* =====================================================================
    HANDHELD LANDSCAPE MODE (Phones Rotated Sideways / Short Landscape)
-   - Menus scroll cleanly inside full 100dvh height
-   - Fights place Left/Right 4-button thumb columns flanking a full-fit 16:9 ring
+   - Menus use native document scrolling (smooth on Chrome Mobile & Fullscreen)
+   - Fights lock to 100dvh with Left/Right 4-button thumb columns flanking a 16:9 ring
    ===================================================================== */
 #app:has(.stage-shell.compact-landscape) {
-  height: 100vh;
-  height: 100dvh;
+  height: auto;
+  min-height: 100vh;
   min-height: 100dvh;
   padding: 0;
   justify-content: flex-start;
+  overflow: visible;
+}
+
+#app:has(.stage-shell.compact-landscape.in-fight) {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 100dvh;
   overflow: hidden;
 }
 
 .stage-shell.compact-landscape {
   width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
   gap: 5px;
   padding:
     max(4px, env(safe-area-inset-top, 0px))
@@ -1934,9 +2020,14 @@ a.btn {
     max(8px, env(safe-area-inset-left, 0px));
 }
 
+.stage-shell.compact-landscape.in-fight {
+  height: 100vh;
+  height: 100dvh;
+}
+
 .stage-shell.compact-landscape .topbar {
   padding: 4px 10px;
-  gap: 6px;
+  gap: 4px 6px;
   border-radius: 10px;
   border-width: 2.5px;
   flex-shrink: 0;
@@ -1955,8 +2046,8 @@ a.btn {
 }
 
 .stage-shell.compact-landscape .online-pill {
-  font-size: 0.66rem;
-  padding: 3px 8px;
+  font-size: 0.62rem;
+  padding: 2px 7px;
 }
 
 .stage-shell.compact-landscape .topbar-actions .btn-sm {
@@ -1966,41 +2057,66 @@ a.btn {
 }
 
 .stage-shell.compact-landscape .play-stage {
-  flex: 1;
+  flex: 1 0 auto;
   min-height: 0;
 }
 
-/* Landscape Menus: hide touch deck, fill remaining height */
+.stage-shell.compact-landscape.in-fight .play-stage {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* Landscape Menus: hide touch deck, use native document scrolling */
 .stage-shell.compact-landscape.has-overlay .touch-deck {
   display: none !important;
 }
 
 .stage-shell.compact-landscape.has-overlay .canvas-frame {
-  flex: 1;
+  flex: 1 0 auto;
   min-height: 0;
+  height: auto;
   aspect-ratio: auto;
   width: 100%;
   border-width: 3px;
   border-radius: 12px;
   box-shadow: 0 5px 0 rgba(10, 20, 30, 0.55);
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
 }
 
 .stage-shell.compact-landscape.has-overlay #game-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
+  border-radius: 9px;
+  pointer-events: none;
 }
 
 .stage-shell.compact-landscape.has-overlay .overlay-layer.active {
-  padding: 6px 10px;
-  align-items: flex-start;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  position: relative;
+  inset: auto;
+  z-index: 1;
+  width: 100%;
+  flex: 1 0 auto;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  overflow: visible;
+  background: rgba(12, 24, 34, 0.34);
+  backdrop-filter: none;
+  border-radius: 9px;
 }
 
 .stage-shell.compact-landscape.has-overlay .panel {
   margin: auto 0;
   max-height: none;
   overflow: visible;
-  padding: 10px 14px;
+  padding: 10px 12px;
   border-radius: 14px;
 }
 
@@ -2037,7 +2153,8 @@ a.btn {
   order: 2;
   align-self: center;
   justify-self: center;
-  width: min(100%, calc((100dvh - 54px) * 16 / 9));
+  width: min(100%, calc((100dvh - 60px) * 16 / 9));
+  max-height: 100%;
   height: auto;
   aspect-ratio: 16 / 9;
   border-width: 3px;
@@ -2066,7 +2183,8 @@ a.btn {
 
 /* Short desktop window (Landscape Fight WITHOUT touch deck): fit cleanly in viewport */
 .stage-shell.compact-landscape.in-fight:not(.touch-active) .canvas-frame {
-  width: min(100%, calc((100dvh - 58px) * 16 / 9));
+  width: min(100%, calc((100dvh - 62px) * 16 / 9));
+  max-height: 100%;
   height: auto;
   aspect-ratio: 16 / 9;
   margin: auto;
@@ -2076,7 +2194,9 @@ a.btn {
    COMPACT MENU / PANEL ADAPTATIONS (<= 780px & <= 560px)
    ===================================================================== */
 .stage-shell.portrait-mode.has-overlay .select-scroll-body,
-.stage-shell.compact-landscape.has-overlay .select-scroll-body {
+.stage-shell.compact-landscape.has-overlay .select-scroll-body,
+.stage-shell.portrait-mode.has-overlay .smash-scroll-body,
+.stage-shell.compact-landscape.has-overlay .smash-scroll-body {
   overflow: visible;
   padding-right: 0;
 }
@@ -2084,14 +2204,14 @@ a.btn {
 .stage-shell.portrait-mode.has-overlay .select-footer,
 .stage-shell.compact-landscape.has-overlay .select-footer {
   position: sticky;
-  bottom: -8px;
-  z-index: 5;
-  margin: 4px -12px -12px;
-  padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
+  bottom: 0;
+  z-index: 10;
+  margin: 4px -10px -10px;
+  padding: 8px 10px max(10px, env(safe-area-inset-bottom, 0px));
   background: var(--paper);
   border-top: 2.5px solid var(--ink);
-  border-radius: 0 0 12px 12px;
-  box-shadow: 0 -4px 12px rgba(24, 34, 48, 0.14);
+  border-radius: 0 0 11px 11px;
+  box-shadow: 0 -4px 12px rgba(24, 34, 48, 0.16);
 }
 
 @media (max-width: 780px) {
@@ -2346,6 +2466,7 @@ a.btn {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  margin-inline-start: auto;
 }
 
 .smash-rule-pill {
@@ -2419,14 +2540,26 @@ a.btn {
   font-size: 0.72rem;
 }
 
-/* 3-Column Side-Wing Grid (Left Blue Wing | Center 5x4 Roster | Right Orange Wing) */
+.smash-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+
+/* 3-Column Side-Wing Grid (Left Blue Wing | Center 5x5 Roster | Right Orange Wing) */
 .smash-wings-stage {
   display: grid;
   grid-template-columns: minmax(186px, 204px) minmax(0, 1fr) minmax(186px, 204px);
   grid-template-areas: 'left center right';
   gap: 8px;
   align-items: stretch;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-height: 0;
 }
 
@@ -2558,9 +2691,10 @@ a.btn {
 }
 
 .smash-stat-lbl {
-  width: 24px;
+  width: 28px;
   color: #475569;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .smash-stat-track {
@@ -3282,12 +3416,61 @@ a.btn {
 }
 
 /* =====================================================================
-   PHONE PORTRAIT & NARROW SCREENS: Zero-Scroll 7x3 Grid + Dual Tab Card
+   PHONE PORTRAIT & NARROW SCREENS: Compact 7-Col Grid + Dual Tab Card
    ===================================================================== */
+.smash-portrait-tile,
+.smash-mobile-tab,
+.smash-rule-pill,
+.smash-arena-btn,
+.smash-head-btn,
+.online-opt-btn {
+  touch-action: manipulation;
+}
+
 .stage-shell.portrait-mode .multiplayer-smash-panel {
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 9px;
+  gap: 5px;
+}
+
+.stage-shell.portrait-mode .smash-header {
+  gap: 4px 6px;
+  padding-bottom: 4px;
+}
+
+.stage-shell.portrait-mode .smash-header-left {
   gap: 6px;
+}
+
+.stage-shell.portrait-mode .smash-room-badge {
+  font-size: 0.64rem;
+  padding: 2px 6px;
+}
+
+.stage-shell.portrait-mode .smash-title {
+  font-size: 0.86rem;
+}
+
+.stage-shell.portrait-mode .smash-header-controls {
+  order: 3;
+  gap: 3px;
+  width: 100%;
+  margin-inline-start: 0;
+  justify-content: flex-start;
+}
+
+.stage-shell.portrait-mode .smash-rule-pill {
+  font-size: 0.6rem;
+  padding: 2px 5px;
+  min-block-size: 28px;
+}
+
+.stage-shell.portrait-mode .smash-leave-btn {
+  order: 2;
+  padding: 2px 7px;
+  font-size: 0.62rem;
+  min-block-size: 28px;
+  margin-inline-start: auto;
 }
 
 .stage-shell.portrait-mode .smash-wings-stage {
@@ -3295,7 +3478,7 @@ a.btn {
   grid-template-areas:
     'center'
     'wing';
-  gap: 6px;
+  gap: 5px;
 }
 
 .stage-shell.portrait-mode #smash-wing-left,
@@ -3310,23 +3493,29 @@ a.btn {
 .stage-shell.portrait-mode .smash-roster-meta,
 .stage-shell.portrait-mode .smash-tile-name,
 .stage-shell.portrait-mode .smash-random-bar,
-.stage-shell.portrait-mode .smash-footer-hint {
+.stage-shell.portrait-mode .smash-footer-hint,
+.stage-shell.portrait-mode .smash-odds-sub {
   display: none;
+}
+
+.stage-shell.portrait-mode .smash-odds-strip {
+  padding: 4px 7px;
+  gap: 2px;
 }
 
 .stage-shell.portrait-mode .smash-roster-grid {
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  gap: 3px;
 }
 
 .stage-shell.portrait-mode .smash-portrait-tile {
-  padding: 3px 2px;
-  border-radius: 8px;
+  padding: 2px 1px;
+  border-radius: 7px;
 }
 
 .stage-shell.portrait-mode .smash-tile-canvas {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
 }
 
 .stage-shell.portrait-mode .smash-random-tile-mobile {
@@ -3337,15 +3526,15 @@ a.btn {
 }
 
 .stage-shell.portrait-mode .smash-random-dice {
-  font-size: 1.2rem;
-  line-height: 34px;
+  font-size: 1.08rem;
+  line-height: 30px;
 }
 
 .stage-shell.portrait-mode .smash-mobile-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-top: 2px;
+  gap: 5px;
+  margin-top: 1px;
 }
 
 .smash-mobile-tab {
@@ -3353,7 +3542,7 @@ a.btn {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 7px;
+  padding: 4px 6px;
   border-radius: 10px;
   border: 2px solid #cbd5e1;
   background: var(--paper-warm);
@@ -3395,8 +3584,8 @@ a.btn {
 
 .smash-tab-canvas {
   display: block;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 7px;
   border: 1.5px solid var(--ink);
   background: #123c35;
@@ -3404,14 +3593,14 @@ a.btn {
 }
 
 .smash-tab-blind-q {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 7px;
   border: 2px dashed var(--orange);
   background: #ffffff;
   color: var(--orange);
   font-family: 'Bungee', sans-serif;
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3435,7 +3624,7 @@ a.btn {
 .smash-tab-corner {
   font-family: 'Chakra Petch', sans-serif;
   font-weight: 800;
-  font-size: 0.66rem;
+  font-size: 0.64rem;
   text-transform: uppercase;
 }
 
@@ -3455,7 +3644,7 @@ a.btn {
 
 .smash-tab-name {
   font-family: 'Bungee', sans-serif;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3481,23 +3670,29 @@ a.btn {
 
 .stage-shell.portrait-mode .smash-footer {
   position: sticky;
-  bottom: -8px;
-  z-index: 5;
-  margin: 2px -10px -10px;
-  padding: 7px 10px max(9px, env(safe-area-inset-bottom, 0px));
+  bottom: 0;
+  z-index: 10;
+  margin: 2px -9px -7px;
+  padding: 5px 9px max(7px, env(safe-area-inset-bottom, 0px));
   border-top: 2.5px solid var(--ink);
-  border-radius: 0 0 12px 12px;
-  box-shadow: 0 -4px 12px rgba(24, 34, 48, 0.14);
+  border-radius: 0 0 11px 11px;
+  box-shadow: 0 -4px 12px rgba(24, 34, 48, 0.16);
 }
 
 .stage-shell.portrait-mode .smash-footer-bar {
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: 5px;
 }
 
 .stage-shell.portrait-mode .smash-arena-strip {
   justify-content: center;
+  gap: 3px;
+}
+
+.stage-shell.portrait-mode .smash-arena-btn {
+  padding: 3px 7px;
+  font-size: 0.66rem;
 }
 
 .stage-shell.portrait-mode .smash-footer-right {
@@ -3506,8 +3701,20 @@ a.btn {
 
 .stage-shell.portrait-mode .smash-lock-btn {
   width: 100%;
-  padding: 9px 12px;
-  font-size: 0.86rem;
+  padding: 7px 10px;
+  font-size: 0.82rem;
+  min-block-size: 38px;
+}
+
+.stage-shell.compact-landscape .smash-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin: 2px -12px -10px;
+  padding: 6px 12px max(7px, env(safe-area-inset-bottom, 0px));
+  border-top: 2.5px solid var(--ink);
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 -4px 12px rgba(24, 34, 48, 0.16);
 }
 
 @media (max-width: 780px) {
@@ -3527,14 +3734,16 @@ a.btn {
   .smash-mobile-tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 6px;
+    gap: 5px;
   }
   .smash-roster-grid {
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 4px;
+    gap: 3px;
   }
+  .smash-roster-meta,
   .smash-tile-name,
-  .smash-random-bar {
+  .smash-random-bar,
+  .smash-footer-hint {
     display: none;
   }
   .smash-random-tile-mobile {
@@ -3544,8 +3753,8 @@ a.btn {
     background: #f0fdfa;
   }
   .smash-random-dice {
-    font-size: 1.2rem;
-    line-height: 34px;
+    font-size: 1.08rem;
+    line-height: 30px;
   }
   .smash-wing-hero {
     flex-direction: row;
