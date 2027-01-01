@@ -1725,8 +1725,15 @@ export class MatchEngine {
           attacker.pressure = Math.max(0, attacker.pressure - 7);
         }
 
-        if (isPerfect && canPerfectDodgeFlurry(defender.chassisId)) {
-          this.grantFlurryWindow(defender, 700);
+        if (isPerfect) {
+          const grantsFlurry = canPerfectDodgeFlurry(defender.chassisId);
+          if (grantsFlurry) {
+            this.grantFlurryWindow(defender, 700);
+          } else {
+            // Every bot earns a real Perfect Dodge with Undodgeable Lock-On; Acrobats & Bosses also get 3-Hit Jab Flurry!
+            defender.whiffDodgeTimerMs = Math.max(defender.whiffDodgeTimerMs, 700);
+            defender.nextAttackUndodgeable = true;
+          }
           defender.dodgeCooldownMs = getPostDodgeCooldownMs(defender.chassisId);
           defender.repeatAttackCount = 0;
           defender.lastAttackKind = null;
@@ -1750,7 +1757,9 @@ export class MatchEngine {
           this.spawnBurst(impactX, impactY - 25, '#38BDF8', 14, 'star');
           this.spawnCallout(
             defArch === 'acrobat' ? 'ACROBAT DODGE!' : 'PERFECT DODGE!',
-            defender.isAi ? 'NEXT HIT UNDODGEABLE!' : 'NEXT HIT UNDODGEABLE • JAB=FLURRY!',
+            grantsFlurry && !defender.isAi
+              ? 'NEXT HIT UNDODGEABLE • JAB=FLURRY!'
+              : 'NEXT HIT UNDODGEABLE!',
             defender.side === 0 ? 330 : 630,
             205,
             '#7DD3FC',
@@ -1758,22 +1767,18 @@ export class MatchEngine {
             1.1,
           );
         } else {
-          // Non-Acrobat/Non-Boss dodges still slip attacks & open a counter window, but don't grant 3-Hit Flurry!
-          defender.whiffDodgeTimerMs = isPerfect ? 520 : 480;
+          // Late dodge: still slips attacks & opens a counter window (Acrobats also get Slip Lock-On!)
+          defender.whiffDodgeTimerMs = 480;
           if (defArch === 'acrobat') {
             defender.nextAttackUndodgeable = true;
           }
           defender.dodgeCooldownMs = getPostDodgeCooldownMs(defender.chassisId);
-          this.addPressure(defender, isPerfect ? 22 : 18);
-          if (isPerfect) {
-            s.perfectDodges[defender.side] += 1;
-            defBout.perfectDodges += 1;
-          }
+          this.addPressure(defender, 18);
           sound.playWhiff();
           if (kind !== 'flurry' || flurryHitIndex === 1) {
             this.spawnCallout(
-              isPerfect ? 'CLEAN SLIP!' : 'WHIFF!',
-              defArch === 'acrobat' ? 'LOCKED ON!' : isPerfect ? 'COUNTER OPEN!' : undefined,
+              'WHIFF!',
+              defArch === 'acrobat' ? 'LOCKED ON!' : 'COUNTER OPEN!',
               impactX,
               225,
               '#E2E8F0',

@@ -154,7 +154,7 @@ export function getEffectiveStats(id: BotId): BotStats {
       s.hammerRecoverMs = Math.round(base.hammerRecoverMs * 0.75);
       s.dodgeMs = Math.max(255, base.dodgeMs - 35);
       s.dodgeCooldownMs = base.dodgeCooldownMs + 125;
-      s.perfectWindowMs = Math.max(115, base.perfectWindowMs - 50);
+      s.perfectWindowMs = Math.max(145, base.perfectWindowMs - 25);
       break;
 
     case 'blitzer':
@@ -166,7 +166,7 @@ export function getEffectiveStats(id: BotId): BotStats {
       s.uppercutWindupMs = Math.round(base.uppercutWindupMs * 1.1);
       s.hammerWindupMs = Math.round(base.hammerWindupMs * 1.1);
       s.dodgeCooldownMs = base.dodgeCooldownMs + 35;
-      s.perfectWindowMs = Math.max(140, base.perfectWindowMs - 25);
+      s.perfectWindowMs = Math.max(150, base.perfectWindowMs - 20);
       s.guardMitigation = Math.min(0.26, base.guardMitigation + 0.03);
       break;
 
@@ -174,7 +174,7 @@ export function getEffectiveStats(id: BotId): BotStats {
       s.jabRecoverMs = Math.round(base.jabRecoverMs * 1.18);
       s.hookPressureDrain = base.hookPressureDrain + 5;
       s.dodgeCooldownMs = base.dodgeCooldownMs + 55;
-      s.perfectWindowMs = Math.max(135, base.perfectWindowMs - 35);
+      s.perfectWindowMs = Math.max(150, base.perfectWindowMs - 20);
       s.guardMitigation = Math.min(0.28, base.guardMitigation + 0.05);
       break;
 
@@ -182,7 +182,7 @@ export function getEffectiveStats(id: BotId): BotStats {
       s.guardMitigation = 0;
       s.dodgeMs = Math.max(250, base.dodgeMs - 45);
       s.dodgeCooldownMs = base.dodgeCooldownMs + 135;
-      s.perfectWindowMs = Math.max(115, base.perfectWindowMs - 55);
+      s.perfectWindowMs = Math.max(145, base.perfectWindowMs - 25);
       break;
 
     case 'acrobat':
